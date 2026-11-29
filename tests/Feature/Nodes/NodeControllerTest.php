@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Provisioning\SignsOperationsForNode;
 use App\Enums\NodeEnrollmentStatus;
 use App\Models\Account;
 use App\Models\Membership;
@@ -8,6 +9,7 @@ use App\Models\NodeAdminGrant;
 use App\Models\NodeCapability;
 use App\Models\User;
 use App\Models\WebDomain;
+use Illuminate\Support\Facades\Cache;
 use Inertia\Testing\AssertableInertia as Assert;
 
 function actingAsProviderAdmin(): User
@@ -359,4 +361,20 @@ test('the edit page shows the disks and packages the node last reported', functi
             ->where('node.packages.0.version', '1.24.0-2ubuntu7')
             ->whereType('node.inventory_reported_at', 'string')
         );
+});
+
+test('the edit page says when the operation signer does not answer', function () {
+    $node = Node::factory()->create();
+    $delegatedAdmin = User::factory()->create();
+    NodeAdminGrant::factory()->for($delegatedAdmin)->for($node)->create();
+
+    $this->actingAs($delegatedAdmin)
+        ->get(route('nodes.edit', $node))
+        ->assertInertia(fn (Assert $page) => $page->where('signerUnreachableSince', null));
+
+    Cache::put(SignsOperationsForNode::UNREACHABLE_CACHE_KEY, now()->toIso8601String(), now()->addMinutes(10));
+
+    $this->actingAs($delegatedAdmin)
+        ->get(route('nodes.edit', $node))
+        ->assertInertia(fn (Assert $page) => $page->whereType('signerUnreachableSince', 'string'));
 });

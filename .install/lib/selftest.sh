@@ -51,21 +51,17 @@ selftest_envelope() {
 # capability's own productionConfig() fixed paths (see
 # agent/cmd/lesta-agent/main.go).
 #
-# Runs as lesta-agent (sudo -u), never as root, even though this whole
-# script always runs as root via sudo: the real lesta-agent-daemon systemd
-# unit runs as the unprivileged lesta-agent user, and a self-test invoked
-# as root instead proves nothing about whether the real daemon can
-# actually do the same thing -- found the hard way, repeatedly, deploying
-# to a real node: nginx's own validate/reload, cron's own /etc/cron.d
-# fragment writes, and generation.Store's own lazily-created StateRoot
-# subdirectories (whichever identity creates a given path first is the
-# only one that can write there afterward) all passed a root-run self-test
-# while genuinely failing for the real daemon. Every one of those would
-# have been caught immediately, before ever leaving this installer, had
-# the self-test always run as the same identity as the real daemon from
-# the start.
+# Runs as root. Every capability is applied by a root applier instance
+# (agent/cmd/lesta-agent/applier.go), and the one-shot mode only hands the
+# envelope to it over the applier's socket, so the files a self-test creates
+# are made by the same process, with the same identity, as the daemon's own
+# operations. Until agent 1.0.97 this ran as lesta-agent, back when the daemon
+# applied capabilities itself and a root self-test passed where the daemon
+# failed. Now an applier takes an operation from the daemon's user only when
+# the operation signer signed it for this node; an installer's disposable
+# self-test envelope is unsigned, which only root may send.
 selftest_invoke_agent() {
-    printf '%s' "$1" | sudo -u lesta-agent -- "${AGENT_BINARY_DEST}"
+    printf '%s' "$1" | "${AGENT_BINARY_DEST}"
 }
 
 # selftest_status_from_output <agent_stdout> -> the "status" field's value,

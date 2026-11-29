@@ -302,7 +302,7 @@ jobs:
           # never exists in this repository). Verified separately (locally,
           # with -x and the correct working directory) that following those
           # sources turns up nothing SC1091 was hiding.
-          shellcheck --shell=sh --severity=style -e SC1091 install.sh install-cp.sh .github/scripts/test-install-cp-platform-reqs.sh .github/scripts/test-install-cp-env-mode.sh .install/lib/*.sh .install/scripts/install-selected.sh .install/services/nginx/install.sh .install/services/bind9/install.sh .install/services/apache/install.sh .install/services/mariadb/install.sh .install/services/cron/install.sh .install/services/agent-daemon/install.sh .install/services/backups/install.sh .install/services/mail/install.sh .install/services/php-fpm/install.sh .install/services/adminer/install.sh .install/services/webmail/install.sh .install/scripts/build-release.sh
+          shellcheck --shell=sh --severity=style -e SC1091 install.sh install-cp.sh .github/scripts/test-install-cp-platform-reqs.sh .github/scripts/test-install-cp-env-mode.sh .install/lib/*.sh .install/scripts/install-selected.sh .install/services/nginx/install.sh .install/services/bind9/install.sh .install/services/apache/install.sh .install/services/mariadb/install.sh .install/services/cron/install.sh .install/services/agent-daemon/install.sh .install/services/backups/install.sh .install/services/mail/install.sh .install/services/php-fpm/install.sh .install/services/adminer/install.sh .install/services/webmail/install.sh .install/scripts/build-release.sh .install/scripts/install-signer.sh
 
       - name: Root install.sh -- argument validation (help/version/dry-run/invalid invocation)
         run: |
@@ -672,7 +672,7 @@ jobs:
           }
           base='"database_name":"lesta_0_ciremote","database_user":"lesta_0_ciremote","stats_user":"lesta_0_ciremote_ro"'
           create="{${base},\"password\":\"${password}\",\"stats_password\":\"${password}\",\"users\":[{\"name\":\"lesta_0_ciremote_report\",\"access\":\"read_only\",\"password\":\"${password}\",\"remote_hosts\":[\"203.0.113.5\",\"2001:db8::5\"]}],\"tls_hostname\":\"${host}\",\"suspended\":false}"
-          out=$(envelope create 1 "${create}" | sudo -u lesta-agent -- "${agent}")
+          out=$(envelope create 1 "${create}" | sudo -- "${agent}")
           echo "${out}"
           echo "${out}" | grep -Eq '"status": ?"applied"'
 
@@ -704,7 +704,7 @@ jobs:
           sudo nft list table inet lesta | grep -q 'ip saddr @db_remote_v4 tcp dport 3307 accept'
 
           delete="{${base},\"users\":[{\"name\":\"lesta_0_ciremote_report\",\"access\":\"read_only\",\"remote_hosts\":[\"203.0.113.5\",\"2001:db8::5\"]}],\"tls_hostname\":\"${host}\",\"suspended\":false}"
-          out=$(envelope delete 2 "${delete}" | sudo -u lesta-agent -- "${agent}")
+          out=$(envelope delete 2 "${delete}" | sudo -- "${agent}")
           echo "${out}" | grep -Eq '"status": ?"applied"'
           if sudo nft list set inet lesta db_remote_v4 | grep -q '203.0.113.5'; then echo "the delete should empty the remote access set" >&2; exit 1; fi
           if listens_everywhere; then echo "the last remote user gone should bind the tenant instance to loopback again" >&2; sudo ss -H -tln; exit 1; fi

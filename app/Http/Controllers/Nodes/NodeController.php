@@ -15,6 +15,7 @@ use App\Actions\Nodes\SuspendNode;
 use App\Actions\Nodes\UnsuspendNode;
 use App\Actions\Nodes\UpdateNode;
 use App\Actions\Nodes\UpdateNodeScheduledBackups;
+use App\Actions\Provisioning\SignsOperationsForNode;
 use App\Enums\NodeCapabilityType;
 use App\Enums\ProvisioningStatus;
 use App\Exceptions\NoIpAllocationAvailableException;
@@ -129,6 +130,7 @@ class NodeController extends Controller
                 ? AgentUpgradeKey::query()->orderBy('name')->get()->map(fn (AgentUpgradeKey $key): array => ['id' => $key->uuid, 'name' => $key->name, 'public_key' => $key->public_key, 'nodes' => $key->nodes()->count()])->all()
                 : [],
             'trustedUpgradeKey' => $node->upgradeKey?->uuid,
+            'signerUnreachableSince' => SignsOperationsForNode::unreachableSince(),
             'upgradeHistory' => $node->agentUpgrades()
                 ->with(['user', 'latestProvisioningOperation'])
                 ->latest()

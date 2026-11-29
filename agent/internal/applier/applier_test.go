@@ -3,6 +3,7 @@ package applier_test
 import (
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"net"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"github.com/mikho/LESta/agent/internal/capability/fake"
 	"github.com/mikho/LESta/agent/internal/contract"
 	"github.com/mikho/LESta/agent/internal/protocol"
+	"github.com/mikho/LESta/agent/internal/replay"
 )
 
 // serve starts a server on a socket in a temp directory and returns a client for it.
@@ -241,8 +243,24 @@ func TestOnlyRootAndTheAllowedUsersAreServed(t *testing.T) {
 		t.Errorf("a user that is not allowed must be refused (err=%v, handled=%v)", err, handled)
 	}
 
-	_, allowed := serve(t, &applier.Server{Handler: handler, Hosted: map[string]bool{"dns.bind9.v1": true}, AllowedUIDs: []uint32{uint32(os.Geteuid())}})
-	if _, err := allowed.Apply(context.Background(), operation("dns.bind9.v1")); err != nil {
-		t.Errorf("an allowed user must be served: %v", err)
+	// An allowed user that is not root is served signed operations only.
+	_, allowed := serve(t, &applier.Server{
+		Handler:     handler,
+		Hosted:      map[string]bool{"dns.bind9.v1": true},
+		AllowedUIDs: []uint32{uint32(os.Geteuid())},
+		Verifier: &applier.Verifier{
+			Keys:     pinned,
+			NodeID:   func() (string, error) { return thisNode, nil },
+			Replay:   &replay.Store{Path: filepath.Join(t.TempDir(), "operation-ids")},
+			Validate: func(string, protocol.Operation, string, json.RawMessage) error { return nil },
+		},
+	})
+
+	if _, err := allowed.Apply(context.Background(), operation("dns.bind9.v1")); err == nil || handled {
+		t.Errorf("an unsigned operation from an allowed user that is not root must be refused (err=%v, handled=%v)", err, handled)
+	}
+
+	if _, err := allowed.ApplySigned(context.Background(), signedFor(t, thisNode, "dns.bind9.v1", `{"ok":true}`)); err != nil || !handled {
+		t.Errorf("an allowed user must be served a signed operation (err=%v, handled=%v)", err, handled)
 	}
 }

@@ -62,7 +62,9 @@ const (
 
 	// upgradeKeyPath holds the node's public upgrade key (base64 of the 32 raw Ed25519 bytes),
 	// installed with the node and replaced only by a signed upgrade.
-	upgradeKeyPath           = "/etc/lesta/agent/upgrade-public-key"
+	upgradeKeyPath = "/etc/lesta/agent/upgrade-public-key"
+	// daemonConfigPath is the node's identity and panel address, written at enrollment.
+	daemonConfigPath         = "/etc/lesta/agent/daemon-config.json"
 	databaseTenantCapability = "database.tenant.v1"
 	// databaseControlPlaneCapability has no Go capability dispatch case at
 	// all (it is this application's own database, not a capability the
@@ -111,7 +113,7 @@ const (
 	// .install/services/node-health/manifest.json; not derived from git
 	// describe or similar, matching this project's own preference for
 	// explicit, reviewable literals over build-time magic.
-	agentVersion = "1.0.96"
+	agentVersion = "1.0.97"
 )
 
 func main() {
@@ -223,6 +225,22 @@ func dispatchOperation(ctx context.Context, op protocol.OperationEnvelope) (prot
 	}
 
 	return dispatchDirect(ctx, op)
+}
+
+// dispatchSigned hands a signed operation the daemon already checked to the applier instance that
+// hosts its capability. The instance checks the signature again, with its own record of operation
+// IDs, before anything runs.
+func dispatchSigned(ctx context.Context, signed protocol.SignedOperation, op protocol.OperationEnvelope) (protocol.ResultEnvelope, error) {
+	if err := protocol.VerifyRequestDigest(op); err != nil {
+		return requestDigestRejected(op, err), nil
+	}
+
+	instance, hosted := applierInstanceFor(op.Capability)
+	if !hosted {
+		return protocol.ResultEnvelope{}, fmt.Errorf("capability %q is not applied by any applier instance", op.Capability)
+	}
+
+	return applier.Remote{SocketPath: instance.socket, Timeout: instance.timeout + time.Minute}.ApplySigned(ctx, signed)
 }
 
 // requestDigestRejected is the result for an operation whose request_digest does not match it.
@@ -931,7 +949,7 @@ func identityProductionConfig() identity.Config {
 // side, which this map's own coverage must stay in sync with.
 func daemonProductionConfig() daemon.Config {
 	const (
-		configPath     = "/etc/lesta/agent/daemon-config.json"
+		configPath     = daemonConfigPath
 		credentialPath = "/etc/lesta/agent/node-credential"
 	)
 
@@ -952,8 +970,11 @@ func daemonProductionConfig() daemon.Config {
 		FileOpsPollInterval: 2 * time.Second,
 		ProtocolVersion:     protocolVersion,
 		AgentVersion:        agentVersion,
-		Dispatch:            dispatchOperation,
-		CronStateRoot:       "/var/lib/lesta/cron",
+		Dispatch:            dispatchSigned,
+		OperationKeys: func() (protocol.OperationKeys, error) {
+			return protocol.LoadOperationKeys(protocol.OperationKeysPath)
+		},
+		CronStateRoot: "/var/lib/lesta/cron",
 		// /var/lib/lesta/agent itself is 0750 root:lesta; the daemon's own
 		// lesta-agent identity is only ever a group member there, never the
 		// owner, so its own writable watermark file must live in the nested

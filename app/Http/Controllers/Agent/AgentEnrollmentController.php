@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers\Agent;
 
+use App\Contracts\OperationSigner;
 use App\Enums\NodeEnrollmentStatus;
+use App\Exceptions\OperationSignerUnavailableException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Agent\StoreEnrollmentRequest;
 use App\Models\Node;
@@ -15,14 +17,19 @@ class AgentEnrollmentController extends Controller
      * Complete a node's enrollment: exchange a valid, unexpired enrollment token for a
      * long-lived node credential. This is the only unauthenticated agent-facing endpoint,
      * hence its own dedicated "agent-enroll" rate limiter (routes/agent.php).
+     *
+     * The response also carries the operation signer's public keys, which the node pins: it runs
+     * only operations signed with one of them. They are read after the token is checked and before
+     * it is spent, so a signer that does not answer fails the enrollment without using the token.
      */
-    public function store(StoreEnrollmentRequest $request): JsonResponse
+    public function store(StoreEnrollmentRequest $request, OperationSigner $signer): JsonResponse
     {
         $validated = $request->validated();
+        $operationKeys = null;
 
         // The token is checked and spent in one transaction with the node row locked, so two
         // requests carrying the same token can never both receive a credential.
-        $outcome = DB::transaction(function () use ($validated): string|JsonResponse {
+        $outcome = DB::transaction(function () use ($validated, $signer, &$operationKeys): string|JsonResponse {
             $node = Node::query()->where('uuid', $validated['node_uuid'])->lockForUpdate()->first();
 
             if ($node === null) {
@@ -49,6 +56,12 @@ class AgentEnrollmentController extends Controller
                 return response()->json(['error' => 'Invalid or expired enrollment token.'], 422);
             }
 
+            try {
+                $operationKeys = $signer->publicKeys();
+            } catch (OperationSignerUnavailableException) {
+                return response()->json(['error' => 'The operation signer is not reachable; try again once it runs.'], 503);
+            }
+
             $credential = $node->completeEnrollment($validated['protocol_version'], $validated['agent_version']);
 
             if (isset($validated['hostname']) && $validated['hostname'] !== $node->hostname) {
@@ -66,6 +79,7 @@ class AgentEnrollmentController extends Controller
             'node_credential' => $outcome,
             'heartbeat_interval_seconds' => 60,
             'protocol_version' => '1',
+            'operation_keys' => $operationKeys,
         ]);
     }
 }

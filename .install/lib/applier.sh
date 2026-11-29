@@ -33,10 +33,12 @@ applier_select_instance() {
         APPLIER_UNIT_NAME="lesta-applier"
         APPLIER_EXEC_ARGS="applier"
         APPLIER_SOCKET="/run/lesta/applier.sock"
+        APPLIER_STATE_NAME="default"
     else
         APPLIER_UNIT_NAME="lesta-applier-$1"
         APPLIER_EXEC_ARGS="applier $1"
         APPLIER_SOCKET="/run/lesta/applier-$1.sock"
+        APPLIER_STATE_NAME="$1"
     fi
 
     APPLIER_UNIT_PATH="/etc/systemd/system/${APPLIER_UNIT_NAME}.service"
@@ -69,6 +71,9 @@ RuntimeDirectoryMode=0755
 RuntimeDirectoryPreserve=yes
 UMask=0022
 UNIT
+        # The instance's record of the signed operation IDs it ran (agent replayStorePath), writable
+        # whatever the sandbox below allows.
+        printf 'StateDirectory=lesta/applier/%s\nStateDirectoryMode=0700\n' "${APPLIER_STATE_NAME}"
         if [ "${APPLIER_UNSANDBOXED:-0}" = "1" ]; then
             cat <<'UNIT'
 

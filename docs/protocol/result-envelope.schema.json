@@ -6,7 +6,7 @@
   "required": ["protocol_version", "capability", "resource_id", "idempotency_key", "correlation_id", "status", "observed_state_version", "observed_state_digest", "generation_id", "errors", "completed_at"],
   "additionalProperties": false,
   "properties": {
-    "protocol_version": { "type": "string", "const": "1" },
+    "protocol_version": { "type": "string", "enum": ["1", "2"] },
     "capability": { "type": "string", "pattern": "^[a-z0-9-]+(\\.[a-z0-9-]+)*\\.v[0-9]+$" },
     "resource_id": { "type": "string", "format": "uuid" },
     "idempotency_key": { "type": "string", "format": "uuid" },

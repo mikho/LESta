@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Agent;
 
 use App\Actions\Nodes\RecordNodeInventory;
+use App\Actions\Provisioning\SignsOperationsForNode;
 use App\Enums\NodeCapabilityStatus;
 use App\Enums\NodeCapabilityType;
 use App\Enums\ProvisioningStatus;
@@ -101,21 +102,21 @@ class AgentHeartbeatController extends Controller
         });
 
         // Fast-lane capabilities are only ever handed out by the fast lane
-        // (AgentFileOperationController), once each; never here as well.
+        // (AgentFileOperationController), once each; never here as well. Each is signed again
+        // every time it is handed out; one the signer could not sign stays Dispatched for the next
+        // heartbeat.
         $pendingOperations = ProvisioningOperation::query()
             ->where('node_id', $node->id)
             ->where('status', ProvisioningStatus::Dispatched)
             ->whereNotIn('capability', ProvisioningOperation::FAST_LANE)
             ->oldest('dispatched_at')
             ->limit(10)
-            ->get()
-            ->map(fn (ProvisioningOperation $operation): array => $operation->toEnvelopeArray())
-            ->all();
+            ->get();
 
         return response()->json([
             'ack' => true,
             'next_heartbeat_seconds' => 60,
-            'pending_operations' => $pendingOperations,
+            'pending_operations' => app(SignsOperationsForNode::class)->handle($node, $pendingOperations)['signed'],
         ]);
     }
 }

@@ -1,7 +1,9 @@
 <?php
 
+use App\Contracts\OperationSigner;
 use App\Enums\NodeEnrollmentStatus;
 use App\Models\Node;
+use App\Services\Provisioning\FakeOperationSigner;
 use Illuminate\Support\Str;
 
 test('a valid enrollment token exchanges for a node credential', function () {
@@ -15,7 +17,9 @@ test('a valid enrollment token exchanges for a node credential', function () {
         'protocol_version' => '1',
     ]);
 
-    $response->assertOk()->assertJsonStructure(['node_credential', 'heartbeat_interval_seconds', 'protocol_version']);
+    $response->assertOk()
+        ->assertJsonStructure(['node_credential', 'heartbeat_interval_seconds', 'protocol_version'])
+        ->assertJsonPath('operation_keys', FakeOperationSigner::PUBLIC_KEYS);
 
     $node->refresh();
 
@@ -138,3 +142,25 @@ test('the hostname a node reports must be a domain name no other node has', func
 
     expect($node->refresh()->hostname)->toBe('node.example.com');
 })->with(['taken.example.com', 'not a host', '-bad-.example.com']);
+
+test('an enrollment while the operation signer does not answer fails without spending the token', function () {
+    $node = Node::factory()->create();
+    $token = $node->issueEnrollmentToken();
+    $body = [
+        'node_uuid' => $node->uuid,
+        'enrollment_token' => $token,
+        'agent_version' => '1.0.0',
+        'protocol_version' => '1',
+    ];
+
+    app(OperationSigner::class)->unavailable = true;
+
+    $this->postJson('/agent/v1/enroll', $body)->assertStatus(503);
+
+    expect($node->refresh()->enrollment_status)->toBe(NodeEnrollmentStatus::Pending)
+        ->and($node->enrollment_token_hash)->not->toBeNull();
+
+    app(OperationSigner::class)->unavailable = false;
+
+    $this->postJson('/agent/v1/enroll', $body)->assertOk()->assertJsonPath('operation_keys', FakeOperationSigner::PUBLIC_KEYS);
+});

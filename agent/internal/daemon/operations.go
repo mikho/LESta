@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -19,9 +20,13 @@ type operationResultsRequest struct {
 	Results []protocol.ResultEnvelope `json:"results"`
 }
 
-// reportOperationResults applies each of pending's own OperationEnvelope entries via
-// cfg.Dispatch, then POSTs the whole batch of resulting ResultEnvelopes to the control
-// plane in one request. cfg.Dispatch returning an error (a capability itself reporting a
+// reportOperationResults checks each of pending's signed operations (checkSigned) and applies
+// it via cfg.Dispatch, then POSTs the whole batch of resulting ResultEnvelopes to the control
+// plane in one request. An operation that expired while the ones before it ran is skipped
+// without a result: it stays Dispatched and the panel signs it again on the next heartbeat. One
+// that fails the check otherwise is answered with a rejected result naming the reason, so a
+// forged operation shows up as refused (bad_signature) instead of hanging; one too damaged even
+// to address a result to is only logged. cfg.Dispatch returning an error (a capability itself reporting a
 // failed status is an entirely different, expected outcome, carried in the
 // ResultEnvelope's own Status/Errors, never as a Go error here) never crashes or drops the
 // operation: a synthetic failed ResultEnvelope is built from the envelope's own identifying
@@ -29,19 +34,53 @@ type operationResultsRequest struct {
 // response from the POST is returned as an error and not retried within this cycle; the
 // operation stays Dispatched server-side and is naturally redelivered on the next
 // heartbeat.
-func reportOperationResults(client *http.Client, cfg Config, credential string, pending []protocol.OperationEnvelope) error {
+func reportOperationResults(client *http.Client, cfg Config, credential string, pending []protocol.SignedOperation) error {
 	results := make([]protocol.ResultEnvelope, 0, len(pending))
 
-	for _, envelope := range pending {
-		result, err := cfg.Dispatch(context.Background(), envelope)
-		if err != nil {
-			result = syntheticFailedResult(envelope, err)
+	for _, signed := range pending {
+		result, ok := applySigned(cfg, signed, true)
+		if ok {
+			results = append(results, result)
 		}
+	}
 
-		results = append(results, result)
+	if len(results) == 0 {
+		return nil
 	}
 
 	return postOperationResults(client, cfg, credential, results)
+}
+
+// applySigned checks and applies one signed operation. ok is false when there is no result to
+// report: a late operation when skipLate is set, or one with nothing to address a result to.
+func applySigned(cfg Config, signed protocol.SignedOperation, skipLate bool) (protocol.ResultEnvelope, bool) {
+	op, verr := cfg.checkSigned(signed)
+	if verr != nil {
+		envelope, addressable := unverifiedEnvelope(signed)
+
+		if skipLate && isLate(verr) {
+			log.Printf("operation %s left for the panel to sign again: %v", envelope.IdempotencyKey, verr)
+
+			return protocol.ResultEnvelope{}, false
+		}
+
+		if !addressable {
+			log.Printf("refused an operation that names no idempotency key: %v", verr)
+
+			return protocol.ResultEnvelope{}, false
+		}
+
+		log.Printf("refused operation %s: %v", envelope.IdempotencyKey, verr)
+
+		return refusedResult(envelope, verr), true
+	}
+
+	result, err := cfg.Dispatch(context.Background(), signed, op)
+	if err != nil {
+		result = syntheticFailedResult(op, err)
+	}
+
+	return result, true
 }
 
 // syntheticFailedResult builds a failed ResultEnvelope from an OperationEnvelope's own

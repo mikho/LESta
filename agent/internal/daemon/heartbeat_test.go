@@ -65,9 +65,11 @@ func TestSendHeartbeatIgnoresAbsurdNextHeartbeatSeconds(t *testing.T) {
 }
 
 func TestSendHeartbeatReturnsPendingOperations(t *testing.T) {
+	signed := signTestOperation(t, nginxCreate())
+
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"ack":true,"next_heartbeat_seconds":60,"pending_operations":[{"protocol_version":"1","capability":"web.nginx.v1","operation":"create","resource_id":"11111111-1111-1111-1111-111111111111","desired_state_version":1,"idempotency_key":"22222222-2222-2222-2222-222222222222","correlation_id":"33333333-3333-3333-3333-333333333333","deadline":"2026-01-01T00:05:00Z","issued_at":"2026-01-01T00:00:00Z","request_digest":"sha256:0000000000000000000000000000000000000000000000000000000000000000","payload":{}}]}`))
+		_, _ = w.Write([]byte(pendingJSON(t, signed)))
 	}))
 	defer server.Close()
 
@@ -82,8 +84,8 @@ func TestSendHeartbeatReturnsPendingOperations(t *testing.T) {
 		t.Fatalf("got %d pending operations, want 1", len(pending))
 	}
 
-	if pending[0].IdempotencyKey != "22222222-2222-2222-2222-222222222222" {
-		t.Errorf("IdempotencyKey = %q, want %q", pending[0].IdempotencyKey, "22222222-2222-2222-2222-222222222222")
+	if pending[0] != signed {
+		t.Errorf("got %+v, want the signed operation exactly as sent", pending[0])
 	}
 }
 

@@ -86,7 +86,8 @@ func validateAccountPayload(a *AccountPayload) error {
 	}
 
 	for _, d := range a.MailDomains {
-		if !accountDomainPattern.MatchString(d) {
+		// 253 characters is the longest name DNS allows.
+		if len(d) > 253 || !accountDomainPattern.MatchString(d) {
 			return fail("mail_domains", "a mail domain is not a valid domain name")
 		}
 	}

@@ -34,8 +34,10 @@ import (
 	"github.com/mikho/LESta/agent/internal/capability/servicecontrol"
 	"github.com/mikho/LESta/agent/internal/capability/serviceuninstall"
 	"github.com/mikho/LESta/agent/internal/capability/sshaccess"
+	"github.com/mikho/LESta/agent/internal/catalog"
 	"github.com/mikho/LESta/agent/internal/idempotency"
 	"github.com/mikho/LESta/agent/internal/protocol"
+	"github.com/mikho/LESta/agent/internal/replay"
 )
 
 // This file is the root applier's wiring: which capabilities it applies, which of its instances
@@ -124,6 +126,16 @@ var applierInstances = []applierInstance{
 	},
 }
 
+// replayStorePath is where an applier instance records the operation IDs it ran: its own
+// StateDirectory (lib/applier.sh), /var/lib/lesta/applier/<instance>, "default" for the unnamed one.
+func replayStorePath(instance string) string {
+	if instance == "" {
+		instance = "default"
+	}
+
+	return "/var/lib/lesta/applier/" + instance + "/operation-ids"
+}
+
 // sshAccessConfig is the ssh port capability's configuration: the firewall's own directory keeps
 // the closed state next to the rest of the node's firewall.
 func sshAccessConfig() sshaccess.Config {
@@ -132,7 +144,7 @@ func sshAccessConfig() sshaccess.Config {
 
 // agentUpgradeConfig reads the node's identity and panel address the same way the daemon does.
 func agentUpgradeConfig() agentupgrade.Config {
-	controlPlaneURL, nodeUUID, _, _ := readDaemonConfig("/etc/lesta/agent/daemon-config.json")
+	controlPlaneURL, nodeUUID, _, _ := readDaemonConfig(daemonConfigPath)
 
 	return agentupgrade.Config{
 		BinaryPath:      "/var/lib/lesta/agent/bin/lesta-agent",
@@ -467,6 +479,15 @@ func runApplier(instanceName string) int {
 		return 1
 	}
 
+	// A node not enrolled since signed operations exist has no keys yet and refuses every signed
+	// operation (root's unsigned self-tests still work); a keys file that is there but wrong stops
+	// the applier, so it is noticed instead of quietly refusing everything.
+	if _, err := protocol.LoadOperationKeys(protocol.OperationKeysPath); err != nil && !errors.Is(err, protocol.ErrNoOperationKeys) {
+		fmt.Fprintf(os.Stderr, "lesta-agent applier: %v\n", err)
+
+		return 1
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -475,6 +496,18 @@ func runApplier(instanceName string) int {
 		Hosted:           instance.hosted,
 		AllowedUIDs:      []uint32{uint32(uid)},
 		OperationTimeout: instance.timeout,
+		Verifier: &applier.Verifier{
+			Keys: func() (protocol.OperationKeys, error) {
+				return protocol.LoadOperationKeys(protocol.OperationKeysPath)
+			},
+			NodeID: func() (string, error) {
+				_, nodeUUID, _, _ := readDaemonConfig(daemonConfigPath)
+
+				return nodeUUID, nil
+			},
+			Replay:   &replay.Store{Path: replayStorePath(instance.name)},
+			Validate: catalog.ValidatePayload,
+		},
 		Logf: func(format string, args ...any) {
 			fmt.Fprintf(os.Stderr, format+"\n", args...)
 		},

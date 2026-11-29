@@ -60,6 +60,13 @@ type OperationEnvelope struct {
 	IssuedAt            time.Time       `json:"issued_at"`
 	RequestDigest       string          `json:"request_digest"`
 	Payload             json.RawMessage `json:"payload"`
+	// NodeID, OperationID, ExpiresAt and KeyID are set by the operation signer only, on a
+	// protocol_version "2" envelope (see signed.go). An unsigned version "1" envelope, which only
+	// root may hand an applier, has none of them.
+	NodeID      string     `json:"node_id,omitempty"`
+	OperationID string     `json:"operation_id,omitempty"`
+	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
+	KeyID       int        `json:"key_id,omitempty"`
 }
 
 // ResultError is one entry in a ResultEnvelope's Errors array. Field is a pointer so

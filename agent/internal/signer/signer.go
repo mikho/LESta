@@ -1,0 +1,227 @@
+// Package signer is the operation signer: the only holder of the key that signs operations for
+// nodes. The panel asks it to sign; it checks what it is asked to sign the way a node will, fills
+// in the fields only it may set (when, until when, for which node, with which key, under which
+// operation ID) and signs the result. See agent/cmd/lesta-signer.
+package signer
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/mikho/LESta/agent/internal/catalog"
+	"github.com/mikho/LESta/agent/internal/protocol"
+)
+
+// Request types.
+const (
+	RequestSignOperation = "sign_operation"
+	RequestPublicKeys    = "public_keys"
+)
+
+var uuidPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// Request is one request to the signer. Only the panel's fields exist: issued_at, expires_at,
+// operation_id, key_id and protocol_version are the signer's own, so a request naming any of
+// them is refused as an unknown field.
+type Request struct {
+	Request             string             `json:"request"`
+	NodeID              string             `json:"node_id,omitempty"`
+	Capability          string             `json:"capability,omitempty"`
+	Operation           protocol.Operation `json:"operation,omitempty"`
+	ResourceID          string             `json:"resource_id,omitempty"`
+	DesiredStateVersion int                `json:"desired_state_version,omitempty"`
+	IdempotencyKey      string             `json:"idempotency_key,omitempty"`
+	CorrelationID       string             `json:"correlation_id,omitempty"`
+	Deadline            *time.Time         `json:"deadline,omitempty"`
+	Payload             json.RawMessage    `json:"payload,omitempty"`
+}
+
+// PublicKey is one operation key's public half.
+type PublicKey struct {
+	KeyID     int    `json:"key_id"`
+	PublicKey string `json:"public_key"`
+}
+
+// Response is the signer's answer. Error is empty on success.
+type Response struct {
+	Error           string                    `json:"error,omitempty"`
+	Message         string                    `json:"message,omitempty"`
+	SignedOperation *protocol.SignedOperation `json:"signed_operation,omitempty"`
+	ExpiresAt       *time.Time                `json:"expires_at,omitempty"`
+	OperationID     string                    `json:"operation_id,omitempty"`
+	Keys            []PublicKey               `json:"keys,omitempty"`
+}
+
+// Refusal is a request the signer will not answer with a signature.
+type Refusal struct {
+	Code   string
+	Reason string
+}
+
+func (r *Refusal) Error() string {
+	return r.Code + ": " + r.Reason
+}
+
+func refuse(code, format string, args ...any) *Refusal {
+	return &Refusal{Code: code, Reason: fmt.Sprintf(format, args...)}
+}
+
+// Key is one operation signing key.
+type Key struct {
+	ID      int
+	Private ed25519.PrivateKey
+}
+
+// Signer signs with the newest of its keys and publishes the public half of all of them.
+type Signer struct {
+	Keys []Key
+	// Now and Random default to the clock and crypto/rand; tests replace them.
+	Now    func() time.Time
+	Random io.Reader
+}
+
+func (s *Signer) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+
+	return time.Now()
+}
+
+func (s *Signer) random() io.Reader {
+	if s.Random != nil {
+		return s.Random
+	}
+
+	return rand.Reader
+}
+
+func (s *Signer) current() (Key, error) {
+	if len(s.Keys) == 0 {
+		return Key{}, errors.New("the signer has no key")
+	}
+
+	current := s.Keys[0]
+	for _, key := range s.Keys[1:] {
+		if key.ID > current.ID {
+			current = key
+		}
+	}
+
+	return current, nil
+}
+
+// PublicKeys returns the public half of every key, by ascending ID.
+func (s *Signer) PublicKeys() []PublicKey {
+	keys := make([]PublicKey, 0, len(s.Keys))
+	for _, key := range s.Keys {
+		keys = append(keys, PublicKey{KeyID: key.ID, PublicKey: hex.EncodeToString(key.Private.Public().(ed25519.PublicKey))})
+	}
+
+	slices.SortFunc(keys, func(a, b PublicKey) int { return a.KeyID - b.KeyID })
+
+	return keys
+}
+
+// Sign checks req and signs the envelope it describes. The checks run in a fixed order and the
+// first one that fails is the refusal.
+func (s *Signer) Sign(req Request) (protocol.SignedOperation, protocol.OperationEnvelope, *Refusal) {
+	var none protocol.OperationEnvelope
+
+	if req.Request != RequestSignOperation {
+		return protocol.SignedOperation{}, none, refuse("malformed", "the request is not %s", RequestSignOperation)
+	}
+
+	if !protocol.IsNodeID(req.NodeID) {
+		return protocol.SignedOperation{}, none, refuse("invalid_node", "node_id is not a lower-case UUID")
+	}
+
+	if !uuidPattern.MatchString(req.ResourceID) || !uuidPattern.MatchString(req.IdempotencyKey) || !uuidPattern.MatchString(req.CorrelationID) {
+		return protocol.SignedOperation{}, none, refuse("malformed", "resource_id, idempotency_key and correlation_id must be lower-case UUIDs")
+	}
+
+	if req.DesiredStateVersion < 1 || req.Deadline == nil || len(req.Payload) == 0 {
+		return protocol.SignedOperation{}, none, refuse("malformed", "desired_state_version, deadline and payload are required")
+	}
+
+	if !catalog.Known(req.Capability) {
+		return protocol.SignedOperation{}, none, refuse("unknown_operation", "capability %q is not one a node applies", req.Capability)
+	}
+
+	if err := catalog.ValidatePayload(req.Capability, req.Operation, req.ResourceID, req.Payload); err != nil {
+		if strings.HasPrefix(err.Error(), "unsupported_operation:") {
+			return protocol.SignedOperation{}, none, refuse("unknown_operation", "%s does not implement %q", req.Capability, req.Operation)
+		}
+
+		return protocol.SignedOperation{}, none, refuse("invalid_payload", "%v", err)
+	}
+
+	key, err := s.current()
+	if err != nil {
+		return protocol.SignedOperation{}, none, refuse("internal", "%v", err)
+	}
+
+	operationID, err := s.operationID()
+	if err != nil {
+		return protocol.SignedOperation{}, none, refuse("internal", "%v", err)
+	}
+
+	issuedAt := s.now().UTC().Truncate(time.Millisecond)
+	expiresAt := issuedAt.Add(protocol.DefaultOperationLifetime)
+
+	op := protocol.OperationEnvelope{
+		ProtocolVersion:     protocol.SignedProtocolVersion,
+		Capability:          req.Capability,
+		Operation:           req.Operation,
+		ResourceID:          req.ResourceID,
+		DesiredStateVersion: req.DesiredStateVersion,
+		IdempotencyKey:      req.IdempotencyKey,
+		CorrelationID:       req.CorrelationID,
+		Deadline:            req.Deadline.UTC(),
+		IssuedAt:            issuedAt,
+		Payload:             req.Payload,
+		NodeID:              req.NodeID,
+		OperationID:         operationID,
+		ExpiresAt:           &expiresAt,
+		KeyID:               key.ID,
+	}
+
+	digest, err := protocol.RequestDigest(op)
+	if err != nil {
+		return protocol.SignedOperation{}, none, refuse("invalid_payload", "%v", err)
+	}
+
+	op.RequestDigest = digest
+
+	signed, err := protocol.SignOperation(op, key.ID, key.Private)
+	if err != nil {
+		return protocol.SignedOperation{}, none, refuse("too_large", "%v", err)
+	}
+
+	return signed, op, nil
+}
+
+// operationID is 16 random bytes in hex, never all zero.
+func (s *Signer) operationID() (string, error) {
+	for range 4 {
+		var raw [16]byte
+		if _, err := io.ReadFull(s.random(), raw[:]); err != nil {
+			return "", fmt.Errorf("reading random bytes: %w", err)
+		}
+
+		if id := hex.EncodeToString(raw[:]); protocol.IsOperationID(id) {
+			return id, nil
+		}
+	}
+
+	return "", errors.New("the random source returned zeros")
+}

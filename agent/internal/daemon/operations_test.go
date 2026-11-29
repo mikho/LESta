@@ -43,9 +43,9 @@ func TestReportOperationResultsPostsDispatchedResult(t *testing.T) {
 
 	envelope := testEnvelope("33333333-3333-3333-3333-333333333333")
 
-	cfg := Config{
+	cfg := *withSigning(&Config{
 		ControlPlaneURL: server.URL,
-		Dispatch: func(ctx context.Context, op protocol.OperationEnvelope) (protocol.ResultEnvelope, error) {
+		Dispatch: func(ctx context.Context, _ protocol.SignedOperation, op protocol.OperationEnvelope) (protocol.ResultEnvelope, error) {
 			return protocol.ResultEnvelope{
 				ProtocolVersion:      op.ProtocolVersion,
 				Capability:           op.Capability,
@@ -60,9 +60,9 @@ func TestReportOperationResultsPostsDispatchedResult(t *testing.T) {
 				CompletedAt:          time.Now().UTC(),
 			}, nil
 		},
-	}
+	})
 
-	if err := reportOperationResults(server.Client(), cfg, "credential", []protocol.OperationEnvelope{envelope}); err != nil {
+	if err := reportOperationResults(server.Client(), cfg, "credential", []protocol.SignedOperation{signTestOperation(t, envelope)}); err != nil {
 		t.Fatalf("reportOperationResults returned error: %v", err)
 	}
 
@@ -93,14 +93,14 @@ func TestReportOperationResultsSendsSyntheticFailedResultWhenDispatchErrors(t *t
 
 	envelope := testEnvelope("44444444-4444-4444-4444-444444444444")
 
-	cfg := Config{
+	cfg := *withSigning(&Config{
 		ControlPlaneURL: server.URL,
-		Dispatch: func(ctx context.Context, op protocol.OperationEnvelope) (protocol.ResultEnvelope, error) {
+		Dispatch: func(ctx context.Context, _ protocol.SignedOperation, op protocol.OperationEnvelope) (protocol.ResultEnvelope, error) {
 			return protocol.ResultEnvelope{}, errors.New("boom")
 		},
-	}
+	})
 
-	if err := reportOperationResults(server.Client(), cfg, "credential", []protocol.OperationEnvelope{envelope}); err != nil {
+	if err := reportOperationResults(server.Client(), cfg, "credential", []protocol.SignedOperation{signTestOperation(t, envelope)}); err != nil {
 		t.Fatalf("reportOperationResults returned error: %v", err)
 	}
 
@@ -126,3 +126,62 @@ func TestReportOperationResultsSendsSyntheticFailedResultWhenDispatchErrors(t *t
 // An empty pending_operations list never reaching reportOperationResults at all is
 // runOneCycle's own responsibility (it gates the call on len(pending) > 0), covered by
 // TestRunOneCycleSkipsOperationResultsWhenNoPendingOperations in daemon_test.go.
+
+// An operation that fails the signature check never reaches Dispatch: a forged one is answered
+// rejected with the reason, one that only waited too long is left for the panel to sign again.
+func TestReportOperationResultsChecksSignaturesBeforeDispatch(t *testing.T) {
+	var received operationResultsRequest
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&received); err != nil {
+			t.Fatalf("decoding request body: %v", err)
+		}
+
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	dispatched := 0
+
+	cfg := *withSigning(&Config{
+		ControlPlaneURL: server.URL,
+		Dispatch: func(ctx context.Context, _ protocol.SignedOperation, op protocol.OperationEnvelope) (protocol.ResultEnvelope, error) {
+			dispatched++
+
+			return protocol.ResultEnvelope{IdempotencyKey: op.IdempotencyKey, Status: protocol.StatusApplied, Errors: []protocol.ResultError{}}, nil
+		},
+	})
+
+	forged := signTestOperation(t, testEnvelope("55555555-5555-5555-5555-555555555555"))
+	forged.Signature = strings.Repeat("A", 86) + "=="
+
+	otherNode := testEnvelope("66666666-6666-6666-6666-666666666666")
+	otherSigned := signTestOperation(t, otherNode)
+	cfgOther := cfg
+	cfgOther.NodeUUID = "5f2c0a8e-1b3d-4c5e-8f60-718293a4b5c6"
+
+	late := signTestOperationAt(t, testEnvelope("77777777-7777-7777-7777-777777777777"), time.Now().Add(-time.Hour))
+	garbage := protocol.SignedOperation{Signed: "!!", KeyID: 1, Signature: forged.Signature}
+
+	if err := reportOperationResults(server.Client(), cfg, "credential", []protocol.SignedOperation{forged, late, garbage}); err != nil {
+		t.Fatal(err)
+	}
+
+	if dispatched != 0 {
+		t.Fatalf("%d refused operations were dispatched", dispatched)
+	}
+
+	if len(received.Results) != 1 || received.Results[0].Status != protocol.StatusRejected || received.Results[0].Errors[0].Code != "bad_signature" || received.Results[0].IdempotencyKey != "55555555-5555-5555-5555-555555555555" {
+		t.Fatalf("got %+v, want one bad_signature rejection", received.Results)
+	}
+
+	received = operationResultsRequest{}
+
+	if err := reportOperationResults(server.Client(), cfgOther, "credential", []protocol.SignedOperation{otherSigned}); err != nil {
+		t.Fatal(err)
+	}
+
+	if dispatched != 0 || len(received.Results) != 1 || received.Results[0].Errors[0].Code != "wrong_node" {
+		t.Fatalf("got %+v, want one wrong_node rejection", received.Results)
+	}
+}

@@ -142,6 +142,10 @@ The node carries the action out a moment later; the row shows "stop requested" u
 
 Under **Disks and packages** the node page shows each disk of the node with how full it is, as `df` counts it, and turns red at 90 percent. The dashboard shows the same figure next to the node's load and memory. Below the disks are the LESta stack packages installed on the node (nginx, Apache, BIND, MariaDB, Exim, Dovecot, the virus and spam scanners, cron and each PHP-FPM version), with the version the node has. The node reports both with every heartbeat, which needs agent 1.0.96 or later.
 
+### Signed operations
+
+Every operation the panel sends a node is signed by the operation signer (`lesta-signer`) on the control-plane host, at the moment it is handed out, and the node runs only operations signed for it with a key it pinned when it enrolled. If the signer does not answer, the node page says **Signer not reachable** and nothing is sent to any node until it answers again; the operations wait and go out on the next heartbeat after that (check it with `systemctl status lesta-signer`). An operation the signer refuses (its payload fails the checks the node itself would make) is shown as rejected with the code `sign_refused`, and the refusal is in the audit log as `operation.sign_refused`. A node enrolled before agent 1.0.97 must enroll again with a new token to pin the signer's keys (Installation Guide, Chapter 3).
+
 ### SSH access: open and close port 22
 
 Port 22 is open on every node as recovery access. Under **SSH access** on the node page, **Close ssh** has the node's agent drop new connections to port 22, and **Open ssh** lifts that. Closing also stops SFTP for every account on the node, so it asks first. Sessions that are already open stay open, and the closed state survives a reboot. This cannot cut the panel off from the node: the agent reaches the panel by polling it, so the panel can always open the port again. The page shows the port as the node last reported it, and this needs agent 1.0.92 or later on the node.

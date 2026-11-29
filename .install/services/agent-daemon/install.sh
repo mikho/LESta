@@ -481,7 +481,9 @@ bootstrap_agent_daemon() {
         || fail_step "${EXIT_MUTATION_FAILURE}" mkdir_failed /var/lib/lesta/files-manager "failed to create /var/lib/lesta/files-manager"
     add_change "${AGENT_DAEMON_CAPABILITY}" ensured /var/lib/lesta/files-manager "files.manager.v1's own presence directory present, mode 0750 lesta-agent:lesta"
 
-    if [ -s /etc/lesta/agent/node-credential ]; then
+    # A node enrolled before operations were signed has a credential but no operation keys: it
+    # enrolls again (with a token issued for it, which also replaces its credential) to pin them.
+    if [ -s /etc/lesta/agent/node-credential ] && [ -s /etc/lesta/agent/operation-keys ]; then
         add_change "${AGENT_DAEMON_CAPABILITY}" verified /etc/lesta/agent/node-credential "already enrolled by a prior apply"
     else
         response=$(enrollment_post_bootstrap "${CONTROL_PLANE_URL}" "${NODE_UUID}" "${ENROLLMENT_TOKEN}" "${SCRIPT_VERSION}" "1") \
@@ -489,6 +491,11 @@ bootstrap_agent_daemon() {
 
         node_credential=$(enrollment_extract_field "${response}" "node_credential")
         [ -n "${node_credential}" ] || fail_step "${EXIT_MUTATION_FAILURE}" enrollment_response_invalid "" "enrollment response did not contain a node_credential field"
+
+        operation_keys=$(enrollment_extract_field "${response}" "operation_keys")
+        enrollment_write_operation_keys "${operation_keys}" \
+            || fail_step "${EXIT_MUTATION_FAILURE}" enrollment_response_invalid "" "enrollment response did not contain valid operation_keys (1 to 4 ID:HEX entries); the panel must reach its operation signer"
+        add_change "${AGENT_DAEMON_CAPABILITY}" installed /etc/lesta/agent/operation-keys "operation signing keys pinned, mode 0644 root:root"
 
         enrollment_write_credential "${node_credential}"
         add_change "${AGENT_DAEMON_CAPABILITY}" installed /etc/lesta/agent/node-credential "node credential written, mode 0600, the credential itself is never logged"

@@ -107,3 +107,18 @@ function apiWriteOwner(array $abilities, array $capabilities, array $limits): ar
 
     return [$account, $token, ['Authorization' => 'Bearer '.$plaintext], $node];
 }
+
+/**
+ * The envelope inside each signed operation a test panel handed out. The fake signer
+ * (FakeOperationSigner) wraps the envelope it describes in base64 without a real signature.
+ *
+ * @param  list<array{signed: string, key_id: int, signature: string}>  $signedOperations
+ * @return list<array<string, mixed>>
+ */
+function signedEnvelopes(array $signedOperations): array
+{
+    return array_map(
+        fn (array $signed): array => json_decode(base64_decode($signed['signed']), true, flags: JSON_THROW_ON_ERROR),
+        $signedOperations,
+    );
+}

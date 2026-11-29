@@ -45,6 +45,23 @@ return [
     |
     */
 
+    /*
+    |--------------------------------------------------------------------------
+    | Operation Signer
+    |--------------------------------------------------------------------------
+    |
+    | Every operation a node runs is signed by lesta-signer
+    | (.install/scripts/install-signer.sh), which listens on this socket.
+    | "socket" talks to it; "fake" signs nothing a node would accept and is
+    | for tests and a development panel without nodes.
+    |
+    */
+
+    'signer' => [
+        'driver' => env('OPERATION_SIGNER', 'socket'),
+        'socket' => env('OPERATION_SIGNER_SOCKET', '/run/lesta-signer/signer.sock'),
+    ],
+
     'dispatch_deadline_minutes' => (int) env('PROVISIONING_DISPATCH_DEADLINE_MINUTES', 5),
 
     /*

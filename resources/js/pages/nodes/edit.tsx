@@ -1139,12 +1139,14 @@ export default function Edit({
     upgradeKeys,
     trustedUpgradeKey,
     upgradeHistory,
+    signerUnreachableSince,
 }: {
     node: Node;
     canManageAdminGrants: boolean;
     upgradeKeys: UpgradeKey[];
     trustedUpgradeKey: string | null;
     upgradeHistory: AgentUpgradeHistoryEntry[];
+    signerUnreachableSince: string | null;
 }) {
     const capabilities = node.capabilities ?? [];
     const operations = node.recent_operations ?? [];
@@ -1160,6 +1162,18 @@ export default function Edit({
                     title="Manage node"
                     description="Update this node's configuration and lifecycle"
                 />
+
+                {signerUnreachableSince && (
+                    <p
+                        role="alert"
+                        className="rounded-md bg-red-100 p-3 text-sm text-red-700 dark:bg-red-900/40 dark:text-red-300"
+                    >
+                        Signer not reachable since{' '}
+                        {new Date(signerUnreachableSince).toLocaleString()}. No
+                        operation is sent to any node until the operation signer
+                        (lesta-signer) answers again.
+                    </p>
+                )}
 
                 <Form
                     {...NodeController.update.form(node)}

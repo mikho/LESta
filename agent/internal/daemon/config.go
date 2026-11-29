@@ -51,14 +51,19 @@ type Config struct {
 	// heartbeat request body.
 	ProtocolVersion string
 	AgentVersion    string
-	// Dispatch applies one OperationEnvelope a heartbeat's own pending_operations
-	// carried back and returns its ResultEnvelope. Production wires this to
-	// cmd/lesta-agent/main.go's own dispatchOperation (the same capability-selection
-	// switch run's one-shot stdin/stdout path uses); tests supply a fake. An error
-	// return means "no verdict was reached" (see protocol.Capability's own doc
-	// comment), which operations.go turns into a synthetic failed ResultEnvelope
+	// Dispatch applies one signed operation a heartbeat or a file-ops poll carried back
+	// and returns its ResultEnvelope. op is the envelope signed carries, already checked
+	// by checkSigned; signed is what is forwarded, so the applier checks it again itself.
+	// Production wires this to cmd/lesta-agent/main.go's own dispatchSigned; tests supply
+	// a fake. An error return means "no verdict was reached" (see protocol.Capability's
+	// own doc comment), which operations.go turns into a synthetic failed ResultEnvelope
 	// rather than ever crashing or dropping the operation.
-	Dispatch func(context.Context, protocol.OperationEnvelope) (protocol.ResultEnvelope, error)
+	Dispatch func(ctx context.Context, signed protocol.SignedOperation, op protocol.OperationEnvelope) (protocol.ResultEnvelope, error)
+	// OperationKeys returns the operation keys this node pinned at enrollment
+	// (protocol.LoadOperationKeys in production).
+	OperationKeys func() (protocol.OperationKeys, error)
+	// Now defaults to the clock; tests replace it.
+	Now func() time.Time
 	// CronStateRoot is scheduler.account-cron.v1's own StateRoot (production:
 	// /var/lib/lesta/cron); this package only ever reads
 	// CronStateRoot/executions/*/*.log, matching runner.go's own log format,

@@ -59,9 +59,9 @@ type capabilityStatus struct {
 
 // heartbeatResponse is the JSON body a successful (2xx) heartbeat returns.
 type heartbeatResponse struct {
-	Ack                  bool                         `json:"ack"`
-	NextHeartbeatSeconds int                          `json:"next_heartbeat_seconds"`
-	PendingOperations    []protocol.OperationEnvelope `json:"pending_operations"`
+	Ack                  bool                       `json:"ack"`
+	NextHeartbeatSeconds int                        `json:"next_heartbeat_seconds"`
+	PendingOperations    []protocol.SignedOperation `json:"pending_operations"`
 }
 
 // sendHeartbeat builds and POSTs one heartbeat request. On a 2xx response,
@@ -71,7 +71,7 @@ type heartbeatResponse struct {
 // network error is returned as an error, which the caller treats as a hard
 // failure that triggers backoff and skips both the cron-execution report
 // and operation-result reporting for this cycle.
-func sendHeartbeat(client *http.Client, cfg *Config, credential string) ([]protocol.OperationEnvelope, error) {
+func sendHeartbeat(client *http.Client, cfg *Config, credential string) ([]protocol.SignedOperation, error) {
 	req := heartbeatRequest{
 		ProtocolVersion: cfg.ProtocolVersion,
 		NodeUUID:        cfg.NodeUUID,

@@ -5,8 +5,10 @@
   "type": "object",
   "required": ["protocol_version", "capability", "operation", "resource_id", "desired_state_version", "idempotency_key", "correlation_id", "deadline", "issued_at", "request_digest", "payload"],
   "additionalProperties": false,
+  "if": { "properties": { "protocol_version": { "const": "2" } } },
+  "then": { "required": ["node_id", "operation_id", "expires_at", "key_id"] },
   "properties": {
-    "protocol_version": { "type": "string", "const": "1" },
+    "protocol_version": { "type": "string", "enum": ["1", "2"] },
     "capability": { "type": "string", "pattern": "^[a-z0-9-]+(\\.[a-z0-9-]+)*\\.v[0-9]+$" },
     "operation": { "type": "string", "enum": ["create", "update", "suspend", "unsuspend", "delete", "observe", "restore"] },
     "resource_id": { "type": "string", "format": "uuid" },
@@ -16,6 +18,10 @@
     "deadline": { "type": "string", "format": "date-time" },
     "issued_at": { "type": "string", "format": "date-time" },
     "request_digest": { "type": "string", "pattern": "^sha256:[a-f0-9]{64}$" },
+    "node_id": { "type": "string", "format": "uuid", "description": "Signed envelopes (protocol_version 2) only, set by the operation signer: the node the operation is for." },
+    "operation_id": { "type": "string", "pattern": "^[a-f0-9]{32}$", "description": "Signed envelopes only: 16 random bytes, never all zero. A node runs each operation_id at most once." },
+    "expires_at": { "type": "string", "format": "date-time", "description": "Signed envelopes only: when the operation may last be started, at most 15 minutes after issued_at." },
+    "key_id": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "Signed envelopes only: the operation signing key that signed it." },
     "payload": {
       "type": "object",
       "description": "Capability-specific request body. Its shape is owned and versioned by the named capability's own schema, not by this envelope. This envelope makes no assumption about its contents beyond that it is a JSON object."

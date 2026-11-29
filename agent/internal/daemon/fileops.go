@@ -1,7 +1,6 @@
 package daemon
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -46,7 +45,7 @@ func runFileOpsLane(client *http.Client, cfg Config, credential string) {
 // fileOpsPollResponse is the JSON body
 // <ControlPlaneURL>/agent/v1/file-operations/poll returns.
 type fileOpsPollResponse struct {
-	PendingOperations []protocol.OperationEnvelope `json:"pending_operations"`
+	PendingOperations []protocol.SignedOperation `json:"pending_operations"`
 }
 
 // pollAndDispatchFileOps polls once, then dispatches and reports each
@@ -67,23 +66,34 @@ func pollAndDispatchFileOps(client *http.Client, cfg Config, credential string) 
 		return fmt.Errorf("file-ops poll: %w", err)
 	}
 
-	for _, envelope := range pending {
-		if _, running := inFlight.LoadOrStore(envelope.IdempotencyKey, struct{}{}); running {
-			continue
+	for _, signed := range pending {
+		// Only for keeping one operation from starting twice; the operation itself is checked in
+		// applySigned before anything runs.
+		envelope, addressable := unverifiedEnvelope(signed)
+		key := envelope.IdempotencyKey
+
+		if addressable {
+			if _, running := inFlight.LoadOrStore(key, struct{}{}); running {
+				continue
+			}
 		}
 
-		go func(envelope protocol.OperationEnvelope) {
-			defer inFlight.Delete(envelope.IdempotencyKey)
+		go func() {
+			if addressable {
+				defer inFlight.Delete(key)
+			}
 
-			result, err := cfg.Dispatch(context.Background(), envelope)
-			if err != nil {
-				result = syntheticFailedResult(envelope, err)
+			// The panel hands a fast-lane operation out once, so a late one is answered (rejected,
+			// expired) rather than left waiting for a second hand-out that never comes.
+			result, ok := applySigned(cfg, signed, false)
+			if !ok {
+				return
 			}
 
 			if err := postOperationResults(client, cfg, credential, []protocol.ResultEnvelope{result}); err != nil {
-				log.Printf("file-ops result report failed for resource %s: %v", envelope.ResourceID, err)
+				log.Printf("file-ops result report failed for resource %s: %v", result.ResourceID, err)
 			}
-		}(envelope)
+		}()
 	}
 
 	return nil
@@ -93,7 +103,7 @@ func pollAndDispatchFileOps(client *http.Client, cfg Config, credential string) 
 // is returned as an error; an unparseable 2xx body is tolerated (returns
 // no pending operations rather than failing the cycle), matching
 // sendHeartbeat's own leniency.
-func pollFileOps(client *http.Client, cfg Config, credential string) ([]protocol.OperationEnvelope, error) {
+func pollFileOps(client *http.Client, cfg Config, credential string) ([]protocol.SignedOperation, error) {
 	httpReq, err := http.NewRequest(http.MethodPost, cfg.ControlPlaneURL+"/agent/v1/file-operations/poll", nil)
 	if err != nil {
 		return nil, fmt.Errorf("building file-ops poll request: %w", err)

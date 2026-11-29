@@ -11,7 +11,9 @@
 // The server trusts nothing it is sent beyond what the capabilities' own payload validators allow:
 // it only serves the capabilities it hosts, only to the users it was told to accept (checked
 // from the socket's kernel-reported peer credentials, not anything in the message), and bounds
-// the size and time of every request.
+// the size and time of every request. An operation from anyone but root must be signed by the
+// operation signer for this node (Verifier); root, which the installers' self-tests run as and
+// which could change the node anyway, may also send an unsigned one.
 package applier
 
 import (
@@ -22,9 +24,11 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"slices"
 	"sync"
 	"time"
 
+	"github.com/mikho/LESta/agent/internal/peercred"
 	"github.com/mikho/LESta/agent/internal/protocol"
 )
 
@@ -39,9 +43,11 @@ const (
 	idleReadTimeout = 30 * time.Second
 )
 
-// request and response are the two messages of the protocol: one of each per connection.
+// request and response are the two messages of the protocol: one of each per connection. A
+// request carries either a signed operation or, from root only, an unsigned one.
 type request struct {
-	Operation protocol.OperationEnvelope `json:"operation"`
+	Operation *protocol.OperationEnvelope `json:"operation,omitempty"`
+	Signed    *protocol.SignedOperation   `json:"signed,omitempty"`
 }
 
 type response struct {
@@ -107,8 +113,12 @@ type Server struct {
 	// credentials of the socket. Root is always served. A nil AllowedUIDs on a platform without
 	// peer credentials serves nobody except through TrustAnyPeer (tests).
 	AllowedUIDs []uint32
-	// TrustAnyPeer skips the peer check. Tests only.
+	// TrustAnyPeer skips the peer check and treats every peer as root. Tests only.
 	TrustAnyPeer bool
+	// PeerUID overrides how the peer's user is read (peercred.UID). Tests only.
+	PeerUID func(net.Conn) (uint32, error)
+	// Verifier checks signed operations; without one, every signed operation is refused.
+	Verifier *Verifier
 	// OperationTimeout bounds one operation; zero means DefaultOperationTimeout.
 	OperationTimeout time.Duration
 	// Logf receives one line per refused or failed connection; nil discards.
@@ -156,12 +166,11 @@ func (s *Server) Serve(ctx context.Context, l net.Listener) error {
 func (s *Server) serveConn(ctx context.Context, conn net.Conn) {
 	defer func() { _ = conn.Close() }()
 
-	if !s.TrustAnyPeer {
-		if err := s.checkPeer(conn); err != nil {
-			s.logf("applier: refused a connection: %v", err)
+	uid, err := s.peerUID(conn)
+	if err != nil {
+		s.logf("applier: refused a connection: %v", err)
 
-			return
-		}
+		return
 	}
 
 	_ = conn.SetReadDeadline(time.Now().Add(idleReadTimeout))
@@ -176,9 +185,10 @@ func (s *Server) serveConn(ctx context.Context, conn net.Conn) {
 
 	_ = conn.SetReadDeadline(time.Time{})
 
-	if !s.Hosted[req.Operation.Capability] {
-		s.logf("applier: refused capability %q", req.Operation.Capability)
-		_ = writeFrame(conn, response{Error: fmt.Sprintf("capability %q is not applied by the applier", req.Operation.Capability)})
+	op, refusal := s.operation(req, uid)
+	if refusal != "" {
+		s.logf("applier: refused an operation from user %d: %s", uid, refusal)
+		_ = writeFrame(conn, response{Error: refusal})
 
 		return
 	}
@@ -191,9 +201,9 @@ func (s *Server) serveConn(ctx context.Context, conn net.Conn) {
 	opCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	result, err := s.safeHandle(opCtx, req.Operation)
+	result, err := s.safeHandle(opCtx, op)
 	if err != nil {
-		s.logf("applier: %s %s failed: %v", req.Operation.Capability, req.Operation.Operation, err)
+		s.logf("applier: %s %s failed: %v", op.Capability, op.Operation, err)
 		_ = writeFrame(conn, response{Error: err.Error()})
 
 		return
@@ -201,6 +211,58 @@ func (s *Server) serveConn(ctx context.Context, conn net.Conn) {
 
 	if err := writeFrame(conn, response{Result: &result}); err != nil {
 		s.logf("applier: writing the result failed: %v", err)
+	}
+}
+
+// peerUID returns the connecting user if it may connect at all: root or one of AllowedUIDs.
+func (s *Server) peerUID(conn net.Conn) (uint32, error) {
+	if s.TrustAnyPeer {
+		return 0, nil
+	}
+
+	read := s.PeerUID
+	if read == nil {
+		read = peercred.UID
+	}
+
+	uid, err := read(conn)
+	if err != nil {
+		return 0, err
+	}
+
+	if uid == 0 || slices.Contains(s.AllowedUIDs, uid) {
+		return uid, nil
+	}
+
+	return 0, fmt.Errorf("user %d is not allowed", uid)
+}
+
+// operation returns the operation a request carries, or why it is refused.
+func (s *Server) operation(req request, uid uint32) (protocol.OperationEnvelope, string) {
+	switch {
+	case req.Signed != nil && req.Operation == nil:
+		if s.Verifier == nil {
+			return protocol.OperationEnvelope{}, "signed operation refused: unknown_key: this applier checks no signatures"
+		}
+
+		op, verr := s.Verifier.Verify(*req.Signed, s.Hosted)
+		if verr != nil {
+			return protocol.OperationEnvelope{}, "signed operation refused: " + verr.Error()
+		}
+
+		return op, ""
+	case req.Operation != nil && req.Signed == nil:
+		if uid != 0 {
+			return protocol.OperationEnvelope{}, "unsigned operations are accepted from root only"
+		}
+
+		if !s.Hosted[req.Operation.Capability] {
+			return protocol.OperationEnvelope{}, fmt.Sprintf("capability %q is not applied by the applier", req.Operation.Capability)
+		}
+
+		return *req.Operation, ""
+	default:
+		return protocol.OperationEnvelope{}, "a request carries exactly one of operation and signed"
 	}
 }
 
@@ -236,6 +298,25 @@ func (r Remote) Apply(ctx context.Context, op protocol.OperationEnvelope) (proto
 
 	defer func() { _ = conn.Close() }()
 
+	return r.call(ctx, conn, request{Operation: &op})
+}
+
+// ApplySigned sends a signed operation to the applier and returns its result, the same way Apply
+// does for an unsigned one.
+func (r Remote) ApplySigned(ctx context.Context, signed protocol.SignedOperation) (protocol.ResultEnvelope, error) {
+	var dialer net.Dialer
+
+	conn, err := dialer.DialContext(ctx, "unix", r.SocketPath)
+	if err != nil {
+		return protocol.ResultEnvelope{}, fmt.Errorf("the applier could not be reached: %w", err)
+	}
+
+	defer func() { _ = conn.Close() }()
+
+	return r.call(ctx, conn, request{Signed: &signed})
+}
+
+func (r Remote) call(ctx context.Context, conn net.Conn, req request) (protocol.ResultEnvelope, error) {
 	deadline, ok := ctx.Deadline()
 	if !ok {
 		timeout := r.Timeout
@@ -252,7 +333,7 @@ func (r Remote) Apply(ctx context.Context, op protocol.OperationEnvelope) (proto
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
 
-	if err := writeFrame(conn, request{Operation: op}); err != nil {
+	if err := writeFrame(conn, req); err != nil {
 		return protocol.ResultEnvelope{}, fmt.Errorf("sending the operation to the applier: %w", err)
 	}
 

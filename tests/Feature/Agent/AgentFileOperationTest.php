@@ -24,7 +24,7 @@ test('an enrolled node can poll for pending files.manager.v1 operations', functi
 
     $response->assertOk();
 
-    $pending = $response->json('pending_operations');
+    $pending = signedEnvelopes($response->json('pending_operations'));
 
     expect($pending)->toHaveCount(1)
         ->and($pending[0]['idempotency_key'])->toBe($operation->idempotency_key)
@@ -94,7 +94,7 @@ test('a fast-lane operation is handed out once, and never by the heartbeat', fun
 
     $poll = fn () => $this->withHeader('Authorization', 'Bearer '.$credential)->postJson('/agent/v1/file-operations/poll')->json('pending_operations');
 
-    expect(collect($poll())->pluck('capability')->sort()->values()->all())->toBe(['files.manager.v1', 'tls.acme.v1'])
+    expect(collect(signedEnvelopes($poll()))->pluck('capability')->sort()->values()->all())->toBe(['files.manager.v1', 'tls.acme.v1'])
         ->and($poll())->toBe([]);
 
     $heartbeat = $this->withHeader('Authorization', 'Bearer '.$credential)->postJson('/agent/v1/heartbeat', [

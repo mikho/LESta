@@ -1,7 +1,11 @@
 <?php
 
+use App\Actions\Provisioning\SignsOperationsForNode;
+use App\Contracts\OperationSigner;
 use App\Enums\NodeCapabilityStatus;
+use App\Enums\ProvisioningStatus;
 use App\Enums\SuspensionSource;
+use App\Models\AuditEvent;
 use App\Models\Node;
 use App\Models\NodeCapability;
 use App\Models\ProvisioningOperation;
@@ -204,10 +208,11 @@ test('a heartbeat returns dispatched operations targeting the authenticated node
 
     $response->assertOk();
 
-    $pending = $response->json('pending_operations');
+    $pending = signedEnvelopes($response->json('pending_operations'));
 
     expect($pending)->toHaveCount(1);
     expect($pending[0])->toMatchArray([
+        'node_id' => $node->uuid,
         'protocol_version' => $operation->protocol_version,
         'capability' => $operation->capability,
         'operation' => $operation->operation->value,
@@ -358,4 +363,63 @@ test('a heartbeat without disks and packages keeps the last ones', function () {
 
     expect($node->fresh()->filesystems)->toHaveCount(1)
         ->and($node->fresh()->packages)->toBe([['name' => 'nginx', 'version' => '1.24.0']]);
+});
+
+test('a heartbeat hands out nothing while the operation signer does not answer, and keeps the operation', function () {
+    $node = Node::factory()->create();
+    $credential = $node->completeEnrollment('1', '1.0.0');
+    $webDomain = WebDomain::factory()->for($node)->create();
+
+    $operation = ProvisioningOperation::factory()->dispatched()->create([
+        'provisionable_type' => $webDomain->getMorphClass(),
+        'provisionable_id' => $webDomain->id,
+        'node_id' => $node->id,
+        'resource_id' => $webDomain->uuid,
+    ]);
+
+    $signer = app(OperationSigner::class);
+    $signer->unavailable = true;
+
+    $this->withHeader('Authorization', 'Bearer '.$credential)
+        ->postJson('/agent/v1/heartbeat', heartbeatPayload())
+        ->assertOk()
+        ->assertJson(['pending_operations' => []]);
+
+    expect($operation->refresh()->status)->toBe(ProvisioningStatus::Dispatched)
+        ->and(SignsOperationsForNode::unreachableSince())->not->toBeNull();
+
+    $signer->unavailable = false;
+
+    $pending = $this->withHeader('Authorization', 'Bearer '.$credential)
+        ->postJson('/agent/v1/heartbeat', heartbeatPayload())
+        ->json('pending_operations');
+
+    expect(signedEnvelopes($pending))->toHaveCount(1)
+        ->and(SignsOperationsForNode::unreachableSince())->toBeNull();
+});
+
+test('an operation the signer refuses is rejected and audited, never handed out', function () {
+    $node = Node::factory()->create();
+    $credential = $node->completeEnrollment('1', '1.0.0');
+    $webDomain = WebDomain::factory()->for($node)->create();
+
+    $operation = ProvisioningOperation::factory()->dispatched()->create([
+        'provisionable_type' => $webDomain->getMorphClass(),
+        'provisionable_id' => $webDomain->id,
+        'node_id' => $node->id,
+        'resource_id' => $webDomain->uuid,
+    ]);
+
+    app(OperationSigner::class)->refuseWith = 'invalid_payload';
+
+    $this->withHeader('Authorization', 'Bearer '.$credential)
+        ->postJson('/agent/v1/heartbeat', heartbeatPayload())
+        ->assertOk()
+        ->assertJson(['pending_operations' => []]);
+
+    $operation->refresh();
+
+    expect($operation->status)->toBe(ProvisioningStatus::Rejected)
+        ->and($operation->errors[0]['code'] ?? null)->toBe('sign_refused')
+        ->and(AuditEvent::query()->where('action', 'operation.sign_refused')->where('auditable_id', $operation->id)->exists())->toBeTrue();
 });

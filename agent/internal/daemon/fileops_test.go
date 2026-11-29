@@ -20,21 +20,20 @@ import (
 // results endpoint, just asynchronously.
 func TestPollAndDispatchFileOpsReportsResultWithoutWaitingForDispatch(t *testing.T) {
 	resultReceived := make(chan protocol.ResultEnvelope, 1)
+	signed := signTestOperation(t, protocol.OperationEnvelope{
+		Capability:     "files.manager.v1",
+		Operation:      protocol.OperationObserve,
+		ResourceID:     "11111111-1111-1111-1111-111111111111",
+		IdempotencyKey: "22222222-2222-2222-2222-222222222222",
+		CorrelationID:  "33333333-3333-3333-3333-333333333333",
+		Deadline:       time.Now().Add(time.Minute).UTC().Truncate(time.Second),
+	})
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/agent/v1/file-operations/poll":
 			_ = json.NewEncoder(w).Encode(fileOpsPollResponse{
-				PendingOperations: []protocol.OperationEnvelope{
-					{
-						ProtocolVersion: "1",
-						Capability:      "files.manager.v1",
-						Operation:       protocol.OperationObserve,
-						ResourceID:      "res-1",
-						IdempotencyKey:  "idem-1",
-						CorrelationID:   "corr-1",
-					},
-				},
+				PendingOperations: []protocol.SignedOperation{signed},
 			})
 		case "/agent/v1/operation-results":
 			var body operationResultsRequest
@@ -51,9 +50,9 @@ func TestPollAndDispatchFileOpsReportsResultWithoutWaitingForDispatch(t *testing
 
 	dispatchStarted := make(chan struct{})
 
-	cfg := Config{
+	cfg := *withSigning(&Config{
 		ControlPlaneURL: server.URL,
-		Dispatch: func(ctx context.Context, op protocol.OperationEnvelope) (protocol.ResultEnvelope, error) {
+		Dispatch: func(ctx context.Context, _ protocol.SignedOperation, op protocol.OperationEnvelope) (protocol.ResultEnvelope, error) {
 			close(dispatchStarted)
 			// A deliberately slow dispatch: proves pollAndDispatchFileOps
 			// itself already returned well before this completes.
@@ -70,7 +69,7 @@ func TestPollAndDispatchFileOpsReportsResultWithoutWaitingForDispatch(t *testing
 				CompletedAt:     time.Now().UTC(),
 			}, nil
 		},
-	}
+	})
 
 	pollStarted := time.Now()
 
@@ -93,8 +92,8 @@ func TestPollAndDispatchFileOpsReportsResultWithoutWaitingForDispatch(t *testing
 		if result.Status != protocol.StatusApplied {
 			t.Fatalf("result status = %q, want %q", result.Status, protocol.StatusApplied)
 		}
-		if result.ResourceID != "res-1" {
-			t.Fatalf("result resource_id = %q, want %q", result.ResourceID, "res-1")
+		if result.ResourceID != "11111111-1111-1111-1111-111111111111" {
+			t.Fatalf("result resource_id = %q, want the operation's", result.ResourceID)
 		}
 	case <-time.After(time.Second):
 		t.Fatal("no result was ever reported to /agent/v1/operation-results")
@@ -117,10 +116,19 @@ func TestFileOpsPollIntervalDefaultIsMuchTighterThanAHeartbeat(t *testing.T) {
 // TestPollAndDispatchFileOpsNeverStartsARunningOperationTwice: a poll that returns an operation
 // still running from an earlier poll does not start it again.
 func TestPollAndDispatchFileOpsNeverStartsARunningOperationTwice(t *testing.T) {
+	signed := signTestOperation(t, protocol.OperationEnvelope{
+		Capability:     "files.manager.v1",
+		Operation:      protocol.OperationObserve,
+		ResourceID:     "11111111-1111-1111-1111-111111111111",
+		IdempotencyKey: "44444444-4444-4444-4444-444444444444",
+		CorrelationID:  "33333333-3333-3333-3333-333333333333",
+		Deadline:       time.Now().Add(time.Minute).UTC().Truncate(time.Second),
+	})
+
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/agent/v1/file-operations/poll" {
 			_ = json.NewEncoder(w).Encode(fileOpsPollResponse{
-				PendingOperations: []protocol.OperationEnvelope{{ProtocolVersion: "1", Capability: "files.manager.v1", Operation: protocol.OperationObserve, ResourceID: "res-2", IdempotencyKey: "idem-twice"}},
+				PendingOperations: []protocol.SignedOperation{signed},
 			})
 
 			return
@@ -134,16 +142,16 @@ func TestPollAndDispatchFileOpsNeverStartsARunningOperationTwice(t *testing.T) {
 	release := make(chan struct{})
 	finished := make(chan struct{})
 
-	cfg := Config{
+	cfg := *withSigning(&Config{
 		ControlPlaneURL: server.URL,
-		Dispatch: func(ctx context.Context, op protocol.OperationEnvelope) (protocol.ResultEnvelope, error) {
+		Dispatch: func(ctx context.Context, _ protocol.SignedOperation, op protocol.OperationEnvelope) (protocol.ResultEnvelope, error) {
 			started.Add(1)
 			<-release
 			defer close(finished)
 
 			return protocol.ResultEnvelope{IdempotencyKey: op.IdempotencyKey, Status: protocol.StatusApplied, Errors: []protocol.ResultError{}}, nil
 		},
-	}
+	})
 
 	for range 3 {
 		if err := pollAndDispatchFileOps(server.Client(), cfg, "credential"); err != nil {

@@ -98,6 +98,7 @@ func TestValidatePayloadRefusesHostilePayloadsWithApplysCode(t *testing.T) {
 		"username nul":            {protocol.OperationCreate, accountCreate, map[string]any{"account": validateAccount(map[string]any{"username": "lesta-t42\x00"})}, "invalid_account"},
 		"database newline":        {protocol.OperationCreate, accountCreate, map[string]any{"account": validateAccount(map[string]any{"databases": []string{"a\nb"}})}, "invalid_account"},
 		"domain newline":          {protocol.OperationCreate, accountCreate, map[string]any{"account": validateAccount(map[string]any{"mail_domains": []string{"example.com\nx.com"}})}, "invalid_account"},
+		"domain too long":         {protocol.OperationCreate, accountCreate, map[string]any{"account": validateAccount(map[string]any{"mail_domains": []string{strings.Repeat("a", 250) + ".com"}})}, "invalid_account"},
 		"no parts":                {protocol.OperationCreate, accountCreate, map[string]any{"account": validateAccount(map[string]any{"parts": []string{}})}, "invalid_account"},
 		"import two sources":      {protocol.OperationCreate, urlImport, map[string]any{"object_key": "backups/a.tar.gz"}, "invalid_import_source"},
 		"import foreign address":  {protocol.OperationCreate, urlImport, map[string]any{"source_url": "https://panel.example.com/../etc/passwd"}, "import_fetch_failed"},

@@ -11,6 +11,13 @@ This is a working manual for setting up a real infrastructure node — the actua
 - **Root or sudo access** on that server, since installers create system users, packages, and firewall rules.
 - **Outbound network access** to Ubuntu's package archives (or a pre-built offline bundle — see Chapter 4).
 - **The LESta control-plane app already running somewhere reachable over HTTPS.** The node's agent authenticates back to it with a bearer token, not mutual TLS (Chapter 3) — the control-plane URL you give the node **must** actually terminate real HTTPS, or the enrollment token and the long-lived credential it exchanges for both travel in plaintext. Not set up yet? `install-cp.sh`, at the repository root (see the repository's own README), walks through it: `.env`, dependencies, a production build, and migrations. In the ADR's own default single-node deployment, the control-plane app and this node's own MariaDB installation (Chapter 4) share the same physical machine — `install-cp.sh` picks up that installer's real generated database credentials automatically when they're present, instead of asking for them.
+- **The operation signer running on the control-plane host.** Every operation the panel sends a node is signed by `lesta-signer`, a small service that holds the only signing key; a node runs nothing that is not signed with a key it pinned when it enrolled. After `install-cp.sh`, run once, as root, from the panel's checkout:
+
+    ```
+    sudo .install/scripts/install-signer.sh --apply
+    ```
+
+    It creates the `lesta-signer` user and key (in `/etc/lesta-signer`, readable by that user only), starts `lesta-signer.service`, and lets the panel's user (`www-data`; pass `--panel-user` for another) ask it for signatures. Without it nodes cannot enroll, and the node pages say "Signer not reachable".
 - **Getting `.install` onto the server:** there is no separate "LESta release bundle" artifact — see "Fetching `.install` onto the node" right below.
 
 ---
@@ -61,7 +68,9 @@ Do this in the LESta admin app first, before touching the server:
 
     To let administrators upgrade this node's agent from the panel later, also pass `--upgrade-public-key <key>`, the public key of an upgrade key made under the node's page (Admin Guide, Chapter 5, "Upgrading the agent"). It is written to `/etc/lesta/agent/upgrade-public-key`. Without it the node refuses every upgrade request, and the agent is then upgraded by running the installer again from an updated checkout. Running the installer again with a different key replaces it.
 
-    This exchanges the token for a long-lived credential (written to `/etc/lesta/agent/node-credential`, root-only), and starts the `lesta-agent-daemon` systemd service, which heartbeats the node's liveness, capabilities and service states back to LESta from here on.
+    This exchanges the token for a long-lived credential (written to `/etc/lesta/agent/node-credential`, root-only), pins the operation signer's public keys in `/etc/lesta/agent/operation-keys`, and starts the `lesta-agent-daemon` systemd service, which heartbeats the node's liveness, capabilities and service states back to LESta from here on.
+
+    **A node enrolled before agent 1.0.97** has no operation keys and runs no operation from the panel until it enrolls again: issue it a new enrollment token and run the same command with it. The installer sees the missing keys and enrolls again, which also replaces the node's credential.
 
     The node must be able to resolve the panel's hostname and trust its TLS certificate. With a private certificate authority, install its certificate on the node first (`/usr/local/share/ca-certificates/`, then `update-ca-certificates`); otherwise enrollment fails with `enrollment_failed`.
 
@@ -74,6 +83,8 @@ Do this in the LESta admin app first, before touching the server:
 | `lesta-applier-tenant`      | the file manager, cron and usage measurement (work on tenants' own files)                                                   |
 | `lesta-applier-backup`      | backups and restores                                                                                                        |
 | `lesta-applier-maintenance` | uninstalling a service from the panel; the only one without a file-system sandbox, since removing a service purges packages |
+
+The daemon passes on only operations signed for this node by the operation signer, and every applier checks the signature again, with its own record of the operations it already ran (in `/var/lib/lesta/applier/`), so a signed operation runs at most once. Only root may hand an applier an unsigned operation, which is what the installers' own self-tests do.
 
 The daemon installer sets up the identity, tenant and maintenance appliers; each service's installer sets up the applier it needs. Installing a new agent binary restarts every applier that is running, so no part keeps the old version. The maintenance applier runs this installer's own remove mode from the directory recorded in `/etc/lesta/installer-root` (where the daemon installer was run from) and refuses to run it if anyone but root could have changed it.
 

@@ -74,6 +74,37 @@ enrollment_extract_number_field() {
     printf '%s\n' "$1" | sed -n "s/.*\"$2\"[[:space:]]*:[[:space:]]*\\([0-9][0-9]*\\).*/\\1/p" | head -n1
 }
 
+# enrollment_write_operation_keys <ID:HEX[,ID:HEX...]>
+# Pins the operation signing keys the enrollment response named in
+# /etc/lesta/agent/operation-keys (root:root 0644, one ID:HEX line each; see
+# agent/internal/protocol/keys.go). 1 to 4 keys, ID 1 to 65535, the public key as
+# 64 lower-case hex digits; anything else writes nothing and returns non-zero. The
+# appliers refuse every signed operation until this file exists.
+enrollment_write_operation_keys() {
+    local keys="$1" key count=0 tmp=/etc/lesta/agent/operation-keys.tmp
+
+    rm -f "${tmp}"
+    : > "${tmp}" || return 1
+
+    for key in $(printf '%s' "${keys}" | tr ',' ' '); do
+        count=$((count + 1))
+
+        if [ "${count}" -gt 4 ] || ! printf '%s' "${key}" | grep -Eqx '[1-9][0-9]{0,4}:[0-9a-f]{64}'; then
+            rm -f "${tmp}"
+            return 1
+        fi
+
+        printf '%s\n' "${key}" >> "${tmp}"
+    done
+
+    if [ "${count}" -eq 0 ]; then
+        rm -f "${tmp}"
+        return 1
+    fi
+
+    chmod 0644 "${tmp}" && chown root:root "${tmp}" && mv -f "${tmp}" /etc/lesta/agent/operation-keys
+}
+
 # enrollment_write_credential <raw_credential>
 # Atomic write-then-chmod-then-chown-then-mv, mirroring agent.sh's own
 # pattern for the vendored binary. The raw credential is never logged.
