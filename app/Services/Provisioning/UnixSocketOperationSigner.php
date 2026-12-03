@@ -40,12 +40,15 @@ final class UnixSocketOperationSigner implements OperationSigner
         ]);
 
         $signed = $response['signed_operation'] ?? null;
+        $operationId = $response['operation_id'] ?? null;
+        $expiresAt = $response['expires_at'] ?? null;
 
-        if (! is_array($signed) || ! is_string($signed['signed'] ?? null) || ! is_int($signed['key_id'] ?? null) || ! is_string($signed['signature'] ?? null)) {
+        if (! is_array($signed) || ! is_string($signed['signed'] ?? null) || ! is_int($signed['key_id'] ?? null) || ! is_string($signed['signature'] ?? null)
+            || ! is_string($operationId) || preg_match('/^[0-9a-f]{32}$/', $operationId) !== 1 || ! is_string($expiresAt)) {
             throw new OperationSignerUnavailableException('The operation signer answered without a signed operation.');
         }
 
-        return ['signed' => $signed['signed'], 'key_id' => $signed['key_id'], 'signature' => $signed['signature']];
+        return ['signed' => $signed['signed'], 'key_id' => $signed['key_id'], 'signature' => $signed['signature'], 'operation_id' => $operationId, 'expires_at' => $expiresAt];
     }
 
     public function publicKeys(): string

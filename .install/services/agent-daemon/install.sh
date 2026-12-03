@@ -109,6 +109,8 @@ CHANGES=""
 ERRORS=""
 NODE_UUID=""
 ENROLLMENT_TOKEN=""
+# The result public key the panel accepted at the last enrollment.
+RESULT_KEY_ENROLLED=/etc/lesta/applier/result-key.enrolled
 CONTROL_PLANE_URL=""
 UPGRADE_PUBLIC_KEY=""
 REKEY_FILE=""
@@ -340,6 +342,7 @@ emit_dry_run_result_and_exit() {
 
     add_change base.os.v1 would_ensure /etc/lesta "base directories and lesta/lesta-agent identity would be created or verified; install-state classification: ${install_state}"
     add_change node.health.v1 would_install "${AGENT_BINARY_DEST}" "vendored agent binary would be checksum-verified and copied into place (a no-op if node-health already installed it)"
+    add_change "${AGENT_DAEMON_CAPABILITY}" would_ensure /etc/lesta/applier/result.key "the key the appliers sign results with would be created (root only, mode 0400) unless it is already there; the panel learns its public half at enrollment"
     add_change "${AGENT_DAEMON_CAPABILITY}" would_enroll "/etc/lesta/agent/node-credential" "this node would exchange its enrollment token for a long-lived node credential against ${CONTROL_PLANE_URL}/agent/v1/enroll, unless a credential is already present"
     add_change "${AGENT_DAEMON_CAPABILITY}" would_install "${DAEMON_UNIT_PATH}" "the lesta-agent-daemon systemd unit would be written, enabled, and started, then health-probed via systemctl; any sudo rule an earlier installer wrote would be removed (the root applier does the privileged work). No firewall phase runs: this service's own manifest declares no ports"
 
@@ -441,7 +444,7 @@ bootstrap_node_health() {
 bootstrap_agent_daemon() {
     log_info "bootstrap_agent_daemon: enrolling and activating ${AGENT_DAEMON_CAPABILITY}"
 
-    local response node_credential
+    local response node_credential result_public_key
 
     # /var/lib/lesta/agent itself is 0750 root:lesta (created by node-health's
     # own agent_install_binary, via lib/agent.sh): lesta-agent is only ever a
@@ -499,12 +502,26 @@ bootstrap_agent_daemon() {
         || fail_step "${EXIT_MUTATION_FAILURE}" mkdir_failed /var/lib/lesta/files-manager "failed to create /var/lib/lesta/files-manager"
     add_change "${AGENT_DAEMON_CAPABILITY}" ensured /var/lib/lesta/files-manager "files.manager.v1's own presence directory present, mode 0750 lesta-agent:lesta"
 
-    # A node enrolled before operations were signed has a credential but no operation keys: it
-    # enrolls again (with a token issued for it, which also replaces its credential) to pin them.
-    if [ -s /etc/lesta/agent/node-credential ] && [ -s /etc/lesta/agent/operation-keys ]; then
+    # The appliers sign every result with this node's result key, which lives where only root can
+    # read it (/etc/lesta/applier); the panel learns its public half at enrollment. The key is made
+    # once and kept.
+    result_public_key=$("${AGENT_BINARY_DEST}" result-key) \
+        || fail_step "${EXIT_MUTATION_FAILURE}" result_key_failed /etc/lesta/applier/result.key "lesta-agent result-key failed"
+    case "${result_public_key}" in
+        *[!0-9a-f]*) fail_step "${EXIT_MUTATION_FAILURE}" result_key_failed /etc/lesta/applier/result.key "lesta-agent result-key printed no hex key" ;;
+    esac
+    [ "${#result_public_key}" -eq 64 ] \
+        || fail_step "${EXIT_MUTATION_FAILURE}" result_key_failed /etc/lesta/applier/result.key "lesta-agent result-key printed no 32-byte key"
+    add_change "${AGENT_DAEMON_CAPABILITY}" ensured /etc/lesta/applier/result.key "result signing key present, mode 0400 root:root"
+
+    # A node enrolled before operations were signed has a credential but no operation keys, and one
+    # enrolled before results were signed has not sent its result key: it enrolls again (with a
+    # token issued for it, which also replaces its credential).
+    if [ -s /etc/lesta/agent/node-credential ] && [ -s /etc/lesta/agent/operation-keys ] \
+        && [ "$(cat "${RESULT_KEY_ENROLLED}" 2>/dev/null)" = "${result_public_key}" ]; then
         add_change "${AGENT_DAEMON_CAPABILITY}" verified /etc/lesta/agent/node-credential "already enrolled by a prior apply"
     else
-        response=$(enrollment_post_bootstrap "${CONTROL_PLANE_URL}" "${NODE_UUID}" "${ENROLLMENT_TOKEN}" "${SCRIPT_VERSION}" "1") \
+        response=$(enrollment_post_bootstrap "${CONTROL_PLANE_URL}" "${NODE_UUID}" "${ENROLLMENT_TOKEN}" "${SCRIPT_VERSION}" "1" "${result_public_key}") \
             || fail_step "${EXIT_MUTATION_FAILURE}" enrollment_failed "${CONTROL_PLANE_URL}/agent/v1/enroll" "enrollment POST failed or returned a non-2xx status"
 
         node_credential=$(enrollment_extract_field "${response}" "node_credential")
@@ -517,6 +534,10 @@ bootstrap_agent_daemon() {
 
         enrollment_write_credential "${node_credential}"
         add_change "${AGENT_DAEMON_CAPABILITY}" installed /etc/lesta/agent/node-credential "node credential written, mode 0600, the credential itself is never logged"
+
+        # Written last: a run that fails before this enrolls again.
+        printf '%s\n' "${result_public_key}" > "${RESULT_KEY_ENROLLED}" \
+            || fail_step "${EXIT_MUTATION_FAILURE}" write_failed "${RESULT_KEY_ENROLLED}" "failed to record the enrolled result key"
     fi
 
     daemon_write_config "${CONTROL_PLANE_URL}" "${NODE_UUID}" 60 "1"

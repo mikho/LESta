@@ -83,15 +83,15 @@ func pollAndDispatchFileOps(client *http.Client, cfg Config, credential string) 
 				defer inFlight.Delete(key)
 			}
 
-			// The panel hands a fast-lane operation out once, so a late one is answered (rejected,
-			// expired) rather than left waiting for a second hand-out that never comes.
+			// The panel hands a fast-lane operation out once, so a late one is answered (the applier
+			// rejects it as expired) rather than left waiting for a second hand-out that never comes.
 			result, ok := applySigned(cfg, signed, false)
 			if !ok {
 				return
 			}
 
-			if err := postOperationResults(client, cfg, credential, []protocol.ResultEnvelope{result}); err != nil {
-				log.Printf("file-ops result report failed for resource %s: %v", result.ResourceID, err)
+			if err := postOperationResults(client, cfg, credential, []protocol.SignedResult{result}); err != nil {
+				log.Printf("file-ops result report failed for operation %s: %v", key, err)
 			}
 		}()
 	}

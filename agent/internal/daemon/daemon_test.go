@@ -1,7 +1,6 @@
 package daemon
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -9,7 +8,6 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/mikho/LESta/agent/internal/protocol"
 )
@@ -97,7 +95,7 @@ func TestRunOneCycleReportsOperationResultsAfterSuccessfulHeartbeat(t *testing.T
 			operationResultsCalled.Store(true)
 
 			var body struct {
-				Results []protocol.ResultEnvelope `json:"results"`
+				Results []protocol.SignedResult `json:"results"`
 			}
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				t.Errorf("decoding operation-results body: %v", err)
@@ -119,21 +117,7 @@ func TestRunOneCycleReportsOperationResultsAfterSuccessfulHeartbeat(t *testing.T
 		HeartbeatInterval: 60,
 		CronStateRoot:     dir,
 		WatermarkPath:     filepath.Join(dir, "watermark.json"),
-		Dispatch: func(ctx context.Context, _ protocol.SignedOperation, op protocol.OperationEnvelope) (protocol.ResultEnvelope, error) {
-			return protocol.ResultEnvelope{
-				ProtocolVersion:      op.ProtocolVersion,
-				Capability:           op.Capability,
-				ResourceID:           op.ResourceID,
-				IdempotencyKey:       op.IdempotencyKey,
-				CorrelationID:        op.CorrelationID,
-				Status:               protocol.StatusApplied,
-				ObservedStateVersion: op.DesiredStateVersion,
-				ObservedStateDigest:  "sha256:0000000000000000000000000000000000000000000000000000000000000000",
-				GenerationID:         "gen-1",
-				Errors:               []protocol.ResultError{},
-				CompletedAt:          time.Now().UTC(),
-			}, nil
-		},
+		Dispatch:          routedDispatch,
 	})
 
 	if err := runOneCycle(server.Client(), cfg, "credential"); err != nil {
@@ -276,21 +260,7 @@ func TestRunOneCycleStillReportsOperationsWhenTheCronReportFails(t *testing.T) {
 		HeartbeatInterval: 60,
 		CronStateRoot:     dir,
 		WatermarkPath:     filepath.Join(dir, "watermark.json"),
-		Dispatch: func(ctx context.Context, _ protocol.SignedOperation, op protocol.OperationEnvelope) (protocol.ResultEnvelope, error) {
-			return protocol.ResultEnvelope{
-				ProtocolVersion:      op.ProtocolVersion,
-				Capability:           op.Capability,
-				ResourceID:           op.ResourceID,
-				IdempotencyKey:       op.IdempotencyKey,
-				CorrelationID:        op.CorrelationID,
-				Status:               protocol.StatusApplied,
-				ObservedStateVersion: op.DesiredStateVersion,
-				ObservedStateDigest:  "sha256:0000000000000000000000000000000000000000000000000000000000000000",
-				GenerationID:         "gen-1",
-				Errors:               []protocol.ResultError{},
-				CompletedAt:          time.Now().UTC(),
-			}, nil
-		},
+		Dispatch:          routedDispatch,
 	})
 
 	if err := runOneCycle(server.Client(), cfg, "credential"); err != nil {

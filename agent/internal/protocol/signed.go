@@ -77,7 +77,12 @@ func IsOperationID(s string) bool {
 // CanonicalOperation is the byte form an envelope is signed in: its JSON with every object's keys
 // in byte order and no whitespace, strings written the way RequestDigest writes them.
 func CanonicalOperation(op OperationEnvelope) ([]byte, error) {
-	raw, err := json.Marshal(op)
+	return canonical(op)
+}
+
+// canonical encodes v as JSON, then canonically.
+func canonical(v any) ([]byte, error) {
+	raw, err := json.Marshal(v)
 	if err != nil {
 		return nil, err
 	}
@@ -131,7 +136,9 @@ func SignOperation(op OperationEnvelope, keyID int, key ed25519.PrivateKey) (Sig
 // VerifyOperation checks a signed operation for node nodeID at time now and returns its envelope.
 // The signature is checked over the exact bytes received, before they are decoded; the decoded
 // envelope must encode back to those same bytes. Whether the operation was seen before is left to
-// the caller, which keeps the record of operation IDs.
+// the caller, which keeps the record of operation IDs. A refusal made after the signature verified
+// and the envelope decoded in canonical form also returns the envelope, so the applier can address
+// a signed rejection to it; before that point the envelope is empty.
 func VerifyOperation(signed SignedOperation, keys OperationKeys, nodeID string, now time.Time) (OperationEnvelope, error) {
 	if base64.StdEncoding.DecodedLen(len(signed.Signed)) > MaxSignedFileOperationBytes+3 {
 		return OperationEnvelope{}, refuse("malformed", "the signed envelope is larger than %d bytes", MaxSignedFileOperationBytes)
@@ -179,31 +186,31 @@ func VerifyOperation(signed SignedOperation, keys OperationKeys, nodeID string, 
 	}
 
 	if op.KeyID != signed.KeyID {
-		return OperationEnvelope{}, refuse("malformed", "the envelope names key %d but key %d signed it", op.KeyID, signed.KeyID)
+		return op, refuse("malformed", "the envelope names key %d but key %d signed it", op.KeyID, signed.KeyID)
 	}
 
 	if op.ProtocolVersion != SignedProtocolVersion {
-		return OperationEnvelope{}, refuse("unsupported_version", "protocol_version %q is not %q", op.ProtocolVersion, SignedProtocolVersion)
+		return op, refuse("unsupported_version", "protocol_version %q is not %q", op.ProtocolVersion, SignedProtocolVersion)
 	}
 
 	if !IsOperationID(op.OperationID) || op.ExpiresAt == nil || op.IssuedAt.IsZero() {
-		return OperationEnvelope{}, refuse("malformed", "operation_id, issued_at or expires_at is missing or malformed")
+		return op, refuse("malformed", "operation_id, issued_at or expires_at is missing or malformed")
 	}
 
 	if op.NodeID != nodeID {
-		return OperationEnvelope{}, refuse("wrong_node", "the operation is for node %q", op.NodeID)
+		return op, refuse("wrong_node", "the operation is for node %q", op.NodeID)
 	}
 
 	if op.IssuedAt.After(now.Add(OperationClockSkew)) {
-		return OperationEnvelope{}, refuse("not_yet_valid", "the operation was issued at %s, in the future", op.IssuedAt.UTC().Format(time.RFC3339Nano))
+		return op, refuse("not_yet_valid", "the operation was issued at %s, in the future", op.IssuedAt.UTC().Format(time.RFC3339Nano))
 	}
 
 	if now.After(op.ExpiresAt.Add(OperationClockSkew)) {
-		return OperationEnvelope{}, refuse("expired", "the operation expired at %s", op.ExpiresAt.UTC().Format(time.RFC3339Nano))
+		return op, refuse("expired", "the operation expired at %s", op.ExpiresAt.UTC().Format(time.RFC3339Nano))
 	}
 
 	if lifetime := op.ExpiresAt.Sub(op.IssuedAt); lifetime <= 0 || lifetime > MaxOperationLifetime {
-		return OperationEnvelope{}, refuse("lifetime_too_long", "the operation is valid for %s, more than %s or not at all", lifetime, MaxOperationLifetime)
+		return op, refuse("lifetime_too_long", "the operation is valid for %s, more than %s or not at all", lifetime, MaxOperationLifetime)
 	}
 
 	return op, nil

@@ -1,0 +1,27 @@
+{
+  "seed": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=",
+  "public_key": "6kpsY+KcUgq+9VB7Ey7F+ZVHdq6+vnuSQh7qaRRG0iw=",
+  "result": {
+    "protocol_version": "2",
+    "capability": "node.service-control.v1",
+    "resource_id": "0b1c2d3e-4f50-4a61-8b72-c3d4e5f60718",
+    "idempotency_key": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+    "correlation_id": "2b3c4d5e-6f70-4b8c-9dae-1f2a3b4c5d6e",
+    "node_id": "4f2c0a8e-1b3d-4c5e-8f60-718293a4b5c6",
+    "operation_id": "00112233445566778899aabbccddeeff",
+    "status": "applied",
+    "observed_state_version": 1,
+    "observed_state_digest": "sha256:abababababababababababababababababababababababababababababababab",
+    "generation_id": "none",
+    "errors": [],
+    "completed_at": "2026-12-03T10:00:00Z",
+    "data": {
+      "unit": "nginx",
+      "state": "active",
+      "note": "\u003cb\u003eä/ö\u003c/b\u003e",
+      "empty": {}
+    }
+  },
+  "signed": "eyJjYXBhYmlsaXR5Ijoibm9kZS5zZXJ2aWNlLWNvbnRyb2wudjEiLCJjb21wbGV0ZWRfYXQiOiIyMDI2LTEyLTAzVDEwOjAwOjAwWiIsImNvcnJlbGF0aW9uX2lkIjoiMmIzYzRkNWUtNmY3MC00YjhjLTlkYWUtMWYyYTNiNGM1ZDZlIiwiZGF0YSI6eyJlbXB0eSI6e30sIm5vdGUiOiI8Yj5cdTAwZTQvXHUwMGY2PC9iPiIsInN0YXRlIjoiYWN0aXZlIiwidW5pdCI6Im5naW54In0sImVycm9ycyI6W10sImdlbmVyYXRpb25faWQiOiJub25lIiwiaWRlbXBvdGVuY3lfa2V5IjoiMWEyYjNjNGQtNWU2Zi00YTdiLThjOWQtMGUxZjJhM2I0YzVkIiwibm9kZV9pZCI6IjRmMmMwYThlLTFiM2QtNGM1ZS04ZjYwLTcxODI5M2E0YjVjNiIsIm9ic2VydmVkX3N0YXRlX2RpZ2VzdCI6InNoYTI1NjphYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiIiwib2JzZXJ2ZWRfc3RhdGVfdmVyc2lvbiI6MSwib3BlcmF0aW9uX2lkIjoiMDAxMTIyMzM0NDU1NjY3Nzg4OTlhYWJiY2NkZGVlZmYiLCJwcm90b2NvbF92ZXJzaW9uIjoiMiIsInJlc291cmNlX2lkIjoiMGIxYzJkM2UtNGY1MC00YTYxLThiNzItYzNkNGU1ZjYwNzE4Iiwic3RhdHVzIjoiYXBwbGllZCJ9",
+  "signature": "ResDi0f6zRSAOVOSaN8jlIsDVdOM1bsJHeavBXif23XS4F0i+Q+8CFlzf8nUdvSSYaC8m3ffmkjoeZ/mhkdrCA=="
+}

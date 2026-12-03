@@ -51,14 +51,13 @@ type Config struct {
 	// heartbeat request body.
 	ProtocolVersion string
 	AgentVersion    string
-	// Dispatch applies one signed operation a heartbeat or a file-ops poll carried back
-	// and returns its ResultEnvelope. op is the envelope signed carries, already checked
-	// by checkSigned; signed is what is forwarded, so the applier checks it again itself.
-	// Production wires this to cmd/lesta-agent/main.go's own dispatchSigned; tests supply
-	// a fake. An error return means "no verdict was reached" (see protocol.Capability's
-	// own doc comment), which operations.go turns into a synthetic failed ResultEnvelope
-	// rather than ever crashing or dropping the operation.
-	Dispatch func(ctx context.Context, signed protocol.SignedOperation, op protocol.OperationEnvelope) (protocol.ResultEnvelope, error)
+	// Dispatch hands one signed operation a heartbeat or a file-ops poll carried back to the
+	// applier instance that hosts capability and returns the result that applier signed.
+	// capability is read from the unverified operation, only to route it. Production wires this
+	// to cmd/lesta-agent/main.go's own dispatchSigned; tests supply a fake. An error means the
+	// applier gave no result (it could not be reached, or it refused an operation it will not
+	// sign a rejection for); the daemon logs it and reports nothing.
+	Dispatch func(ctx context.Context, signed protocol.SignedOperation, capability string) (protocol.SignedResult, error)
 	// OperationKeys returns the operation keys this node pinned at enrollment
 	// (protocol.LoadOperationKeys in production).
 	OperationKeys func() (protocol.OperationKeys, error)

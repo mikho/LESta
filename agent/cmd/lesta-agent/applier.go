@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"log"
@@ -492,6 +493,14 @@ func runApplier(instanceName string) int {
 		return 1
 	}
 
+	// The same for the result key: without one every signed operation is refused, a broken one
+	// stops the applier.
+	if _, err := protocol.LoadResultKey(protocol.ResultKeyPath); err != nil && !errors.Is(err, protocol.ErrNoResultKey) {
+		fmt.Fprintf(os.Stderr, "lesta-agent applier: %v\n", err)
+
+		return 1
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -500,6 +509,9 @@ func runApplier(instanceName string) int {
 		Hosted:           instance.hosted,
 		AllowedUIDs:      []uint32{uint32(uid)},
 		OperationTimeout: instance.timeout,
+		ResultKey: func() (ed25519.PrivateKey, error) {
+			return protocol.LoadResultKey(protocol.ResultKeyPath)
+		},
 		Verifier: &applier.Verifier{
 			Keys: func() (protocol.OperationKeys, error) {
 				return protocol.LoadOperationKeys(protocol.OperationKeysPath)

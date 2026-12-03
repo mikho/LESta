@@ -24,6 +24,9 @@ final class FakeOperationSigner implements OperationSigner
     /** @var list<string> idempotency keys signed, in order */
     public array $signed = [];
 
+    /** @var list<string> operation IDs given, in order */
+    public array $operationIds = [];
+
     public function sign(ProvisioningOperation $operation, Node $node): array
     {
         if ($this->unavailable) {
@@ -36,12 +39,17 @@ final class FakeOperationSigner implements OperationSigner
 
         $this->signed[] = $operation->idempotency_key;
 
-        $envelope = $operation->toEnvelopeArray() + ['node_id' => $node->uuid];
+        $operationId = bin2hex(random_bytes(16));
+        $this->operationIds[] = $operationId;
+
+        $envelope = $operation->toEnvelopeArray() + ['node_id' => $node->uuid, 'operation_id' => $operationId];
 
         return [
             'signed' => base64_encode(json_encode($envelope, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)),
             'key_id' => 1,
             'signature' => base64_encode(str_repeat("\0", 64)),
+            'operation_id' => $operationId,
+            'expires_at' => now()->addMinutes(5)->utc()->format('Y-m-d\TH:i:s\Z'),
         ];
     }
 

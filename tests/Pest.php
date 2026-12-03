@@ -7,7 +7,9 @@ use App\Models\IpAllocation;
 use App\Models\Membership;
 use App\Models\Node;
 use App\Models\NodeCapability;
+use App\Models\OperationHandout;
 use App\Models\Package;
+use App\Models\ProvisioningOperation;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -121,4 +123,59 @@ function signedEnvelopes(array $signedOperations): array
         fn (array $signed): array => json_decode(base64_decode($signed['signed']), true, flags: JSON_THROW_ON_ERROR),
         $signedOperations,
     );
+}
+
+/**
+ * A result key pair for tests: the seed is 32 bytes of $byte (agent/internal/applier's tests use 9s).
+ */
+function resultKeyPair(string $byte = "\x09"): string
+{
+    return sodium_crypto_sign_seed_keypair(str_repeat($byte, SODIUM_CRYPTO_SIGN_SEEDBYTES));
+}
+
+/**
+ * A result for $operation as its node's applier signs it: the operation is first recorded as
+ * handed out (unless $overrides names an operation_id), and the node gets the public half of
+ * $keyPair as its result key when it has none.
+ *
+ * @param  array<string, mixed>  $overrides
+ * @return array{signed: string, signature: string}
+ */
+function signedResult(ProvisioningOperation $operation, array $overrides = [], ?string $keyPair = null): array
+{
+    $keyPair ??= resultKeyPair();
+    $node = Node::query()->findOrFail($operation->node_id);
+
+    if ($node->result_public_key === null) {
+        $node->forceFill(['result_public_key' => bin2hex(sodium_crypto_sign_publickey($keyPair))])->save();
+    }
+
+    if (! array_key_exists('operation_id', $overrides)) {
+        $overrides['operation_id'] = OperationHandout::create([
+            'operation_id' => bin2hex(random_bytes(16)),
+            'provisioning_operation_id' => $operation->id,
+            'node_id' => $node->id,
+            'expires_at' => now()->addMinutes(5),
+        ])->operation_id;
+    }
+
+    $envelope = json_encode(array_merge([
+        'protocol_version' => '2',
+        'capability' => $operation->capability,
+        'resource_id' => $operation->resource_id,
+        'idempotency_key' => $operation->idempotency_key,
+        'correlation_id' => $operation->correlation_id,
+        'node_id' => $node->uuid,
+        'status' => 'applied',
+        'observed_state_version' => $operation->desired_state_version,
+        'observed_state_digest' => 'sha256:'.hash('sha256', 'result'),
+        'generation_id' => 'generation-1',
+        'errors' => [],
+        'completed_at' => now()->utc()->format('Y-m-d\\TH:i:s\\Z'),
+    ], $overrides), JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+
+    return [
+        'signed' => base64_encode($envelope),
+        'signature' => base64_encode(sodium_crypto_sign_detached("lesta/result/v1\0".$envelope, sodium_crypto_sign_secretkey($keyPair))),
+    ];
 }

@@ -11,6 +11,8 @@
     "resource_id": { "type": "string", "format": "uuid" },
     "idempotency_key": { "type": "string", "format": "uuid" },
     "correlation_id": { "type": "string", "format": "uuid" },
+    "node_id": { "type": "string", "format": "uuid", "description": "Signed results only: the node's own ID." },
+    "operation_id": { "type": "string", "pattern": "^[a-f0-9]{32}$", "description": "Signed results only: the operation_id of the signed operation this result answers." },
     "status": { "type": "string", "enum": ["applied", "already_applied", "rejected", "failed", "degraded"] },
     "observed_state_version": { "type": "integer", "minimum": 0 },
     "observed_state_digest": { "type": "string", "pattern": "^sha256:[a-f0-9]{64}$" },

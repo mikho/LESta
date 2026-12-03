@@ -8,14 +8,17 @@ use App\Exceptions\OperationSignerUnavailableException;
 use App\Exceptions\OperationSignRefusedException;
 use App\Models\AuditEvent;
 use App\Models\Node;
+use App\Models\OperationHandout;
 use App\Models\ProvisioningOperation;
 use App\Services\Provisioning\ProvisioningResult;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 
 /**
  * Signs the operations a node is about to be handed, each time it is handed them: a fresh
  * signature every heartbeat (the node keeps the same idempotency key, so its receipt still answers
- * a repeat), never an unsigned operation. An operation the signer refuses is completed as rejected
+ * a repeat), never an unsigned operation. Each hand-out's operation ID is recorded, since the
+ * node's signed result names it (AgentOperationResultController). An operation the signer refuses is completed as rejected
  * and audited; it can never become signable. A signer that does not answer means nothing is handed
  * out this time, and the node page says so.
  */
@@ -50,13 +53,26 @@ class SignsOperationsForNode
             }
 
             try {
-                $signed[] = $this->signer->sign($operation, $node);
+                $handout = $this->signer->sign($operation, $node);
             } catch (OperationSignRefusedException $refused) {
                 $this->reject($operation, $refused);
+
+                continue;
             } catch (OperationSignerUnavailableException) {
                 $reachable = false;
                 $unsigned[] = $operation;
+
+                continue;
             }
+
+            OperationHandout::create([
+                'operation_id' => $handout['operation_id'],
+                'provisioning_operation_id' => $operation->id,
+                'node_id' => $node->id,
+                'expires_at' => Carbon::parse($handout['expires_at']),
+            ]);
+
+            $signed[] = ['signed' => $handout['signed'], 'key_id' => $handout['key_id'], 'signature' => $handout['signature']];
         }
 
         if ($reachable) {

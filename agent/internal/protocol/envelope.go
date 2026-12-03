@@ -97,11 +97,15 @@ type ResultError struct {
 // field without a real consumer yet; backups, which cannot function without it)
 // had no way to surface it.
 type ResultEnvelope struct {
-	ProtocolVersion      string          `json:"protocol_version"`
-	Capability           string          `json:"capability"`
-	ResourceID           string          `json:"resource_id"`
-	IdempotencyKey       string          `json:"idempotency_key"`
-	CorrelationID        string          `json:"correlation_id"`
+	ProtocolVersion string `json:"protocol_version"`
+	Capability      string `json:"capability"`
+	ResourceID      string `json:"resource_id"`
+	IdempotencyKey  string `json:"idempotency_key"`
+	CorrelationID   string `json:"correlation_id"`
+	// NodeID and OperationID are set on a signed result: the node's own ID and the operation_id of
+	// the signed operation it answers.
+	NodeID               string          `json:"node_id,omitempty"`
+	OperationID          string          `json:"operation_id,omitempty"`
 	Status               Status          `json:"status"`
 	ObservedStateVersion int             `json:"observed_state_version"`
 	ObservedStateDigest  string          `json:"observed_state_digest"`

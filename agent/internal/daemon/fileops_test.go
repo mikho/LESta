@@ -19,7 +19,7 @@ import (
 // poll tick) on a slow Dispatch call -- the result still reaches the
 // results endpoint, just asynchronously.
 func TestPollAndDispatchFileOpsReportsResultWithoutWaitingForDispatch(t *testing.T) {
-	resultReceived := make(chan protocol.ResultEnvelope, 1)
+	resultReceived := make(chan protocol.SignedResult, 1)
 	signed := signTestOperation(t, protocol.OperationEnvelope{
 		Capability:     "files.manager.v1",
 		Operation:      protocol.OperationObserve,
@@ -52,22 +52,13 @@ func TestPollAndDispatchFileOpsReportsResultWithoutWaitingForDispatch(t *testing
 
 	cfg := *withSigning(&Config{
 		ControlPlaneURL: server.URL,
-		Dispatch: func(ctx context.Context, _ protocol.SignedOperation, op protocol.OperationEnvelope) (protocol.ResultEnvelope, error) {
+		Dispatch: func(ctx context.Context, signed protocol.SignedOperation, capability string) (protocol.SignedResult, error) {
 			close(dispatchStarted)
 			// A deliberately slow dispatch: proves pollAndDispatchFileOps
 			// itself already returned well before this completes.
 			time.Sleep(50 * time.Millisecond)
 
-			return protocol.ResultEnvelope{
-				ProtocolVersion: op.ProtocolVersion,
-				Capability:      op.Capability,
-				ResourceID:      op.ResourceID,
-				IdempotencyKey:  op.IdempotencyKey,
-				CorrelationID:   op.CorrelationID,
-				Status:          protocol.StatusApplied,
-				Errors:          []protocol.ResultError{},
-				CompletedAt:     time.Now().UTC(),
-			}, nil
+			return routedDispatch(ctx, signed, capability)
 		},
 	})
 
@@ -89,11 +80,8 @@ func TestPollAndDispatchFileOpsReportsResultWithoutWaitingForDispatch(t *testing
 
 	select {
 	case result := <-resultReceived:
-		if result.Status != protocol.StatusApplied {
-			t.Fatalf("result status = %q, want %q", result.Status, protocol.StatusApplied)
-		}
-		if result.ResourceID != "11111111-1111-1111-1111-111111111111" {
-			t.Fatalf("result resource_id = %q, want the operation's", result.ResourceID)
+		if result.Signature != "applied:files.manager.v1" || result.Signed != signed.Signed {
+			t.Fatalf("result = %+v, want the one the applier signed for the operation", result)
 		}
 	case <-time.After(time.Second):
 		t.Fatal("no result was ever reported to /agent/v1/operation-results")
@@ -144,12 +132,12 @@ func TestPollAndDispatchFileOpsNeverStartsARunningOperationTwice(t *testing.T) {
 
 	cfg := *withSigning(&Config{
 		ControlPlaneURL: server.URL,
-		Dispatch: func(ctx context.Context, _ protocol.SignedOperation, op protocol.OperationEnvelope) (protocol.ResultEnvelope, error) {
+		Dispatch: func(ctx context.Context, signed protocol.SignedOperation, capability string) (protocol.SignedResult, error) {
 			started.Add(1)
 			<-release
 			defer close(finished)
 
-			return protocol.ResultEnvelope{IdempotencyKey: op.IdempotencyKey, Status: protocol.StatusApplied, Errors: []protocol.ResultError{}}, nil
+			return routedDispatch(ctx, signed, capability)
 		},
 	})
 

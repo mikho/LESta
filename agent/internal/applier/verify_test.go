@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,7 +24,47 @@ const (
 	daemonUID = 990
 )
 
-var signingKey = ed25519.NewKeyFromSeed(bytes.Repeat([]byte{7}, ed25519.SeedSize))
+var (
+	signingKey = ed25519.NewKeyFromSeed(bytes.Repeat([]byte{7}, ed25519.SeedSize))
+	resultKey  = ed25519.NewKeyFromSeed(bytes.Repeat([]byte{9}, ed25519.SeedSize))
+)
+
+func withResultKey() (ed25519.PrivateKey, error) { return resultKey, nil }
+
+// openResult checks a signed result's signature with the node's result key and decodes it.
+func openResult(t *testing.T, signed protocol.SignedResult) protocol.ResultEnvelope {
+	t.Helper()
+
+	envelope, err := base64.StdEncoding.DecodeString(signed.Signed)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	signature, _ := base64.StdEncoding.DecodeString(signed.Signature)
+	if !ed25519.Verify(resultKey.Public().(ed25519.PublicKey), append([]byte(protocol.ResultSignatureTag+"\x00"), envelope...), signature) {
+		t.Fatal("the result's signature does not verify")
+	}
+
+	var result protocol.ResultEnvelope
+	if err := json.Unmarshal(envelope, &result); err != nil {
+		t.Fatal(err)
+	}
+
+	return result
+}
+
+func operationIDOf(t *testing.T, signed protocol.SignedOperation) string {
+	t.Helper()
+
+	raw, _ := base64.StdEncoding.DecodeString(signed.Signed)
+
+	var op protocol.OperationEnvelope
+	if err := json.Unmarshal(raw, &op); err != nil {
+		t.Fatal(err)
+	}
+
+	return op.OperationID
+}
 
 func signedFor(t *testing.T, node, capability, payload string) protocol.SignedOperation {
 	t.Helper()
@@ -75,8 +116,15 @@ func nextOperationID() string {
 func verifyingServer(t *testing.T, keys func() (protocol.OperationKeys, error)) applier.Remote {
 	t.Helper()
 
+	return serveVerifying(t, keys, echoHandler, withResultKey)
+}
+
+func serveVerifying(t *testing.T, keys func() (protocol.OperationKeys, error), handler applier.Handler, resultKeyOf func() (ed25519.PrivateKey, error)) applier.Remote {
+	t.Helper()
+
 	_, remote := serve(t, &applier.Server{
-		Handler:     echoHandler,
+		Handler:     handler,
+		ResultKey:   resultKeyOf,
 		Hosted:      map[string]bool{"web.nginx.v1": true},
 		AllowedUIDs: []uint32{daemonUID},
 		PeerUID:     func(net.Conn) (uint32, error) { return daemonUID, nil },
@@ -105,9 +153,14 @@ func TestTheApplierRunsASignedOperationOnce(t *testing.T) {
 	remote := verifyingServer(t, pinned)
 	signed := signedFor(t, thisNode, "web.nginx.v1", `{"ok":true}`)
 
-	result, err := remote.ApplySigned(context.Background(), signed)
-	if err != nil || result.Status != protocol.StatusApplied {
-		t.Fatalf("got %+v, %v", result, err)
+	signedResult, err := remote.ApplySigned(context.Background(), signed)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	result := openResult(t, signedResult)
+	if result.Status != protocol.StatusApplied || result.NodeID != thisNode || result.OperationID != operationIDOf(t, signed) || result.ProtocolVersion != protocol.SignedProtocolVersion {
+		t.Fatalf("got %+v", result)
 	}
 
 	if _, err := remote.ApplySigned(context.Background(), signed); err == nil || !strings.Contains(err.Error(), "replayed") {
@@ -123,6 +176,67 @@ func TestTheApplierRefusesUnsignedOperationsFromTheDaemon(t *testing.T) {
 	}
 }
 
+// A refusal of an operation whose signature verified is a signed rejection naming the reason,
+// addressed to that operation and sent as this node.
+func TestTheApplierSignsItsRefusalOfAnAuthenticOperation(t *testing.T) {
+	for name, tc := range map[string]struct {
+		signed protocol.SignedOperation
+		reason string
+	}{
+		"another node":    {signedFor(t, "5f2c0a8e-1b3d-4c5e-8f60-718293a4b5c6", "web.nginx.v1", `{"ok":true}`), "wrong_node"},
+		"not hosted":      {signedFor(t, thisNode, "dns.bind9.v1", `{"ok":true}`), "invalid_payload"},
+		"invalid payload": {signedFor(t, thisNode, "web.nginx.v1", `{"bad":true}`), "invalid_payload"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			signedResult, err := verifyingServer(t, pinned).ApplySigned(context.Background(), tc.signed)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			result := openResult(t, signedResult)
+			if result.Status != protocol.StatusRejected || len(result.Errors) != 1 || result.Errors[0].Code != tc.reason {
+				t.Fatalf("got %+v, want rejected %s", result, tc.reason)
+			}
+
+			if result.NodeID != thisNode || result.OperationID != operationIDOf(t, tc.signed) {
+				t.Fatalf("addressed to node %s operation %s", result.NodeID, result.OperationID)
+			}
+		})
+	}
+}
+
+func TestAFailingCapabilityIsASignedFailure(t *testing.T) {
+	remote := serveVerifying(t, pinned, func(context.Context, protocol.OperationEnvelope) (protocol.ResultEnvelope, error) {
+		return protocol.ResultEnvelope{}, errors.New("nginx -t failed")
+	}, withResultKey)
+
+	signedResult, err := remote.ApplySigned(context.Background(), signedFor(t, thisNode, "web.nginx.v1", `{"ok":true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if result := openResult(t, signedResult); result.Status != protocol.StatusFailed || result.Errors[0].Code != "apply_failed" {
+		t.Fatalf("got %+v", result)
+	}
+}
+
+// Without a result key nothing runs: a result that cannot be reported would make the panel send
+// the operation again.
+func TestWithoutAResultKeyNothingRuns(t *testing.T) {
+	ran := false
+
+	remote := serveVerifying(t, pinned, func(ctx context.Context, op protocol.OperationEnvelope) (protocol.ResultEnvelope, error) {
+		ran = true
+
+		return echoHandler(ctx, op)
+	}, func() (ed25519.PrivateKey, error) { return nil, protocol.ErrNoResultKey })
+
+	if _, err := remote.ApplySigned(context.Background(), signedFor(t, thisNode, "web.nginx.v1", `{"ok":true}`)); err == nil || ran {
+		t.Fatalf("ran=%v, err=%v", ran, err)
+	}
+}
+
+// Nothing is signed for an operation whose own signature did not verify, or for a replay.
 func TestTheApplierRefusesBadSignedOperations(t *testing.T) {
 	tampered := signedFor(t, thisNode, "web.nginx.v1", `{"ok":true}`)
 	tampered.Signature = strings.Repeat("A", 86) + "=="
@@ -132,10 +246,7 @@ func TestTheApplierRefusesBadSignedOperations(t *testing.T) {
 		keys   func() (protocol.OperationKeys, error)
 		reason string
 	}{
-		"another node":    {signedFor(t, "5f2c0a8e-1b3d-4c5e-8f60-718293a4b5c6", "web.nginx.v1", `{"ok":true}`), pinned, "wrong_node"},
-		"bad signature":   {tampered, pinned, "bad_signature"},
-		"not hosted":      {signedFor(t, thisNode, "dns.bind9.v1", `{"ok":true}`), pinned, "invalid_payload"},
-		"invalid payload": {signedFor(t, thisNode, "web.nginx.v1", `{"bad":true}`), pinned, "invalid_payload"},
+		"bad signature": {tampered, pinned, "bad_signature"},
 		"no pinned keys": {signedFor(t, thisNode, "web.nginx.v1", `{"ok":true}`), func() (protocol.OperationKeys, error) {
 			return nil, protocol.ErrNoOperationKeys
 		}, "unknown_key"},

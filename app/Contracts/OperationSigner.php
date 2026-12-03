@@ -16,9 +16,10 @@ interface OperationSigner
 {
     /**
      * Sign $operation for $node. The signer sets when it was issued, when it expires (five
-     * minutes later), a fresh operation ID and the key; the result goes to the node as it is.
+     * minutes later), a fresh operation ID and the key. signed, key_id and signature go to the
+     * node as they are; operation_id and expires_at are what the panel records of the hand-out.
      *
-     * @return array{signed: string, key_id: int, signature: string}
+     * @return array{signed: string, key_id: int, signature: string, operation_id: string, expires_at: string}
      *
      * @throws OperationSignerUnavailableException when the signer cannot be reached
      * @throws OperationSignRefusedException when the signer refuses this operation

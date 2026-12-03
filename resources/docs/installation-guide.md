@@ -71,7 +71,9 @@ Do this in the LESta admin app first, before touching the server:
 
     This exchanges the token for a long-lived credential (written to `/etc/lesta/agent/node-credential`, root-only), pins the operation signer's public keys in `/etc/lesta/agent/operation-keys`, and starts the `lesta-agent-daemon` systemd service, which heartbeats the node's liveness, capabilities and service states back to LESta from here on.
 
-    **A node enrolled before agent 1.0.97** has no operation keys and runs no operation from the panel until it enrolls again: issue it a new enrollment token and run the same command with it. The installer sees the missing keys and enrolls again, which also replaces the node's credential.
+    The installer also creates the node's result key in `/etc/lesta/applier/result.key` (root only), which the node signs every result with, and sends its public half to the panel.
+
+    **A node enrolled before agent 1.0.99** must enroll again: one enrolled before 1.0.97 has no operation keys and runs no operation from the panel, and one enrolled before 1.0.99 has not sent its result key, so the panel drops all of its results. Issue it a new enrollment token and run the same command with it. The installer sees what is missing and enrolls again, which also replaces the node's credential.
 
     The node must be able to resolve the panel's hostname and trust its TLS certificate. With a private certificate authority, install its certificate on the node first (`/usr/local/share/ca-certificates/`, then `update-ca-certificates`); otherwise enrollment fails with `enrollment_failed`.
 

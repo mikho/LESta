@@ -18,6 +18,7 @@ package applier
 
 import (
 	"context"
+	"crypto/ed25519"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -25,6 +26,7 @@ import (
 	"io"
 	"net"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -52,6 +54,7 @@ type request struct {
 
 type response struct {
 	Result *protocol.ResultEnvelope `json:"result,omitempty"`
+	Signed *protocol.SignedResult   `json:"signed,omitempty"`
 	Error  string                   `json:"error,omitempty"`
 }
 
@@ -119,6 +122,10 @@ type Server struct {
 	PeerUID func(net.Conn) (uint32, error)
 	// Verifier checks signed operations; without one, every signed operation is refused.
 	Verifier *Verifier
+	// ResultKey returns the node's result key (protocol.LoadResultKey), read for every signed
+	// result. The answer to a signed operation is always a signed result; without a key there is
+	// none, only an error.
+	ResultKey func() (ed25519.PrivateKey, error)
 	// OperationTimeout bounds one operation; zero means DefaultOperationTimeout.
 	OperationTimeout time.Duration
 	// Logf receives one line per refused or failed connection; nil discards.
@@ -185,6 +192,12 @@ func (s *Server) serveConn(ctx context.Context, conn net.Conn) {
 
 	_ = conn.SetReadDeadline(time.Time{})
 
+	if req.Signed != nil && req.Operation == nil {
+		s.serveSigned(ctx, conn, *req.Signed)
+
+		return
+	}
+
 	op, refusal := s.operation(req, uid)
 	if refusal != "" {
 		s.logf("applier: refused an operation from user %d: %s", uid, refusal)
@@ -193,15 +206,7 @@ func (s *Server) serveConn(ctx context.Context, conn net.Conn) {
 		return
 	}
 
-	timeout := s.OperationTimeout
-	if timeout <= 0 {
-		timeout = DefaultOperationTimeout
-	}
-
-	opCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-
-	result, err := s.safeHandle(opCtx, op)
+	result, err := s.run(ctx, op)
 	if err != nil {
 		s.logf("applier: %s %s failed: %v", op.Capability, op.Operation, err)
 		_ = writeFrame(conn, response{Error: err.Error()})
@@ -211,6 +216,128 @@ func (s *Server) serveConn(ctx context.Context, conn net.Conn) {
 
 	if err := writeFrame(conn, response{Result: &result}); err != nil {
 		s.logf("applier: writing the result failed: %v", err)
+	}
+}
+
+func (s *Server) run(ctx context.Context, op protocol.OperationEnvelope) (protocol.ResultEnvelope, error) {
+	timeout := s.OperationTimeout
+	if timeout <= 0 {
+		timeout = DefaultOperationTimeout
+	}
+
+	opCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	return s.safeHandle(opCtx, op)
+}
+
+// serveSigned verifies a signed operation, runs it and answers with its result signed by the
+// node's result key. A refusal made after the operation's signature verified is answered with a
+// signed rejection, so the panel learns why; a replay is not (a signed rejection would let a copy
+// of a running operation mark it rejected), and neither is anything whose signature did not
+// verify, because nothing in it can be trusted to address a result to.
+func (s *Server) serveSigned(ctx context.Context, conn net.Conn, signed protocol.SignedOperation) {
+	if s.Verifier == nil {
+		_ = writeFrame(conn, response{Error: "signed operation refused: unknown_key: this applier checks no signatures"})
+
+		return
+	}
+
+	// The key and the node's own ID are read before anything runs: an operation that ran but
+	// cannot be reported would be run again.
+	key, nodeID, err := s.resultSigner()
+	if err != nil {
+		s.logf("applier: refused a signed operation: no result key: %v", err)
+		_ = writeFrame(conn, response{Error: "signed operation refused: " + err.Error()})
+
+		return
+	}
+
+	answer := func(result protocol.ResultEnvelope, op protocol.OperationEnvelope) {
+		signedResult, err := signResult(result, op, key, nodeID)
+		if err != nil {
+			s.logf("applier: %s %s: no signed result: %v", op.Capability, op.Operation, err)
+			_ = writeFrame(conn, response{Error: err.Error()})
+
+			return
+		}
+
+		if err := writeFrame(conn, response{Signed: &signedResult}); err != nil {
+			s.logf("applier: writing the result failed: %v", err)
+		}
+	}
+
+	op, verr := s.Verifier.Verify(signed, s.Hosted)
+	if verr != nil {
+		s.logf("applier: refused a signed operation: %v", verr)
+
+		if op.OperationID == "" || verr.Reason == "replayed" || strings.HasPrefix(verr.Reason, "replay_store") {
+			_ = writeFrame(conn, response{Error: "signed operation refused: " + verr.Error()})
+
+			return
+		}
+
+		answer(failedResult(op, protocol.StatusRejected, verr.Reason, verr.Message), op)
+
+		return
+	}
+
+	result, err := s.run(ctx, op)
+	if err != nil {
+		s.logf("applier: %s %s failed: %v", op.Capability, op.Operation, err)
+		result = failedResult(op, protocol.StatusFailed, "apply_failed", err.Error())
+	}
+
+	answer(result, op)
+}
+
+// resultSigner returns the result key and this node's own ID.
+func (s *Server) resultSigner() (ed25519.PrivateKey, string, error) {
+	if s.ResultKey == nil {
+		return nil, "", protocol.ErrNoResultKey
+	}
+
+	key, err := s.ResultKey()
+	if err != nil {
+		return nil, "", err
+	}
+
+	nodeID, err := s.Verifier.NodeID()
+	if err != nil || !protocol.IsNodeID(nodeID) {
+		return nil, "", errors.New("this node's own id is not known")
+	}
+
+	return key, nodeID, nil
+}
+
+// signResult addresses result to the operation op answers, as this node (nodeID: always the
+// node's own, whatever op names), and signs it with key.
+func signResult(result protocol.ResultEnvelope, op protocol.OperationEnvelope, key ed25519.PrivateKey, nodeID string) (protocol.SignedResult, error) {
+	result.ProtocolVersion = protocol.SignedProtocolVersion
+	result.Capability = op.Capability
+	result.ResourceID = op.ResourceID
+	result.IdempotencyKey = op.IdempotencyKey
+	result.CorrelationID = op.CorrelationID
+	result.NodeID = nodeID
+	result.OperationID = op.OperationID
+
+	return protocol.SignResult(result, key)
+}
+
+// failedResult is a result with one error, for an operation that did not run or failed without a
+// result of its own.
+func failedResult(op protocol.OperationEnvelope, status protocol.Status, code, message string) protocol.ResultEnvelope {
+	return protocol.ResultEnvelope{
+		ProtocolVersion:     protocol.SignedProtocolVersion,
+		Capability:          op.Capability,
+		ResourceID:          op.ResourceID,
+		IdempotencyKey:      op.IdempotencyKey,
+		CorrelationID:       op.CorrelationID,
+		Status:              status,
+		ObservedStateDigest: "sha256:" + strings.Repeat("0", 64),
+		GenerationID:        "none",
+		Errors:              []protocol.ResultError{{Code: code, Message: message}},
+		CompletedAt:         time.Now().UTC(),
 	}
 }
 
@@ -239,36 +366,24 @@ func (s *Server) peerUID(conn net.Conn) (uint32, error) {
 
 // operation returns the operation a request carries, or why it is refused.
 func (s *Server) operation(req request, uid uint32) (protocol.OperationEnvelope, string) {
-	switch {
-	case req.Signed != nil && req.Operation == nil:
-		if s.Verifier == nil {
-			return protocol.OperationEnvelope{}, "signed operation refused: unknown_key: this applier checks no signatures"
-		}
-
-		op, verr := s.Verifier.Verify(*req.Signed, s.Hosted)
-		if verr != nil {
-			return protocol.OperationEnvelope{}, "signed operation refused: " + verr.Error()
-		}
-
-		return op, ""
-	case req.Operation != nil && req.Signed == nil:
-		if uid != 0 {
-			return protocol.OperationEnvelope{}, "unsigned operations are accepted from root only"
-		}
-
-		if !s.Hosted[req.Operation.Capability] {
-			return protocol.OperationEnvelope{}, fmt.Sprintf("capability %q is not applied by the applier", req.Operation.Capability)
-		}
-
-		// key_id names the key a signature was verified with; an unsigned operation has none,
-		// whatever it says.
-		op := *req.Operation
-		op.KeyID = 0
-
-		return op, ""
-	default:
+	if req.Operation == nil || req.Signed != nil {
 		return protocol.OperationEnvelope{}, "a request carries exactly one of operation and signed"
 	}
+
+	if uid != 0 {
+		return protocol.OperationEnvelope{}, "unsigned operations are accepted from root only"
+	}
+
+	if !s.Hosted[req.Operation.Capability] {
+		return protocol.OperationEnvelope{}, fmt.Sprintf("capability %q is not applied by the applier", req.Operation.Capability)
+	}
+
+	// key_id names the key a signature was verified with; an unsigned operation has none,
+	// whatever it says.
+	op := *req.Operation
+	op.KeyID = 0
+
+	return op, ""
 }
 
 // safeHandle turns a panic in a capability into an error instead of ending the applier.
@@ -306,22 +421,45 @@ func (r Remote) Apply(ctx context.Context, op protocol.OperationEnvelope) (proto
 	return r.call(ctx, conn, request{Operation: &op})
 }
 
-// ApplySigned sends a signed operation to the applier and returns its result, the same way Apply
-// does for an unsigned one.
-func (r Remote) ApplySigned(ctx context.Context, signed protocol.SignedOperation) (protocol.ResultEnvelope, error) {
+// ApplySigned sends a signed operation to the applier and returns its signed result, which the
+// daemon passes on to the panel as it is. An error means there is no result to report.
+func (r Remote) ApplySigned(ctx context.Context, signed protocol.SignedOperation) (protocol.SignedResult, error) {
 	var dialer net.Dialer
 
 	conn, err := dialer.DialContext(ctx, "unix", r.SocketPath)
 	if err != nil {
-		return protocol.ResultEnvelope{}, fmt.Errorf("the applier could not be reached: %w", err)
+		return protocol.SignedResult{}, fmt.Errorf("the applier could not be reached: %w", err)
 	}
 
 	defer func() { _ = conn.Close() }()
 
-	return r.call(ctx, conn, request{Signed: &signed})
+	resp, err := r.exchange(ctx, conn, request{Signed: &signed})
+	if err != nil {
+		return protocol.SignedResult{}, err
+	}
+
+	if resp.Signed == nil {
+		return protocol.SignedResult{}, errors.New("the applier answered a signed operation without a signed result")
+	}
+
+	return *resp.Signed, nil
 }
 
 func (r Remote) call(ctx context.Context, conn net.Conn, req request) (protocol.ResultEnvelope, error) {
+	resp, err := r.exchange(ctx, conn, req)
+	if err != nil {
+		return protocol.ResultEnvelope{}, err
+	}
+
+	if resp.Result == nil {
+		return protocol.ResultEnvelope{}, errors.New("the applier answered with neither a result nor an error")
+	}
+
+	return *resp.Result, nil
+}
+
+// exchange sends req and reads the answer; an answer that is an error is returned as one.
+func (r Remote) exchange(ctx context.Context, conn net.Conn, req request) (response, error) {
 	deadline, ok := ctx.Deadline()
 	if !ok {
 		timeout := r.Timeout
@@ -339,25 +477,21 @@ func (r Remote) call(ctx context.Context, conn net.Conn, req request) (protocol.
 	defer stop()
 
 	if err := writeFrame(conn, req); err != nil {
-		return protocol.ResultEnvelope{}, fmt.Errorf("sending the operation to the applier: %w", err)
+		return response{}, fmt.Errorf("sending the operation to the applier: %w", err)
 	}
 
 	var resp response
 	if err := readFrame(conn, &resp); err != nil {
 		if ctx.Err() != nil {
-			return protocol.ResultEnvelope{}, ctx.Err()
+			return response{}, ctx.Err()
 		}
 
-		return protocol.ResultEnvelope{}, fmt.Errorf("reading the applier's answer: %w", err)
+		return response{}, fmt.Errorf("reading the applier's answer: %w", err)
 	}
 
 	if resp.Error != "" {
-		return protocol.ResultEnvelope{}, errors.New(resp.Error)
+		return response{}, errors.New(resp.Error)
 	}
 
-	if resp.Result == nil {
-		return protocol.ResultEnvelope{}, errors.New("the applier answered with neither a result nor an error")
-	}
-
-	return *resp.Result, nil
+	return resp, nil
 }

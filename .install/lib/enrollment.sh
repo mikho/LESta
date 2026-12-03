@@ -22,19 +22,21 @@
 # control-plane URL. Neither secret is ever written to this installer's own
 # log output.
 
-# enrollment_post_bootstrap <control_plane_url> <node_uuid> <token> <agent_version> <protocol_version>
-# POSTs to <control_plane_url>/agent/v1/enroll, prints the raw response body
+# enrollment_post_bootstrap <control_plane_url> <node_uuid> <token> <agent_version> <protocol_version> <result_public_key>
+# result_public_key is the hex public half of the key this node's appliers sign
+# results with (lesta-agent result-key). POSTs to <control_plane_url>/agent/v1/enroll, prints the raw response body
 # to stdout on success (HTTP 2xx), returns non-zero on any curl/HTTP
 # failure.
 enrollment_post_bootstrap() {
-    local control_plane_url="$1" node_uuid="$2" token="$3" agent_version="$4" protocol_version="$5"
+    local control_plane_url="$1" node_uuid="$2" token="$3" agent_version="$4" protocol_version="$5" result_public_key="$6"
     local payload http_code response_file
 
     payload=$(json_join_object \
         "$(json_kv_str "node_uuid" "${node_uuid}")" \
         "$(json_kv_str "enrollment_token" "${token}")" \
         "$(json_kv_str "agent_version" "${agent_version}")" \
-        "$(json_kv_str "protocol_version" "${protocol_version}")")
+        "$(json_kv_str "protocol_version" "${protocol_version}")" \
+        "$(json_kv_str "result_public_key" "${result_public_key}")")
 
     response_file=$(mktemp)
     # The body (it holds the token) goes in on stdin, never on curl's command line, which any local

@@ -20,6 +20,7 @@ package main
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -117,7 +118,7 @@ const (
 	// .install/services/node-health/manifest.json; not derived from git
 	// describe or similar, matching this project's own preference for
 	// explicit, reviewable literals over build-time magic.
-	agentVersion = "1.0.98"
+	agentVersion = "1.0.99"
 )
 
 func main() {
@@ -142,6 +143,19 @@ func main() {
 	// with it before installing that binary.
 	if len(os.Args) == 2 && os.Args[1] == "version" {
 		fmt.Println(agentVersion)
+		os.Exit(0)
+	}
+
+	// "result-key" creates the node's result key when it has none and prints its public half in
+	// hex; the installer runs it as root and sends that to the panel at enrollment.
+	if len(os.Args) == 2 && os.Args[1] == "result-key" {
+		publicKey, err := protocol.EnsureResultKey(protocol.ResultKeyPath)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "lesta-agent result-key:", err)
+			os.Exit(1)
+		}
+
+		fmt.Println(hex.EncodeToString(publicKey))
 		os.Exit(0)
 	}
 
@@ -231,17 +245,14 @@ func dispatchOperation(ctx context.Context, op protocol.OperationEnvelope) (prot
 	return dispatchDirect(ctx, op)
 }
 
-// dispatchSigned hands a signed operation the daemon already checked to the applier instance that
-// hosts its capability. The instance checks the signature again, with its own record of operation
-// IDs, before anything runs.
-func dispatchSigned(ctx context.Context, signed protocol.SignedOperation, op protocol.OperationEnvelope) (protocol.ResultEnvelope, error) {
-	if err := protocol.VerifyRequestDigest(op); err != nil {
-		return requestDigestRejected(op, err), nil
-	}
-
-	instance, hosted := applierInstanceFor(op.Capability)
+// dispatchSigned hands a signed operation to the applier instance that hosts capability, read
+// from the unverified operation only to route it, and returns the result that instance signed.
+// The instance checks everything, request_digest included, before anything runs. A capability no
+// instance hosts goes to the default instance, which signs the rejection.
+func dispatchSigned(ctx context.Context, signed protocol.SignedOperation, capability string) (protocol.SignedResult, error) {
+	instance, hosted := applierInstanceFor(capability)
 	if !hosted {
-		return protocol.ResultEnvelope{}, fmt.Errorf("capability %q is not applied by any applier instance", op.Capability)
+		instance = applierInstances[0]
 	}
 
 	return applier.Remote{SocketPath: instance.socket, Timeout: instance.timeout + time.Minute}.ApplySigned(ctx, signed)

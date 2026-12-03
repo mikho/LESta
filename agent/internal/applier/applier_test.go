@@ -268,6 +268,7 @@ func TestOnlyRootAndTheAllowedUsersAreServed(t *testing.T) {
 	// An allowed user that is not root is served signed operations only.
 	_, allowed := serve(t, &applier.Server{
 		Handler:     handler,
+		ResultKey:   withResultKey,
 		Hosted:      map[string]bool{"dns.bind9.v1": true},
 		AllowedUIDs: []uint32{uint32(os.Geteuid())},
 		Verifier: &applier.Verifier{

@@ -6,5 +6,6 @@ Before planning or editing, find the row whose globs match the file's path and r
 | --- | --- |
 | tests/Browser/** | .ai/rules/browser.md |
 | agent/internal/capability/** | .ai/rules/capability.md |
+| agent/internal/daemon/** | .ai/rules/daemon.md |
 | resources/js/** | .ai/rules/js.md |
 | .install/services/** | .ai/rules/services.md |

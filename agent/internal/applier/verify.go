@@ -26,7 +26,9 @@ type Verifier struct {
 	Now func() time.Time
 }
 
-// Verify returns the operation signed carries if it may run here.
+// Verify returns the operation signed carries if it may run here. A refusal made after the
+// signature verified also returns the operation (see protocol.VerifyOperation); before that, the
+// operation is empty.
 func (v *Verifier) Verify(signed protocol.SignedOperation, hosted map[string]bool) (protocol.OperationEnvelope, *protocol.VerifyError) {
 	now := time.Now()
 	if v.Now != nil {
@@ -47,14 +49,14 @@ func (v *Verifier) Verify(signed protocol.SignedOperation, hosted map[string]boo
 	if err != nil {
 		var verr *protocol.VerifyError
 		if errors.As(err, &verr) {
-			return protocol.OperationEnvelope{}, verr
+			return op, verr
 		}
 
 		return protocol.OperationEnvelope{}, &protocol.VerifyError{Reason: "malformed", Message: err.Error()}
 	}
 
 	if err := protocol.VerifyRequestDigest(op); err != nil {
-		return protocol.OperationEnvelope{}, &protocol.VerifyError{Reason: "malformed", Message: err.Error()}
+		return op, &protocol.VerifyError{Reason: "malformed", Message: err.Error()}
 	}
 
 	if err := v.Replay.Admit(op.OperationID, *op.ExpiresAt, now); err != nil {
@@ -65,15 +67,15 @@ func (v *Verifier) Verify(signed protocol.SignedOperation, hosted map[string]boo
 			reason = "replay_store_unavailable"
 		}
 
-		return protocol.OperationEnvelope{}, &protocol.VerifyError{Reason: reason, Message: err.Error()}
+		return op, &protocol.VerifyError{Reason: reason, Message: err.Error()}
 	}
 
 	if !hosted[op.Capability] {
-		return protocol.OperationEnvelope{}, &protocol.VerifyError{Reason: "invalid_payload", Message: "capability " + op.Capability + " is not applied by this applier"}
+		return op, &protocol.VerifyError{Reason: "invalid_payload", Message: "capability " + op.Capability + " is not applied by this applier"}
 	}
 
 	if err := v.Validate(op.Capability, op.Operation, op.ResourceID, op.Payload); err != nil {
-		return protocol.OperationEnvelope{}, &protocol.VerifyError{Reason: "invalid_payload", Message: err.Error()}
+		return op, &protocol.VerifyError{Reason: "invalid_payload", Message: err.Error()}
 	}
 
 	return op, nil

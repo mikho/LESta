@@ -24,6 +24,8 @@ class StoreEnrollmentRequest extends FormRequest
             'hostname' => ['sometimes', 'string', 'max:253', new ValidDomainName, Rule::unique('nodes', 'hostname')->where(fn ($query) => $query->where('uuid', '!=', (string) $this->input('node_uuid')))],
             'agent_version' => ['required', 'string', 'max:64'],
             'protocol_version' => ['required', 'string', 'max:32'],
+            // The public half of the key the node's appliers sign every result with.
+            'result_public_key' => ['required', 'string', 'regex:/^[0-9a-f]{64}$/'],
         ];
     }
 }

@@ -41,6 +41,7 @@ use Illuminate\Validation\ValidationException;
  * @property list<array{name: string, version: string}>|null $packages
  * @property Carbon|null $inventory_reported_at when filesystems and packages were last reported
  * @property int|null $upgrade_key_id the public key this node trusts for agent upgrades
+ * @property string|null $result_public_key the hex public key the node's appliers sign every result with
  * @property bool|null $ping_ok
  * @property float|null $ping_ms
  * @property Carbon|null $pinged_at

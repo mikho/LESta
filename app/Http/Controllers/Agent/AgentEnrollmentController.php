@@ -7,6 +7,7 @@ use App\Enums\NodeEnrollmentStatus;
 use App\Exceptions\OperationSignerUnavailableException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Agent\StoreEnrollmentRequest;
+use App\Models\AuditEvent;
 use App\Models\Node;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
@@ -21,6 +22,9 @@ class AgentEnrollmentController extends Controller
      * The response also carries the operation signer's public keys, which the node pins: it runs
      * only operations signed with one of them. They are read after the token is checked and before
      * it is spent, so a signer that does not answer fails the enrollment without using the token.
+     *
+     * The request carries the public key the node's appliers sign results with; only a valid token
+     * can set or replace it, and a replacement is audited.
      */
     public function store(StoreEnrollmentRequest $request, OperationSigner $signer): JsonResponse
     {
@@ -62,7 +66,17 @@ class AgentEnrollmentController extends Controller
                 return response()->json(['error' => 'The operation signer is not reachable; try again once it runs.'], 503);
             }
 
+            $previousResultKey = $node->result_public_key;
+            $node->forceFill(['result_public_key' => $validated['result_public_key']]);
+
             $credential = $node->completeEnrollment($validated['protocol_version'], $validated['agent_version']);
+
+            if ($previousResultKey !== null && $previousResultKey !== $validated['result_public_key']) {
+                AuditEvent::record($node, 'node.result_key_replaced', null, null, [
+                    'previous' => $previousResultKey,
+                    'new' => $validated['result_public_key'],
+                ]);
+            }
 
             if (isset($validated['hostname']) && $validated['hostname'] !== $node->hostname) {
                 $node->forceFill(['hostname' => $validated['hostname']])->save();

@@ -8,34 +8,26 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"strings"
-	"time"
 
 	"github.com/mikho/LESta/agent/internal/protocol"
 )
 
 // operationResultsRequest is the JSON body POSTed to
-// <ControlPlaneURL>/agent/v1/operation-results.
+// <ControlPlaneURL>/agent/v1/operation-results. Every result in it was signed by the applier that
+// ran the operation; the daemon only carries it.
 type operationResultsRequest struct {
-	Results []protocol.ResultEnvelope `json:"results"`
+	Results []protocol.SignedResult `json:"results"`
 }
 
-// reportOperationResults checks each of pending's signed operations (checkSigned) and applies
-// it via cfg.Dispatch, then POSTs the whole batch of resulting ResultEnvelopes to the control
-// plane in one request. An operation that expired while the ones before it ran is skipped
-// without a result: it stays Dispatched and the panel signs it again on the next heartbeat. One
-// that fails the check otherwise is answered with a rejected result naming the reason, so a
-// forged operation shows up as refused (bad_signature) instead of hanging; one too damaged even
-// to address a result to is only logged. cfg.Dispatch returning an error (a capability itself reporting a
-// failed status is an entirely different, expected outcome, carried in the
-// ResultEnvelope's own Status/Errors, never as a Go error here) never crashes or drops the
-// operation: a synthetic failed ResultEnvelope is built from the envelope's own identifying
-// fields instead, so the batch always carries one result per pending operation. A non-2xx
+// reportOperationResults hands each of pending's signed operations to its applier via
+// cfg.Dispatch, then POSTs the signed results in one request. An operation that expired while the
+// ones before it ran is skipped without a result: it stays Dispatched and the panel signs it again
+// on the next heartbeat. An operation the applier gives no result for (a forged signature, a
+// replay, an applier that cannot be reached) is only logged; the panel times it out. A non-2xx
 // response from the POST is returned as an error and not retried within this cycle; the
-// operation stays Dispatched server-side and is naturally redelivered on the next
-// heartbeat.
+// operation stays Dispatched server-side and is redelivered on the next heartbeat.
 func reportOperationResults(client *http.Client, cfg Config, credential string, pending []protocol.SignedOperation) error {
-	results := make([]protocol.ResultEnvelope, 0, len(pending))
+	results := make([]protocol.SignedResult, 0, len(pending))
 
 	for _, signed := range pending {
 		result, ok := applySigned(cfg, signed, true)
@@ -51,63 +43,40 @@ func reportOperationResults(client *http.Client, cfg Config, credential string, 
 	return postOperationResults(client, cfg, credential, results)
 }
 
-// applySigned checks and applies one signed operation. ok is false when there is no result to
-// report: a late operation when skipLate is set, or one with nothing to address a result to.
-func applySigned(cfg Config, signed protocol.SignedOperation, skipLate bool) (protocol.ResultEnvelope, bool) {
-	op, verr := cfg.checkSigned(signed)
-	if verr != nil {
-		envelope, addressable := unverifiedEnvelope(signed)
+// applySigned hands one signed operation to the applier instance its capability names and returns
+// the result that applier signed. ok is false when there is no result to report: a late
+// operation when skipLate is set, one too damaged to route, or one the applier gave no result
+// for. The capability read here only routes the operation; the applier checks everything itself
+// and signs a rejection for whatever it refuses after the signature verified.
+func applySigned(cfg Config, signed protocol.SignedOperation, skipLate bool) (protocol.SignedResult, bool) {
+	envelope, addressable := unverifiedEnvelope(signed)
+	if !addressable {
+		log.Printf("refused an operation that cannot be read")
 
-		if skipLate && isLate(verr) {
-			log.Printf("operation %s left for the panel to sign again: %v", envelope.IdempotencyKey, verr)
-
-			return protocol.ResultEnvelope{}, false
-		}
-
-		if !addressable {
-			log.Printf("refused an operation that names no idempotency key: %v", verr)
-
-			return protocol.ResultEnvelope{}, false
-		}
-
-		log.Printf("refused operation %s: %v", envelope.IdempotencyKey, verr)
-
-		return refusedResult(envelope, verr), true
+		return protocol.SignedResult{}, false
 	}
 
-	result, err := cfg.Dispatch(context.Background(), signed, op)
+	if skipLate {
+		if _, verr := cfg.checkSigned(signed); verr != nil && isLate(verr) {
+			log.Printf("operation %s left for the panel to sign again: %v", envelope.IdempotencyKey, verr)
+
+			return protocol.SignedResult{}, false
+		}
+	}
+
+	result, err := cfg.Dispatch(context.Background(), signed, envelope.Capability)
 	if err != nil {
-		result = syntheticFailedResult(op, err)
+		log.Printf("operation %s: no result: %v", envelope.IdempotencyKey, err)
+
+		return protocol.SignedResult{}, false
 	}
 
 	return result, true
 }
 
-// syntheticFailedResult builds a failed ResultEnvelope from an OperationEnvelope's own
-// identifying fields when cfg.Dispatch itself returns an error (no verdict was reached at
-// all), so the daemon always reports exactly one result per pending operation, never
-// silently dropping one.
-func syntheticFailedResult(envelope protocol.OperationEnvelope, dispatchErr error) protocol.ResultEnvelope {
-	return protocol.ResultEnvelope{
-		ProtocolVersion:      envelope.ProtocolVersion,
-		Capability:           envelope.Capability,
-		ResourceID:           envelope.ResourceID,
-		IdempotencyKey:       envelope.IdempotencyKey,
-		CorrelationID:        envelope.CorrelationID,
-		Status:               protocol.StatusFailed,
-		ObservedStateVersion: 0,
-		ObservedStateDigest:  "sha256:" + strings.Repeat("0", 64),
-		GenerationID:         "none",
-		Errors: []protocol.ResultError{
-			{Code: "dispatch_failed", Message: dispatchErr.Error()},
-		},
-		CompletedAt: time.Now().UTC(),
-	}
-}
-
 // postOperationResults POSTs one batch to the control plane. A non-2xx response or network
 // error is returned as an error.
-func postOperationResults(client *http.Client, cfg Config, credential string, results []protocol.ResultEnvelope) error {
+func postOperationResults(client *http.Client, cfg Config, credential string, results []protocol.SignedResult) error {
 	body, err := json.Marshal(operationResultsRequest{Results: results})
 	if err != nil {
 		return fmt.Errorf("marshaling operation-results request: %w", err)
