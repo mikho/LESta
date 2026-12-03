@@ -260,7 +260,12 @@ func (s *Server) operation(req request, uid uint32) (protocol.OperationEnvelope,
 			return protocol.OperationEnvelope{}, fmt.Sprintf("capability %q is not applied by the applier", req.Operation.Capability)
 		}
 
-		return *req.Operation, ""
+		// key_id names the key a signature was verified with; an unsigned operation has none,
+		// whatever it says.
+		op := *req.Operation
+		op.KeyID = 0
+
+		return op, ""
 	default:
 		return protocol.OperationEnvelope{}, "a request carries exactly one of operation and signed"
 	}

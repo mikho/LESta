@@ -111,6 +111,7 @@ NODE_UUID=""
 ENROLLMENT_TOKEN=""
 CONTROL_PLANE_URL=""
 UPGRADE_PUBLIC_KEY=""
+REKEY_FILE=""
 UPGRADE_PUBLIC_KEY_PATH="/etc/lesta/agent/upgrade-public-key"
 
 # --- usage / argument parsing ----------------------------------------------
@@ -118,6 +119,7 @@ UPGRADE_PUBLIC_KEY_PATH="/etc/lesta/agent/upgrade-public-key"
 usage() {
     cat <<'USAGE' >&2
 Usage: LESTA_ENROLLMENT_TOKEN=<token> install.sh --dry-run|--apply|--version --node-uuid <uuid> --control-plane-url <url> [--upgrade-public-key <key>] [--yes] [--help]
+       install.sh --rekey-operation-keys <file> --yes
 
   --dry-run             Run preflight and report what would change. No mutation.
   --apply               Apply the installer. Requires --yes.
@@ -132,7 +134,11 @@ Usage: LESTA_ENROLLMENT_TOKEN=<token> install.sh --dry-run|--apply|--version --n
 
   LESTA_ENROLLMENT_TOKEN  The one-time token issued by `php artisan lesta:nodes:issue-enrollment-token`
                           or the node's page in the panel.
-  --yes                 Required with --apply: non-interactive confirmation.
+  --rekey-operation-keys  Replace the operation signing keys this node pins with the ID:HEX lines in
+                        <file> (1 to 4, as `lesta-signer public-keys` prints them) and exit; nothing
+                        else runs. For a stolen signing key, which could also sign the panel's
+                        own key rotation. Run on the node as root, over ssh.
+  --yes                 Required with --apply and --rekey-operation-keys: non-interactive confirmation.
   --help                Print this message.
 USAGE
 }
@@ -184,6 +190,13 @@ parse_args() {
             --upgrade-public-key)
                 [ "$#" -ge 2 ] || fail_invocation "--upgrade-public-key requires a value"
                 UPGRADE_PUBLIC_KEY="$2"
+                shift 2
+                ;;
+            --rekey-operation-keys)
+                [ -z "${MODE}" ] || fail_invocation "--rekey-operation-keys runs on its own, without --dry-run/--apply/--version"
+                [ "$#" -ge 2 ] || fail_invocation "--rekey-operation-keys requires a file"
+                MODE="rekey-operation-keys"
+                REKEY_FILE="$2"
                 shift 2
                 ;;
             --yes)
@@ -239,6 +252,11 @@ validate_node_uuid() {
 validate_args() {
     case "${MODE}" in
         version)
+            return 0
+            ;;
+        rekey-operation-keys)
+            [ "${YES}" -eq 1 ] || fail_invocation "--rekey-operation-keys requires --yes"
+            [ -f "${REKEY_FILE}" ] || fail_invocation "--rekey-operation-keys: ${REKEY_FILE} is not a file"
             return 0
             ;;
         dry-run | apply) ;;
@@ -701,6 +719,33 @@ SSHDCONF
     log_info "bootstrap_sftp_prerequisite complete"
 }
 
+# --- rekey ------------------------------------------------------------
+
+# run_rekey_operation_keys is the --rekey-operation-keys mode's own entry point: it pins the keys in
+# REKEY_FILE and exits, without preflight or any other change. The appliers read the pinned keys
+# for every operation, so nothing restarts. It is the way back from a stolen signing key, which
+# could also sign node.operation-keys.v1, so it trusts only whoever is root on the node.
+run_rekey_operation_keys() {
+    [ "$(id -u)" = "0" ] || {
+        add_error not_root "--rekey-operation-keys must run as root" ""
+        emit_result_and_exit failed "${EXIT_INVALID_INVOCATION}"
+    }
+
+    [ -d /etc/lesta/agent ] || {
+        add_error not_installed "/etc/lesta/agent does not exist; install the node first" "/etc/lesta/agent"
+        emit_result_and_exit failed "${EXIT_PREFLIGHT_CONFLICT}"
+    }
+
+    if [ "$(wc -c < "${REKEY_FILE}")" -gt 1024 ] \
+        || ! enrollment_write_operation_keys "$(tr '\n' ',' < "${REKEY_FILE}")"; then
+        add_error invalid_operation_keys "${REKEY_FILE} must hold 1 to 4 ID:HEX lines, each ID and key once (ID 1 to 65535, 64 lower-case hex digits); nothing was changed" "${REKEY_FILE}"
+        emit_result_and_exit failed "${EXIT_INVALID_INVOCATION}"
+    fi
+
+    add_change "${AGENT_DAEMON_CAPABILITY}" installed /etc/lesta/agent/operation-keys "operation signing keys replaced from ${REKEY_FILE}, mode 0644 root:root"
+    emit_result_and_exit applied "${EXIT_OK}"
+}
+
 # --- main -------------------------------------------------------------
 
 main() {
@@ -715,6 +760,10 @@ main() {
 
     RUN_ID=$(run_generate_id)
     run_install_cleanup_trap
+
+    if [ "${MODE}" = "rekey-operation-keys" ]; then
+        run_rekey_operation_keys
+    fi
 
     # No mutation happens before this point (log_init itself would create a
     # directory, ensure_lesta_group would run groupadd), matching every

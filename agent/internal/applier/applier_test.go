@@ -88,6 +88,28 @@ func TestARoundTripReturnsTheHandlersResult(t *testing.T) {
 	}
 }
 
+// key_id says which key a signature was verified with, so an unsigned operation that names one
+// reaches the capability without it.
+func TestAnUnsignedOperationReachesTheHandlerWithoutAKeyID(t *testing.T) {
+	var got protocol.OperationEnvelope
+
+	_, remote := serve(t, &applier.Server{
+		Handler: func(ctx context.Context, op protocol.OperationEnvelope) (protocol.ResultEnvelope, error) {
+			got = op
+			return echoHandler(ctx, op)
+		},
+		Hosted:       map[string]bool{"dns.bind9.v1": true},
+		TrustAnyPeer: true,
+	})
+
+	op := operation("dns.bind9.v1")
+	op.KeyID = 1
+
+	if _, err := remote.Apply(context.Background(), op); err != nil || got.KeyID != 0 {
+		t.Fatalf("Apply: %v, handler saw key_id %d", err, got.KeyID)
+	}
+}
+
 func TestACapabilityTheApplierDoesNotHostIsRefusedBeforeTheHandler(t *testing.T) {
 	called := false
 

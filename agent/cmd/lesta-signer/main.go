@@ -1,9 +1,13 @@
 // Command lesta-signer holds the only key that signs operations for nodes and signs for the panel
 // over a unix socket. See internal/signer.
 //
-//	lesta-signer keygen [--key-dir DIR]        create the next key, print its id and public key
-//	lesta-signer public-keys [--key-dir DIR]   print every key as ID:HEX, one per line
+//	lesta-signer keygen [--key-dir DIR]        create the next key (staged unless it is the first), print ID:HEX
+//	lesta-signer activate [--key-dir DIR] ID   make staged key ID the one the signer signs with
+//	lesta-signer retire [--key-dir DIR] ID     delete key ID (never the last active one)
+//	lesta-signer public-keys [--key-dir DIR]   print every key, staged ones too, as ID:HEX, one per line
 //	lesta-signer serve --allow-uid UID [--allow-uid UID] [--socket PATH] [--socket-group NAME] [--key-dir DIR]
+//
+// The signer reads its keys when it starts: restart it after keygen, activate and retire.
 package main
 
 import (
@@ -40,6 +44,10 @@ func main() {
 	switch os.Args[1] {
 	case "keygen":
 		err = keygen(os.Args[2:])
+	case "activate":
+		err = changeKey(os.Args[2:], "activate", signer.ActivateKey)
+	case "retire":
+		err = changeKey(os.Args[2:], "retire", signer.RetireKey)
 	case "public-keys":
 		err = publicKeys(os.Args[2:])
 	case "serve":
@@ -55,7 +63,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: lesta-signer keygen|public-keys|serve [options]")
+	fmt.Fprintln(os.Stderr, "usage: lesta-signer keygen|activate|retire|public-keys|serve [options]")
 	os.Exit(2)
 }
 
@@ -64,12 +72,40 @@ func keygen(args []string) error {
 	keyDir := flags.String("key-dir", defaultKeyDir, "directory holding the keys")
 	_ = flags.Parse(args)
 
-	id, public, err := signer.GenerateKey(*keyDir)
+	id, public, staged, err := signer.GenerateKey(*keyDir)
 	if err != nil {
 		return err
 	}
 
 	fmt.Printf("%d:%s\n", id, hex.EncodeToString(public))
+
+	if staged {
+		fmt.Fprintf(os.Stderr, "lesta-signer: key %d is staged: restart lesta-signer, send the keys to every node, then activate it\n", id)
+	}
+
+	return nil
+}
+
+// changeKey runs activate or retire on the key ID given as the one argument.
+func changeKey(args []string, name string, change func(dir string, id int) error) error {
+	flags := flag.NewFlagSet(name, flag.ExitOnError)
+	keyDir := flags.String("key-dir", defaultKeyDir, "directory holding the keys")
+	_ = flags.Parse(args)
+
+	if flags.NArg() != 1 {
+		return fmt.Errorf("%s takes one key ID", name)
+	}
+
+	id, err := strconv.Atoi(flags.Arg(0))
+	if err != nil || id < 1 {
+		return fmt.Errorf("%q is not a key ID", flags.Arg(0))
+	}
+
+	if err := change(*keyDir, id); err != nil {
+		return err
+	}
+
+	fmt.Fprintf(os.Stderr, "lesta-signer: %sd key %d; restart lesta-signer to use the change\n", name, id)
 
 	return nil
 }

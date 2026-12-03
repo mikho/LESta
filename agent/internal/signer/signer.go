@@ -79,9 +79,12 @@ func refuse(code, format string, args ...any) *Refusal {
 type Key struct {
 	ID      int
 	Private ed25519.PrivateKey
+	// Staged is a key that is published but does not sign yet (see GenerateKey).
+	Staged bool
 }
 
-// Signer signs with the newest of its keys and publishes the public half of all of them.
+// Signer signs with the newest of its active keys and publishes the public half of all of them,
+// staged ones too, so a node that enrolls during a rotation pins the next key as well.
 type Signer struct {
 	Keys []Key
 	// Now and Random default to the clock and crypto/rand; tests replace them.
@@ -106,15 +109,16 @@ func (s *Signer) random() io.Reader {
 }
 
 func (s *Signer) current() (Key, error) {
-	if len(s.Keys) == 0 {
-		return Key{}, errors.New("the signer has no key")
-	}
+	var current Key
 
-	current := s.Keys[0]
-	for _, key := range s.Keys[1:] {
-		if key.ID > current.ID {
+	for _, key := range s.Keys {
+		if !key.Staged && key.ID > current.ID {
 			current = key
 		}
+	}
+
+	if current.ID == 0 {
+		return Key{}, errors.New("the signer has no active key")
 	}
 
 	return current, nil

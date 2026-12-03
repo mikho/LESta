@@ -18,6 +18,7 @@ This is a working manual for setting up a real infrastructure node — the actua
     ```
 
     It creates the `lesta-signer` user and key (in `/etc/lesta-signer`, readable by that user only), starts `lesta-signer.service`, and lets the panel's user (`www-data`; pass `--panel-user` for another) ask it for signatures. Without it nodes cannot enroll, and the node pages say "Signer not reachable".
+
 - **Getting `.install` onto the server:** there is no separate "LESta release bundle" artifact — see "Fetching `.install` onto the node" right below.
 
 ---

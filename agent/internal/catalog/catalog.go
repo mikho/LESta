@@ -20,6 +20,7 @@ import (
 	"github.com/mikho/LESta/agent/internal/capability/mariadb"
 	"github.com/mikho/LESta/agent/internal/capability/metrics"
 	"github.com/mikho/LESta/agent/internal/capability/nginx"
+	"github.com/mikho/LESta/agent/internal/capability/operationkeys"
 	"github.com/mikho/LESta/agent/internal/capability/phpfpm"
 	"github.com/mikho/LESta/agent/internal/capability/servicecontrol"
 	"github.com/mikho/LESta/agent/internal/capability/serviceuninstall"
@@ -40,6 +41,7 @@ var validators = map[string]Validator{
 	"node.service-uninstall.v1":     serviceuninstall.ValidatePayload,
 	"node.ssh-access.v1":            sshaccess.ValidatePayload,
 	"node.agent-upgrade.v1":         agentupgrade.ValidatePayload,
+	"node.operation-keys.v1":        operationkeys.ValidatePayload,
 	"database.tenant.v1":            mariadb.ValidatePayload,
 	"scheduler.account-cron.v1":     cron.ValidatePayload,
 	"system.account-identity.v1":    identity.ValidatePayload,

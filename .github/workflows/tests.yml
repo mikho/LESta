@@ -898,10 +898,9 @@ jobs:
 
           def invoke_agent(env):
               out = subprocess.run(
-                  # As lesta-agent, like the real daemon: run as root, the agent
-                  # rewrites mail's credentials archive root-owned 0600 and the
-                  # next real (lesta-agent) apply can no longer read it.
-                  ["sudo", "-u", "lesta-agent", "--", AGENT_BINARY], input=json.dumps(env), capture_output=True, text=True, timeout=30
+                  # As root, like the node's own appliers: the agent accepts an
+                  # unsigned operation from root only (agent 1.0.97).
+                  ["sudo", "--", AGENT_BINARY], input=json.dumps(env), capture_output=True, text=True, timeout=30
               )
               if out.returncode != 0:
                   die(f"agent exited {out.returncode}: {out.stdout} {out.stderr}")

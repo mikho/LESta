@@ -78,7 +78,7 @@ enrollment_extract_number_field() {
 # Pins the operation signing keys the enrollment response named in
 # /etc/lesta/agent/operation-keys (root:root 0644, one ID:HEX line each; see
 # agent/internal/protocol/keys.go). 1 to 4 keys, ID 1 to 65535, the public key as
-# 64 lower-case hex digits; anything else writes nothing and returns non-zero. The
+# 64 lower-case hex digits, each ID and key once; anything else writes nothing and returns non-zero. The
 # appliers refuse every signed operation until this file exists.
 enrollment_write_operation_keys() {
     local keys="$1" key count=0 tmp=/etc/lesta/agent/operation-keys.tmp
@@ -97,7 +97,8 @@ enrollment_write_operation_keys() {
         printf '%s\n' "${key}" >> "${tmp}"
     done
 
-    if [ "${count}" -eq 0 ]; then
+    # Each ID and each key once: the appliers refuse a file that names an ID twice.
+    if [ "${count}" -eq 0 ] || [ -n "$(cut -d: -f1 "${tmp}" | sort | uniq -d)" ] || [ -n "$(cut -d: -f2 "${tmp}" | sort | uniq -d)" ]; then
         rm -f "${tmp}"
         return 1
     fi

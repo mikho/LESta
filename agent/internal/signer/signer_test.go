@@ -86,6 +86,22 @@ func TestSignProducesWhatANodeAccepts(t *testing.T) {
 	}
 }
 
+func TestSignNeverUsesAStagedKey(t *testing.T) {
+	staged := key(3)
+	staged.Staged = true
+
+	s := &Signer{Keys: []Key{key(1), staged}, Now: func() time.Time { return now }}
+
+	signed, _, refusal := s.Sign(request())
+	if refusal != nil || signed.KeyID != 1 {
+		t.Fatalf("signed with key %d (%v), want 1", signed.KeyID, refusal)
+	}
+
+	if published := s.PublicKeys(); len(published) != 2 || published[1].KeyID != 3 {
+		t.Fatalf("published %+v, want the staged key too", published)
+	}
+}
+
 func TestSignRefuses(t *testing.T) {
 	cases := map[string]struct {
 		change func(*Request)

@@ -60,6 +60,10 @@ const (
 	// (the maintenance applier).
 	agentUpgradeCapability = "node.agent-upgrade.v1"
 
+	// operationKeysCapability replaces the operation keys the node pins, signed by one it already
+	// pins (the maintenance applier).
+	operationKeysCapability = "node.operation-keys.v1"
+
 	// upgradeKeyPath holds the node's public upgrade key (base64 of the 32 raw Ed25519 bytes),
 	// installed with the node and replaced only by a signed upgrade.
 	upgradeKeyPath = "/etc/lesta/agent/upgrade-public-key"
@@ -113,7 +117,7 @@ const (
 	// .install/services/node-health/manifest.json; not derived from git
 	// describe or similar, matching this project's own preference for
 	// explicit, reviewable literals over build-time magic.
-	agentVersion = "1.0.97"
+	agentVersion = "1.0.98"
 )
 
 func main() {

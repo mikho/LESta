@@ -30,6 +30,7 @@ import (
 	"github.com/mikho/LESta/agent/internal/capability/mariadb"
 	"github.com/mikho/LESta/agent/internal/capability/metrics"
 	"github.com/mikho/LESta/agent/internal/capability/nginx"
+	"github.com/mikho/LESta/agent/internal/capability/operationkeys"
 	"github.com/mikho/LESta/agent/internal/capability/phpfpm"
 	"github.com/mikho/LESta/agent/internal/capability/servicecontrol"
 	"github.com/mikho/LESta/agent/internal/capability/serviceuninstall"
@@ -121,6 +122,7 @@ var applierInstances = []applierInstance{
 			serviceUninstallCapability: true,
 			agentUpgradeCapability:     true,
 			sshAccessCapability:        true,
+			operationKeysCapability:    true,
 		},
 		timeout: 30 * time.Minute,
 	},
@@ -296,6 +298,8 @@ func newHostedCapability(name string) (protocol.Capability, error) {
 		return agentupgrade.New(agentUpgradeConfig()), nil
 	case sshAccessCapability:
 		return sshaccess.New(sshAccessConfig()), nil
+	case operationKeysCapability:
+		return operationkeys.New(operationkeys.Config{}), nil
 	case serviceControlCapability:
 		return servicecontrol.New(servicecontrol.Config{AllowedUnits: servicecontrol.DefaultAllowedUnits}), nil
 	case systemAccountIdentityCapability:

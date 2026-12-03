@@ -24,7 +24,7 @@
     "installer": { "type": "string", "const": "lesta-bootstrap" },
     "service": { "type": "string", "enum": ["web", "dns"] },
     "web_profile": { "type": "string", "enum": ["nginx", "apache", "both"] },
-    "mode": { "type": "string", "enum": ["dry-run", "apply", "version", "unset"] },
+    "mode": { "type": "string", "enum": ["dry-run", "apply", "version", "rekey-operation-keys", "unset"] },
     "status": {
       "type": "string",
       "enum": ["ok", "applied", "would_change", "failed"],

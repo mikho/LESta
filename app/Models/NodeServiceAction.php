@@ -21,7 +21,7 @@ use Illuminate\Support\Carbon;
  * @property int $node_id
  * @property int|null $user_id
  * @property string $unit
- * @property string $action start, stop, restart, open or close (ssh port), or uninstall (unit is then an installer service)
+ * @property string $action start, stop, restart, open or close (ssh port), uninstall (unit is then an installer service), or update (operation keys)
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
@@ -43,6 +43,14 @@ class NodeServiceAction extends Model
     public const string SSH_CAPABILITY = 'node.ssh-access.v1';
 
     public const string SSH_UNIT = 'ssh';
+
+    /**
+     * Replacing the operation keys the node pins (node.operation-keys.v1, lesta:nodes:push-operation-keys).
+     * The action then is update and the unit is OPERATION_KEYS_UNIT, which no service is called.
+     */
+    public const string OPERATION_KEYS_CAPABILITY = 'node.operation-keys.v1';
+
+    public const string OPERATION_KEYS_UNIT = 'operation-keys';
 
     public const array ACTIONS = ['start', 'stop', 'restart'];
 

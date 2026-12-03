@@ -146,6 +146,17 @@ Under **Disks and packages** the node page shows each disk of the node with how 
 
 Every operation the panel sends a node is signed by the operation signer (`lesta-signer`) on the control-plane host, at the moment it is handed out, and the node runs only operations signed for it with a key it pinned when it enrolled. If the signer does not answer, the node page says **Signer not reachable** and nothing is sent to any node until it answers again; the operations wait and go out on the next heartbeat after that (check it with `systemctl status lesta-signer`). An operation the signer refuses (its payload fails the checks the node itself would make) is shown as rejected with the code `sign_refused`, and the refusal is in the audit log as `operation.sign_refused`. A node enrolled before agent 1.0.97 must enroll again with a new token to pin the signer's keys (Installation Guide, Chapter 3).
 
+**Rotating the signing key.** A node pins up to four keys, and the signer signs with the newest _active_ one. A key made while another exists is _staged_: the panel already hands it to nodes, but nothing is signed with it until you activate it. Run the `lesta-signer` steps as root on the control-plane host:
+
+1. `runuser -u lesta-signer -- /usr/local/lib/lesta-signer/lesta-signer keygen`, then `systemctl restart lesta-signer`. The new key (say 2) is staged.
+2. `sudo -u www-data php artisan lesta:nodes:push-operation-keys` sends every enrolled node the list {1, 2}. Wait until every node shows the operation as applied; a node that is offline gets it when it comes back.
+3. `runuser -u lesta-signer -- /usr/local/lib/lesta-signer/lesta-signer activate 2` and `retire 1`, then `systemctl restart lesta-signer`. From now on operations are signed with key 2.
+4. `sudo -u www-data php artisan lesta:nodes:push-operation-keys` again sends the list {2}, and the nodes stop trusting key 1.
+
+A node refuses a list that drops the key the operation was signed with, or that gives a key number it already pins another key, so a mistake here cannot lock a node out. A node that missed step 2 refuses everything signed with key 2: run step 2 for it with `--node <uuid>` before step 3, or enroll it again afterwards.
+
+**If the signing key was stolen**, the thief can sign the rotation too, so the nodes are rekeyed over ssh instead. Stop the signer, make a new key with `keygen`, `activate` it and `retire` every old key, then put the new key's line from `lesta-signer public-keys` in a file on each node. Then run `sudo sh .install/services/agent-daemon/install.sh --rekey-operation-keys <file> --yes` from the node's LESta checkout. It replaces the pinned keys and changes nothing else. Start the signer again afterwards.
+
 ### SSH access: open and close port 22
 
 Port 22 is open on every node as recovery access. Under **SSH access** on the node page, **Close ssh** has the node's agent drop new connections to port 22, and **Open ssh** lifts that. Closing also stops SFTP for every account on the node, so it asks first. Sessions that are already open stay open, and the closed state survives a reboot. This cannot cut the panel off from the node: the agent reaches the panel by polling it, so the panel can always open the port again. The page shows the port as the node last reported it, and this needs agent 1.0.92 or later on the node.
