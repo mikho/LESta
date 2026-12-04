@@ -25,6 +25,14 @@ import (
 const (
 	RequestSignOperation = "sign_operation"
 	RequestPublicKeys    = "public_keys"
+	// RequestChallenge asks for a challenge a passkey answers to confirm Action.
+	RequestChallenge = "challenge"
+	// RequestPasskeys lists the passkeys that may confirm.
+	RequestPasskeys = "passkeys"
+	// RequestPasskeyAdd and RequestPasskeyRemove change that list: from root without an
+	// assertion, from the panel with the assertion of a passkey already on it.
+	RequestPasskeyAdd    = "passkey_add"
+	RequestPasskeyRemove = "passkey_remove"
 )
 
 var uuidPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
@@ -43,6 +51,15 @@ type Request struct {
 	CorrelationID       string             `json:"correlation_id,omitempty"`
 	Deadline            *time.Time         `json:"deadline,omitempty"`
 	Payload             json.RawMessage    `json:"payload,omitempty"`
+	// Passkey is the passkey a passkey_add puts on the list; CredentialName names the one a
+	// passkey_remove takes off.
+	Passkey        *Passkey `json:"passkey,omitempty"`
+	CredentialName string   `json:"credential_name,omitempty"`
+	// Action is what a challenge request asks a confirmation for: a sign_operation, passkey_add
+	// or passkey_remove request without its assertion.
+	Action *Request `json:"action,omitempty"`
+	// Assertion is the passkey's answer to the challenge issued for this request.
+	Assertion *Assertion `json:"assertion,omitempty"`
 }
 
 // PublicKey is one operation key's public half.
@@ -59,6 +76,11 @@ type Response struct {
 	ExpiresAt       *time.Time                `json:"expires_at,omitempty"`
 	OperationID     string                    `json:"operation_id,omitempty"`
 	Keys            []PublicKey               `json:"keys,omitempty"`
+	Challenge       string                    `json:"challenge,omitempty"`
+	RelyingPartyID  string                    `json:"relying_party_id,omitempty"`
+	Passkeys        []PasskeyInfo             `json:"passkeys,omitempty"`
+	// ConfirmedBy names the passkey that confirmed the request.
+	ConfirmedBy string `json:"confirmed_by,omitempty"`
 }
 
 // Refusal is a request the signer will not answer with a signature.
@@ -136,37 +158,52 @@ func (s *Signer) PublicKeys() []PublicKey {
 	return keys
 }
 
-// Sign checks req and signs the envelope it describes. The checks run in a fixed order and the
-// first one that fails is the refusal.
-func (s *Signer) Sign(req Request) (protocol.SignedOperation, protocol.OperationEnvelope, *Refusal) {
-	var none protocol.OperationEnvelope
-
+// Check runs the checks Sign runs before it signs, in a fixed order; the first one that fails is
+// the refusal. A request for a confirmation is checked the same way first, so nobody confirms
+// something that would be refused.
+func Check(req Request) *Refusal {
 	if req.Request != RequestSignOperation {
-		return protocol.SignedOperation{}, none, refuse("malformed", "the request is not %s", RequestSignOperation)
+		return refuse("malformed", "the request is not %s", RequestSignOperation)
 	}
 
 	if !protocol.IsNodeID(req.NodeID) {
-		return protocol.SignedOperation{}, none, refuse("invalid_node", "node_id is not a lower-case UUID")
+		return refuse("invalid_node", "node_id is not a lower-case UUID")
 	}
 
 	if !uuidPattern.MatchString(req.ResourceID) || !uuidPattern.MatchString(req.IdempotencyKey) || !uuidPattern.MatchString(req.CorrelationID) {
-		return protocol.SignedOperation{}, none, refuse("malformed", "resource_id, idempotency_key and correlation_id must be lower-case UUIDs")
+		return refuse("malformed", "resource_id, idempotency_key and correlation_id must be lower-case UUIDs")
 	}
 
 	if req.DesiredStateVersion < 1 || req.Deadline == nil || len(req.Payload) == 0 {
-		return protocol.SignedOperation{}, none, refuse("malformed", "desired_state_version, deadline and payload are required")
+		return refuse("malformed", "desired_state_version, deadline and payload are required")
 	}
 
 	if !catalog.Known(req.Capability) {
-		return protocol.SignedOperation{}, none, refuse("unknown_operation", "capability %q is not one a node applies", req.Capability)
+		return refuse("unknown_operation", "capability %q is not one a node applies", req.Capability)
 	}
 
 	if err := catalog.ValidatePayload(req.Capability, req.Operation, req.ResourceID, req.Payload); err != nil {
 		if strings.HasPrefix(err.Error(), "unsupported_operation:") {
-			return protocol.SignedOperation{}, none, refuse("unknown_operation", "%s does not implement %q", req.Capability, req.Operation)
+			return refuse("unknown_operation", "%s does not implement %q", req.Capability, req.Operation)
 		}
 
-		return protocol.SignedOperation{}, none, refuse("invalid_payload", "%v", err)
+		return refuse("invalid_payload", "%v", err)
+	}
+
+	if req.Passkey != nil || req.CredentialName != "" || req.Action != nil {
+		return refuse("malformed", "a sign_operation request names no passkey and no action")
+	}
+
+	return nil
+}
+
+// Sign checks req and signs the envelope it describes. Whether it needs a passkey's confirmation
+// is decided by the caller (Server).
+func (s *Signer) Sign(req Request) (protocol.SignedOperation, protocol.OperationEnvelope, *Refusal) {
+	var none protocol.OperationEnvelope
+
+	if refusal := Check(req); refusal != nil {
+		return protocol.SignedOperation{}, none, refusal
 	}
 
 	key, err := s.current()

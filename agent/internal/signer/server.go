@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mikho/LESta/agent/internal/catalog"
 	"github.com/mikho/LESta/agent/internal/protocol"
 )
 
@@ -34,6 +36,9 @@ type Server struct {
 	PanelUIDs []uint32
 	// PeerUID returns the user on the other end of a connection (peercred.UID in production).
 	PeerUID func(net.Conn) (uint32, error)
+	// Confirm checks the passkey confirmations destructive operations need. Without it every such
+	// operation is refused.
+	Confirm *Confirmer
 	// Log receives one line per event.
 	Log func(line string)
 }
@@ -133,28 +138,235 @@ func (s *Server) answer(body []byte, uid uint32, panel bool) Response {
 		return s.refused(&Refusal{Code: "malformed", Reason: "the request does not decode"}, uid)
 	}
 
-	// Root may only manage the passkeys that confirm destructive operations, which do not exist
-	// yet: it gets nothing here.
+	// Root may only manage the passkeys that confirm destructive operations: it can read the signing
+	// key anyway, so this gives it nothing new.
 	if !panel {
-		return s.refused(&Refusal{Code: "not_allowed", Reason: "root may not ask for signatures"}, uid)
+		switch req.Request {
+		case RequestPasskeys, RequestPasskeyAdd, RequestPasskeyRemove:
+		default:
+			return s.refused(&Refusal{Code: "not_allowed", Reason: "root may only manage passkeys"}, uid)
+		}
 	}
 
 	switch req.Request {
 	case RequestPublicKeys:
 		return Response{Keys: s.Signer.PublicKeys()}
 	case RequestSignOperation:
-		signed, op, refusal := s.Signer.Sign(req)
+		return s.signOperation(req, uid)
+	case RequestChallenge:
+		return s.challenge(req, uid)
+	case RequestPasskeys:
+		if s.Confirm == nil {
+			return Response{Passkeys: []PasskeyInfo{}}
+		}
+
+		return Response{Passkeys: passkeyInfos(s.Confirm.Passkeys.List())}
+	case RequestPasskeyAdd, RequestPasskeyRemove:
+		return s.changePasskeys(req, uid, panel)
+	default:
+		return s.refused(&Refusal{Code: "malformed", Reason: "unknown request type"}, uid)
+	}
+}
+
+func (s *Server) signOperation(req Request, uid uint32) Response {
+	confirmedBy := "-"
+	confirmed := "not_needed"
+
+	if refusal := Check(req); refusal != nil {
+		return s.refused(refusal, uid)
+	}
+
+	if catalog.NeedsConfirmation(req.Capability, req.Operation, req.Payload) {
+		passkey, refusal := s.confirm(req, uid)
 		if refusal != nil {
 			return s.refused(refusal, uid)
 		}
 
-		s.log(fmt.Sprintf("lesta-signer event=operation_signed operation_id=%s node_id=%s capability=%s operation=%s key_id=%d issued_at=%d expires_at=%d confirmed=not_needed confirmed_by=- peer_uid=%d",
-			op.OperationID, op.NodeID, clean(op.Capability), clean(string(op.Operation)), op.KeyID, op.IssuedAt.UnixMilli(), op.ExpiresAt.UnixMilli(), uid))
-
-		return Response{SignedOperation: &signed, ExpiresAt: op.ExpiresAt, OperationID: op.OperationID}
-	default:
-		return s.refused(&Refusal{Code: "malformed", Reason: "unknown request type"}, uid)
+		confirmed, confirmedBy = "passkey", passkey.Name()
+	} else if req.Assertion != nil {
+		return s.refused(&Refusal{Code: "not_needed", Reason: "this operation needs no confirmation"}, uid)
 	}
+
+	req.Assertion = nil
+
+	signed, op, refusal := s.Signer.Sign(req)
+	if refusal != nil {
+		return s.refused(refusal, uid)
+	}
+
+	s.log(fmt.Sprintf("lesta-signer event=operation_signed operation_id=%s node_id=%s capability=%s operation=%s key_id=%d issued_at=%d expires_at=%d confirmed=%s confirmed_by=%s peer_uid=%d",
+		op.OperationID, op.NodeID, clean(op.Capability), clean(string(op.Operation)), op.KeyID, op.IssuedAt.UnixMilli(), op.ExpiresAt.UnixMilli(), confirmed, confirmedBy, uid))
+
+	response := Response{SignedOperation: &signed, ExpiresAt: op.ExpiresAt, OperationID: op.OperationID}
+	if confirmed == "passkey" {
+		response.ConfirmedBy = confirmedBy
+	}
+
+	return response
+}
+
+// confirm checks the assertion req carries against the challenge issued for req.
+func (s *Server) confirm(req Request, uid uint32) (Passkey, *Refusal) {
+	if s.Confirm == nil {
+		return Passkey{}, &Refusal{Code: "confirmation_unavailable", Reason: "the signer has no origin to check passkeys against"}
+	}
+
+	if req.Assertion == nil {
+		return Passkey{}, &Refusal{Code: "confirmation_required", Reason: "this operation needs a passkey's confirmation"}
+	}
+
+	digest, err := ActionDigest(req)
+	if err != nil {
+		return Passkey{}, refuse("malformed", "%v", err)
+	}
+
+	passkey, refusal := s.Confirm.Verify(digest, *req.Assertion)
+	if refusal != nil {
+		s.log(fmt.Sprintf("lesta-signer event=confirmation_refused why=%s peer_uid=%d", clean(refusal.Reason), uid))
+
+		return Passkey{}, &Refusal{Code: refusal.Code, Reason: "the passkey confirmation is not valid"}
+	}
+
+	return passkey, nil
+}
+
+// challenge issues a challenge for the action req names, after checking it the way it will be
+// checked when it comes back.
+func (s *Server) challenge(req Request, uid uint32) Response {
+	if s.Confirm == nil {
+		return s.refused(&Refusal{Code: "confirmation_unavailable", Reason: "the signer has no origin to check passkeys against"}, uid)
+	}
+
+	action := req.Action
+	if action == nil || req.NodeID != "" || req.Capability != "" || req.Passkey != nil || req.CredentialName != "" || req.Assertion != nil || action.Action != nil || action.Assertion != nil {
+		return s.refused(&Refusal{Code: "malformed", Reason: "a challenge request carries only its action"}, uid)
+	}
+
+	switch action.Request {
+	case RequestSignOperation:
+		if refusal := Check(*action); refusal != nil {
+			return s.refused(refusal, uid)
+		}
+
+		if !catalog.NeedsConfirmation(action.Capability, action.Operation, action.Payload) {
+			return s.refused(&Refusal{Code: "not_needed", Reason: "this operation needs no confirmation"}, uid)
+		}
+	case RequestPasskeyAdd, RequestPasskeyRemove:
+		if refusal := s.checkPasskeyChange(*action); refusal != nil {
+			return s.refused(refusal, uid)
+		}
+	default:
+		return s.refused(&Refusal{Code: "malformed", Reason: "a challenge is for sign_operation, passkey_add or passkey_remove"}, uid)
+	}
+
+	digest, err := ActionDigest(*action)
+	if err != nil {
+		return s.refused(refuse("malformed", "%v", err), uid)
+	}
+
+	challenge, expiresAt, refusal := s.Confirm.Issue(digest)
+	if refusal != nil {
+		return s.refused(refusal, uid)
+	}
+
+	s.log(fmt.Sprintf("lesta-signer event=challenge_issued action=%s expires_at=%d peer_uid=%d", clean(actionName(*action)), expiresAt.UnixMilli(), uid))
+
+	return Response{Challenge: challenge, ExpiresAt: &expiresAt, RelyingPartyID: s.Confirm.relyingPartyID()}
+}
+
+func actionName(action Request) string {
+	if action.Request == RequestSignOperation {
+		return action.Capability + "/" + string(action.Operation)
+	}
+
+	return action.Request
+}
+
+// checkPasskeyChange checks a passkey_add or passkey_remove before anything is confirmed or changed.
+func (s *Server) checkPasskeyChange(req Request) *Refusal {
+	if req.NodeID != "" || req.Capability != "" || req.Payload != nil || req.Action != nil {
+		return refuse("malformed", "a passkey change names only the passkey")
+	}
+
+	switch req.Request {
+	case RequestPasskeyAdd:
+		if req.Passkey == nil || req.CredentialName != "" {
+			return refuse("malformed", "passkey_add carries the passkey")
+		}
+
+		if err := req.Passkey.Validate(); err != nil {
+			return refuse("invalid_passkey", "%v", err)
+		}
+
+		id, _ := hex.DecodeString(req.Passkey.CredentialID)
+		if _, listed := s.Confirm.Passkeys.Lookup(id); listed {
+			return refuse("invalid_passkey", "the passkey is already on the list")
+		}
+
+		if len(s.Confirm.Passkeys.List()) >= MaxPasskeys {
+			return refuse("invalid_passkey", "the list already holds %d passkeys", MaxPasskeys)
+		}
+	case RequestPasskeyRemove:
+		if req.Passkey != nil || !credentialName(req.CredentialName) {
+			return refuse("malformed", "passkey_remove names the passkey by its 32-character name")
+		}
+
+		if !slices.ContainsFunc(s.Confirm.Passkeys.List(), func(p Passkey) bool { return p.Name() == req.CredentialName }) {
+			return refuse("unknown_passkey", "no passkey on the list has that name")
+		}
+	}
+
+	return nil
+}
+
+// changePasskeys adds or removes a passkey: for root without an assertion, for the panel with the
+// assertion of a passkey already on the list (so a new passkey never vouches for itself).
+func (s *Server) changePasskeys(req Request, uid uint32, panel bool) Response {
+	if s.Confirm == nil {
+		return s.refused(&Refusal{Code: "confirmation_unavailable", Reason: "the signer has no origin to check passkeys against"}, uid)
+	}
+
+	if refusal := s.checkPasskeyChange(req); refusal != nil {
+		return s.refused(refusal, uid)
+	}
+
+	by, confirmedBy := "admin", "-"
+
+	if panel {
+		passkey, refusal := s.confirm(req, uid)
+		if refusal != nil {
+			return s.refused(refusal, uid)
+		}
+
+		by, confirmedBy = "passkey", passkey.Name()
+	} else if req.Assertion != nil {
+		return s.refused(&Refusal{Code: "malformed", Reason: "root changes passkeys without an assertion"}, uid)
+	}
+
+	if req.Request == RequestPasskeyAdd {
+		passkey := *req.Passkey
+		passkey.SignCount = 0
+		passkey.AddedAt = time.Now().UTC().Truncate(time.Second)
+
+		if err := s.Confirm.Passkeys.Add(passkey); err != nil {
+			return s.refused(refuse("invalid_passkey", "%v", err), uid)
+		}
+
+		s.log(fmt.Sprintf("lesta-signer event=passkey_added credential=%s by=%s confirmed_by=%s passkeys=%d peer_uid=%d", passkey.Name(), by, confirmedBy, len(s.Confirm.Passkeys.List()), uid))
+	} else {
+		if _, err := s.Confirm.Passkeys.Remove(req.CredentialName); err != nil {
+			return s.refused(refuse("unknown_passkey", "%v", err), uid)
+		}
+
+		s.log(fmt.Sprintf("lesta-signer event=passkey_removed credential=%s by=%s confirmed_by=%s passkeys=%d peer_uid=%d", req.CredentialName, by, confirmedBy, len(s.Confirm.Passkeys.List()), uid))
+	}
+
+	response := Response{Passkeys: passkeyInfos(s.Confirm.Passkeys.List())}
+	if panel {
+		response.ConfirmedBy = confirmedBy
+	}
+
+	return response
 }
 
 func (s *Server) refused(refusal *Refusal, uid uint32) Response {
@@ -233,4 +445,40 @@ func clean(value string) string {
 	}
 
 	return out.String()
+}
+
+// Call sends req to the signer at socketPath and returns its answer.
+func Call(socketPath string, req Request) (Response, error) {
+	conn, err := net.DialTimeout("unix", socketPath, ConnectionTimeout)
+	if err != nil {
+		return Response{}, err
+	}
+
+	defer func() { _ = conn.Close() }()
+
+	_ = conn.SetDeadline(time.Now().Add(ConnectionTimeout))
+
+	body, err := json.Marshal(req)
+	if err != nil {
+		return Response{}, err
+	}
+
+	var header [4]byte
+	binary.BigEndian.PutUint32(header[:], uint32(len(body)))
+
+	if _, err := conn.Write(append(header[:], body...)); err != nil {
+		return Response{}, err
+	}
+
+	answer, code := readFrame(conn)
+	if code != "" {
+		return Response{}, fmt.Errorf("the signer's answer is %s", strings.ReplaceAll(code, "_", " "))
+	}
+
+	var response Response
+	if err := json.Unmarshal(answer, &response); err != nil {
+		return Response{}, err
+	}
+
+	return response, nil
 }

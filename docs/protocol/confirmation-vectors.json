@@ -1,0 +1,19 @@
+{
+  "description": "Which operations the operation signer signs only with a passkey's confirmation (agent/internal/catalog/confirm.go, App\\Services\\Provisioning\\OperationConfirmation). Both sides are tested against these cases.",
+  "cases": [
+    { "capability": "node.agent-upgrade.v1", "operation": "update", "payload": { "version": "1.0.99" }, "needs_confirmation": true },
+    { "capability": "node.service-uninstall.v1", "operation": "delete", "payload": { "service": "webmail", "confirm_data_loss": false }, "needs_confirmation": true },
+    { "capability": "node.ssh-access.v1", "operation": "update", "payload": { "open": true }, "needs_confirmation": true },
+    { "capability": "node.ssh-access.v1", "operation": "update", "payload": { "open": false }, "needs_confirmation": false },
+    { "capability": "node.ssh-access.v1", "operation": "update", "payload": {}, "needs_confirmation": true },
+    { "capability": "node.operation-keys.v1", "operation": "update", "payload": { "keys": [] }, "needs_confirmation": true },
+    { "capability": "backup.encrypted-artifacts.v1", "operation": "restore", "payload": { "artifact_path": "/var/lib/lesta/backups/a.tar.gz.enc" }, "needs_confirmation": true },
+    { "capability": "backup.encrypted-artifacts.v1", "operation": "restore", "payload": { "artifact_path": "/var/lib/lesta/backups/a.tar.gz.enc", "account": null }, "needs_confirmation": true },
+    { "capability": "backup.encrypted-artifacts.v1", "operation": "restore", "payload": { "artifact_path": "/var/lib/lesta/backups/a.tar.gz.enc", "account": { "username": "alice" } }, "needs_confirmation": false },
+    { "capability": "backup.encrypted-artifacts.v1", "operation": "create", "payload": {}, "needs_confirmation": false },
+    { "capability": "node.service-control.v1", "operation": "update", "payload": { "unit": "nginx", "action": "stop" }, "needs_confirmation": false },
+    { "capability": "web.nginx.v1", "operation": "delete", "payload": {}, "needs_confirmation": false },
+    { "capability": "files.manager.v1", "operation": "delete", "payload": {}, "needs_confirmation": false },
+    { "capability": "no.such-capability.v1", "operation": "update", "payload": {}, "needs_confirmation": true }
+  ]
+}

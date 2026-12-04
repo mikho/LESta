@@ -131,6 +131,23 @@ class NodeController extends Controller
                 : [],
             'trustedUpgradeKey' => $node->upgradeKey?->uuid,
             'signerUnreachableSince' => SignsOperationsForNode::unreachableSince(),
+            'awaitingConfirmation' => $request->user()->isProviderAdmin()
+                ? ProvisioningOperation::query()
+                    ->where('node_id', $node->id)
+                    ->where('confirmation_required', true)
+                    ->whereIn('status', [ProvisioningStatus::Pending, ProvisioningStatus::Dispatched])
+                    ->oldest('issued_at')
+                    ->get()
+                    ->filter(fn (ProvisioningOperation $operation): bool => $operation->awaitsConfirmation())
+                    ->map(fn (ProvisioningOperation $operation): array => [
+                        'key' => $operation->idempotency_key,
+                        'capability' => $operation->capability,
+                        'operation' => $operation->operation->value,
+                        'issued_at' => $operation->issued_at->toIso8601String(),
+                    ])
+                    ->values()
+                    ->all()
+                : [],
             'upgradeHistory' => $node->agentUpgrades()
                 ->with(['user', 'latestProvisioningOperation'])
                 ->latest()

@@ -23,9 +23,52 @@ final class UnixSocketOperationSigner implements OperationSigner
 
     public function sign(ProvisioningOperation $operation, Node $node): array
     {
+        return $this->signed($this->call($this->operationRequest($operation, $node)));
+    }
+
+    public function operationChallenge(ProvisioningOperation $operation, Node $node): array
+    {
+        return $this->challenge($this->operationRequest($operation, $node));
+    }
+
+    public function signConfirmed(ProvisioningOperation $operation, Node $node, array $assertion): array
+    {
+        $response = $this->call($this->operationRequest($operation, $node) + ['assertion' => $assertion]);
+        $confirmedBy = $response['confirmed_by'] ?? null;
+
+        if (! is_string($confirmedBy) || preg_match('/^[0-9a-f]{32}$/', $confirmedBy) !== 1) {
+            throw new OperationSignerUnavailableException('The operation signer answered without naming the passkey that confirmed.');
+        }
+
+        return $this->signed($response) + ['confirmed_by' => $confirmedBy];
+    }
+
+    public function passkeys(): array
+    {
+        return $this->passkeyList($this->call(['request' => 'passkeys']));
+    }
+
+    public function passkeyChallenge(array $change): array
+    {
+        return $this->challenge($change);
+    }
+
+    public function changePasskeys(array $change, array $assertion): array
+    {
+        return $this->passkeyList($this->call($change + ['assertion' => $assertion]));
+    }
+
+    /**
+     * The signer's request for $operation; the same request each time, so a confirmation's
+     * challenge matches the request that is then signed.
+     *
+     * @return array<string, mixed>
+     */
+    private function operationRequest(ProvisioningOperation $operation, Node $node): array
+    {
         $payload = $operation->payload ?? [];
 
-        $response = $this->call([
+        return [
             'request' => 'sign_operation',
             'node_id' => $node->uuid,
             'capability' => $operation->capability,
@@ -37,8 +80,15 @@ final class UnixSocketOperationSigner implements OperationSigner
             'deadline' => $operation->deadline?->utc()->format('Y-m-d\TH:i:s\Z'),
             // An empty payload is still a JSON object, never [].
             'payload' => $payload === [] ? new \stdClass : $payload,
-        ]);
+        ];
+    }
 
+    /**
+     * @param  array<string, mixed>  $response
+     * @return array{signed: string, key_id: int, signature: string, operation_id: string, expires_at: string}
+     */
+    private function signed(array $response): array
+    {
         $signed = $response['signed_operation'] ?? null;
         $operationId = $response['operation_id'] ?? null;
         $expiresAt = $response['expires_at'] ?? null;
@@ -49,6 +99,45 @@ final class UnixSocketOperationSigner implements OperationSigner
         }
 
         return ['signed' => $signed['signed'], 'key_id' => $signed['key_id'], 'signature' => $signed['signature'], 'operation_id' => $operationId, 'expires_at' => $expiresAt];
+    }
+
+    /**
+     * @param  array<string, mixed>  $action
+     * @return array{challenge: string, expires_at: string, relying_party_id: string}
+     */
+    private function challenge(array $action): array
+    {
+        $response = $this->call(['request' => 'challenge', 'action' => $action]);
+
+        $challenge = $response['challenge'] ?? null;
+        $expiresAt = $response['expires_at'] ?? null;
+        $relyingPartyId = $response['relying_party_id'] ?? null;
+
+        if (! is_string($challenge) || preg_match('/^[A-Za-z0-9_-]{43}$/', $challenge) !== 1 || ! is_string($expiresAt) || ! is_string($relyingPartyId) || $relyingPartyId === '') {
+            throw new OperationSignerUnavailableException('The operation signer answered without a challenge.');
+        }
+
+        return ['challenge' => $challenge, 'expires_at' => $expiresAt, 'relying_party_id' => $relyingPartyId];
+    }
+
+    /**
+     * @param  array<string, mixed>  $response
+     * @return list<array{name: string, credential_id: string, algorithm: int, sign_count: int, added_at: string}>
+     */
+    private function passkeyList(array $response): array
+    {
+        $list = [];
+
+        foreach ($response['passkeys'] ?? [] as $passkey) {
+            if (! is_array($passkey) || ! is_string($passkey['name'] ?? null) || ! is_string($passkey['credential_id'] ?? null)
+                || ! is_int($passkey['algorithm'] ?? null) || ! is_int($passkey['sign_count'] ?? null) || ! is_string($passkey['added_at'] ?? null)) {
+                throw new OperationSignerUnavailableException('The operation signer answered with a malformed passkey.');
+            }
+
+            $list[] = ['name' => $passkey['name'], 'credential_id' => $passkey['credential_id'], 'algorithm' => $passkey['algorithm'], 'sign_count' => $passkey['sign_count'], 'added_at' => $passkey['added_at']];
+        }
+
+        return $list;
     }
 
     public function publicKeys(): string

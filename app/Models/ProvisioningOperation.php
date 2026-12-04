@@ -8,6 +8,7 @@ use Database\Factories\ProvisioningOperationFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Support\Carbon;
 
@@ -37,6 +38,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $dispatched_at
  * @property Carbon|null $claimed_at
  * @property Carbon|null $completed_at
+ * @property bool $confirmation_required whether the signer signs it only with a passkey's confirmation
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
@@ -79,7 +81,41 @@ class ProvisioningOperation extends Model
             'dispatched_at' => 'datetime',
             'claimed_at' => 'datetime',
             'completed_at' => 'datetime',
+            'confirmation_required' => 'boolean',
         ];
+    }
+
+    /**
+     * The signed hand-outs of this operation; a confirmed one carries the signature itself.
+     *
+     * @return HasMany<OperationHandout, $this>
+     */
+    public function handouts(): HasMany
+    {
+        return $this->hasMany(OperationHandout::class);
+    }
+
+    /**
+     * The hand-out an administrator's passkey confirmed that can still be handed out, if any.
+     */
+    public function confirmedHandout(): ?OperationHandout
+    {
+        return $this->handouts()
+            ->whereNotNull('signed')
+            ->where('expires_at', '>', now())
+            ->latest('id')
+            ->first();
+    }
+
+    /**
+     * Whether the operation waits for an administrator to confirm it with a passkey: it needs one,
+     * is pending or dispatched, and has no confirmed signature that is still valid or that reached the node.
+     */
+    public function awaitsConfirmation(): bool
+    {
+        return $this->confirmation_required
+            && in_array($this->status, [ProvisioningStatus::Pending, ProvisioningStatus::Dispatched], true)
+            && ! $this->handouts()->whereNotNull('signed')->where(fn ($query) => $query->where('expires_at', '>', now())->orWhereNotNull('delivered_at'))->exists();
     }
 
     /**

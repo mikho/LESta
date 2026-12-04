@@ -45,8 +45,11 @@ class DispatchProvisioningOperation implements ShouldQueue
                 'status' => ProvisioningStatus::Dispatched,
                 'dispatched_at' => now(),
                 'attempts' => $operation->attempts + 1,
+                // An operation that waits for a passkey's confirmation gets the time to confirm it too.
                 'deadline' => $operation->deadline
-                    ?? now()->addMinutes((int) config('provisioning.dispatch_deadline_minutes', 5)),
+                    ?? now()->addMinutes($operation->confirmation_required
+                        ? (int) config('provisioning.confirmation_deadline_minutes', 30)
+                        : (int) config('provisioning.dispatch_deadline_minutes', 5)),
             ])->save();
 
             $result = $provisioner->apply($operation);

@@ -17,7 +17,7 @@ This is a working manual for setting up a real infrastructure node — the actua
     sudo .install/scripts/install-signer.sh --apply
     ```
 
-    It creates the `lesta-signer` user and key (in `/etc/lesta-signer`, readable by that user only), starts `lesta-signer.service`, and lets the panel's user (`www-data`; pass `--panel-user` for another) ask it for signatures. Without it nodes cannot enroll, and the node pages say "Signer not reachable".
+    It creates the `lesta-signer` user and key (in `/etc/lesta-signer`, readable by that user only), starts `lesta-signer.service`, and lets the panel's user (`www-data`; pass `--panel-user` for another) ask it for signatures. Without it nodes cannot enroll, and the node pages say "Signer not reachable". It takes the panel's address from `APP_URL` in `.env` (or `--origin https://HOST[:PORT]`): passkeys confirm the most dangerous operations for that address only, so set `APP_URL` to the https address you use the panel at first, and run the script again when it changes. Then put your first passkey on the signer (Admin Guide, Chapter 5, "Passkey confirmation").
 
 - **Getting `.install` onto the server:** there is no separate "LESta release bundle" artifact — see "Fetching `.install` onto the node" right below.
 

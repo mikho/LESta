@@ -3,6 +3,7 @@
 use App\Http\Controllers\Settings\ApiTokenController;
 use App\Http\Controllers\Settings\ProfileController;
 use App\Http\Controllers\Settings\SecurityController;
+use App\Http\Controllers\Settings\SignerPasskeyController;
 use App\Http\Controllers\Settings\WebhookController;
 use Illuminate\Auth\Middleware\RequirePassword;
 use Illuminate\Support\Facades\Route;
@@ -25,6 +26,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('settings/security', [SecurityController::class, 'edit'])
         ->middleware(RequirePassword::class)
         ->name('security.edit');
+
+    Route::get('settings/signer-passkeys/{passkey}/{change}/options', [SignerPasskeyController::class, 'options'])
+        ->whereIn('change', ['add', 'remove'])
+        ->middleware('throttle:20,1')
+        ->name('signer-passkeys.options');
+    Route::post('settings/signer-passkeys/{passkey}/{change}', [SignerPasskeyController::class, 'store'])
+        ->whereIn('change', ['add', 'remove'])
+        ->middleware('throttle:20,1')
+        ->name('signer-passkeys.store');
 
     Route::put('settings/password', [SecurityController::class, 'update'])
         ->middleware('throttle:6,1')

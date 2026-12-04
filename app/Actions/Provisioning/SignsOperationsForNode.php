@@ -18,7 +18,9 @@ use Illuminate\Support\Facades\Cache;
  * Signs the operations a node is about to be handed, each time it is handed them: a fresh
  * signature every heartbeat (the node keeps the same idempotency key, so its receipt still answers
  * a repeat), never an unsigned operation. Each hand-out's operation ID is recorded, since the
- * node's signed result names it (AgentOperationResultController). An operation the signer refuses is completed as rejected
+ * node's signed result names it (AgentOperationResultController). An operation that needs a
+ * passkey's confirmation is the exception: it is signed once, when an administrator confirms it
+ * (ConfirmsOperationWithPasskey), and that signature is handed out until it expires. An operation the signer refuses is completed as rejected
  * and audited; it can never become signable. A signer that does not answer means nothing is handed
  * out this time, and the node page says so.
  */
@@ -46,6 +48,23 @@ class SignsOperationsForNode
         $reachable = true;
 
         foreach ($operations as $operation) {
+            // The signer signs such an operation only with a passkey's confirmation: it goes out
+            // with the signature that confirmation produced, as long as that is valid, and not at
+            // all before an administrator confirms it.
+            if ($operation->confirmation_required) {
+                $confirmed = $operation->confirmedHandout();
+
+                if ($confirmed !== null && $confirmed->signed !== null) {
+                    if ($confirmed->delivered_at === null) {
+                        $confirmed->update(['delivered_at' => now()]);
+                    }
+
+                    $signed[] = $confirmed->signed;
+                }
+
+                continue;
+            }
+
             if (! $reachable) {
                 $unsigned[] = $operation;
 

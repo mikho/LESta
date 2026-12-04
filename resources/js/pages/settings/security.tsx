@@ -130,6 +130,8 @@ export default function Security(props: Props) {
             <ManagePasskeys
                 canManagePasskeys={props.canManagePasskeys}
                 passkeys={props.passkeys}
+                canManageSignerPasskeys={props.canManageSignerPasskeys}
+                signerReachable={props.signerReachable}
             />
         </>
     );

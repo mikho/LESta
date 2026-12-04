@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Actions\Fortify\DeletePasskeyOffSigner;
 use App\Contracts\OperationSigner;
 use App\Contracts\Provisioner;
 use App\Services\Provisioning\DaemonProvisioner;
@@ -10,6 +11,7 @@ use App\Services\Provisioning\FakeProvisioner;
 use App\Services\Provisioning\UnixSocketOperationSigner;
 use Illuminate\Support\ServiceProvider;
 use InvalidArgumentException;
+use Laravel\Passkeys\Actions\DeletePasskey;
 
 class ProvisioningServiceProvider extends ServiceProvider
 {
@@ -28,6 +30,8 @@ class ProvisioningServiceProvider extends ServiceProvider
                 default => throw new InvalidArgumentException("Unsupported provisioning driver [{$driver}]."),
             };
         });
+
+        $this->app->bind(DeletePasskey::class, DeletePasskeyOffSigner::class);
 
         // A singleton, so a test can reach the fake it was given and change how it behaves.
         $this->app->singleton(OperationSigner::class, function (): OperationSigner {

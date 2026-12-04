@@ -27,6 +27,7 @@ export type Passkey = {
     authenticator: string | null;
     created_at_diff: string;
     last_used_at_diff: string | null;
+    on_signer?: boolean | null;
 };
 
 export type TwoFactorSetupData = {

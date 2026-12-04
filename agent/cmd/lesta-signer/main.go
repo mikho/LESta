@@ -6,6 +6,13 @@
 //	lesta-signer retire [--key-dir DIR] ID     delete key ID (never the last active one)
 //	lesta-signer public-keys [--key-dir DIR]   print every key, staged ones too, as ID:HEX, one per line
 //	lesta-signer serve --allow-uid UID [--allow-uid UID] [--socket PATH] [--socket-group NAME] [--key-dir DIR]
+//	                   [--origin https://HOST[:PORT]] [--passkeys FILE]
+//	lesta-signer passkey [--socket PATH] add FILE      as root: put the passkey in FILE on the list
+//	lesta-signer passkey [--socket PATH] remove NAME   as root: take passkey NAME off the list
+//	lesta-signer passkey [--socket PATH] list          as root: print the list
+//
+// FILE is what "php artisan lesta:passkey:export" prints: credential_id=, algorithm=, public_key=
+// and, for RS256, exponent= lines. Without --origin no destructive operation can be confirmed.
 //
 // The signer reads its keys when it starts: restart it after keygen, activate and retire.
 package main
@@ -22,6 +29,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 
 	"github.com/mikho/LESta/agent/internal/peercred"
@@ -32,6 +40,7 @@ const (
 	defaultKeyDir      = "/etc/lesta-signer"
 	defaultSocket      = "/run/lesta-signer/signer.sock"
 	defaultSocketGroup = "lesta-signer-clients"
+	defaultPasskeys    = "/var/lib/lesta-signer/passkeys"
 )
 
 func main() {
@@ -52,6 +61,8 @@ func main() {
 		err = publicKeys(os.Args[2:])
 	case "serve":
 		err = serve(os.Args[2:])
+	case "passkey":
+		err = passkeyCommand(os.Args[2:])
 	default:
 		usage()
 	}
@@ -63,7 +74,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: lesta-signer keygen|activate|retire|public-keys|serve [options]")
+	fmt.Fprintln(os.Stderr, "usage: lesta-signer keygen|activate|retire|public-keys|serve|passkey [options]")
 	os.Exit(2)
 }
 
@@ -152,6 +163,9 @@ func serve(args []string) error {
 	socketPath := flags.String("socket", defaultSocket, "unix socket to listen on")
 	socketGroup := flags.String("socket-group", defaultSocketGroup, "group that may connect to the socket")
 
+	origin := flags.String("origin", "", "the panel's origin, https://HOST or https://HOST:PORT; passkeys confirm for this host only")
+	passkeysPath := flags.String("passkeys", defaultPasskeys, "file holding the passkeys that confirm destructive operations")
+
 	var panelUIDs uidList
 
 	flags.Var(&panelUIDs, "allow-uid", "a user that may ask for signatures (repeatable, not 0)")
@@ -170,6 +184,21 @@ func serve(args []string) error {
 		return err
 	}
 
+	var confirmer *signer.Confirmer
+
+	if *origin != "" {
+		if err := signer.CheckOrigin(*origin); err != nil {
+			return err
+		}
+
+		passkeys, err := signer.LoadPasskeys(*passkeysPath)
+		if err != nil {
+			return err
+		}
+
+		confirmer = &signer.Confirmer{Passkeys: passkeys, Origin: *origin}
+	}
+
 	group, err := user.LookupGroup(*socketGroup)
 	if err != nil {
 		return err
@@ -185,12 +214,18 @@ func serve(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 
-	fmt.Fprintf(os.Stderr, "lesta-signer event=started keys=%d socket=%s\n", len(keys), *socketPath)
+	passkeyCount := 0
+	if confirmer != nil {
+		passkeyCount = len(confirmer.Passkeys.List())
+	}
+
+	fmt.Fprintf(os.Stderr, "lesta-signer event=started keys=%d passkeys=%d origin=%s socket=%s\n", len(keys), passkeyCount, valueOr(*origin, "-"), *socketPath)
 
 	server := &signer.Server{
 		Signer:    &signer.Signer{Keys: keys},
 		PanelUIDs: panelUIDs,
 		PeerUID:   peercred.UID,
+		Confirm:   confirmer,
 		Log:       func(line string) { fmt.Fprintln(os.Stderr, line) },
 	}
 
@@ -231,4 +266,94 @@ func listen(path string, gid int) (net.Listener, error) {
 	}
 
 	return listener, nil
+}
+
+func valueOr(value, fallback string) string {
+	if value == "" {
+		return fallback
+	}
+
+	return value
+}
+
+// passkeyCommand manages the passkey list through the running signer, as root.
+func passkeyCommand(args []string) error {
+	flags := flag.NewFlagSet("passkey", flag.ExitOnError)
+	socketPath := flags.String("socket", defaultSocket, "the signer's unix socket")
+	_ = flags.Parse(args)
+
+	var req signer.Request
+
+	switch {
+	case flags.NArg() == 2 && flags.Arg(0) == "add":
+		passkey, err := readPasskeyFile(flags.Arg(1))
+		if err != nil {
+			return err
+		}
+
+		req = signer.Request{Request: signer.RequestPasskeyAdd, Passkey: &passkey}
+	case flags.NArg() == 2 && flags.Arg(0) == "remove":
+		req = signer.Request{Request: signer.RequestPasskeyRemove, CredentialName: flags.Arg(1)}
+	case flags.NArg() == 1 && flags.Arg(0) == "list":
+		req = signer.Request{Request: signer.RequestPasskeys}
+	default:
+		return errors.New("usage: lesta-signer passkey [--socket PATH] add FILE | remove NAME | list")
+	}
+
+	response, err := signer.Call(*socketPath, req)
+	if err != nil {
+		return err
+	}
+
+	if response.Error != "" {
+		return fmt.Errorf("%s: %s", response.Error, response.Message)
+	}
+
+	for _, p := range response.Passkeys {
+		fmt.Printf("%s algorithm=%d sign_count=%d added_at=%s\n", p.Name, p.Algorithm, p.SignCount, p.AddedAt.Format("2006-01-02T15:04:05Z"))
+	}
+
+	return nil
+}
+
+// readPasskeyFile reads the key=value lines lesta:passkey:export prints.
+func readPasskeyFile(path string) (signer.Passkey, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return signer.Passkey{}, err
+	}
+
+	var passkey signer.Passkey
+
+	seen := map[string]bool{}
+
+	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if !ok || seen[key] {
+			return signer.Passkey{}, fmt.Errorf("%s: %q is not one key=value line", path, line)
+		}
+
+		seen[key] = true
+
+		switch key {
+		case "credential_id":
+			passkey.CredentialID = value
+		case "algorithm":
+			if passkey.Algorithm, err = strconv.Atoi(value); err != nil {
+				return signer.Passkey{}, fmt.Errorf("%s: algorithm %q", path, value)
+			}
+		case "public_key":
+			passkey.PublicKey = value
+		case "exponent":
+			passkey.Exponent = value
+		default:
+			return signer.Passkey{}, fmt.Errorf("%s: unknown line %q", path, key)
+		}
+	}
+
+	if err := passkey.Validate(); err != nil {
+		return signer.Passkey{}, fmt.Errorf("%s: %w", path, err)
+	}
+
+	return passkey, nil
 }

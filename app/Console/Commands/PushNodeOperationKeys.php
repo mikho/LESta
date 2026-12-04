@@ -18,7 +18,8 @@ use Illuminate\Support\Str;
  * Sends every enrolled node the operation signer's current public keys, staged ones too, as the
  * complete list it pins (node.operation-keys.v1). It is one step of rotating the signing key; the
  * admin guide's "Signed operations" section has the whole runbook. The operation is signed like any
- * other, and a node refuses a list that drops the key that signed it.
+ * other, once an administrator confirms it with a passkey on each node's page, and a node refuses
+ * a list that drops the key that signed it.
  */
 class PushNodeOperationKeys extends Command
 {
@@ -79,6 +80,7 @@ class PushNodeOperationKeys extends Command
         }
 
         $this->info("Sent to {$nodes->count()} node(s). Each node's operations show when it pinned them.");
+        $this->line('The signer signs a key change only with a passkey\'s confirmation: confirm it on each node\'s page.');
 
         return self::SUCCESS;
     }

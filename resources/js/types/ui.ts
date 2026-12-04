@@ -8,6 +8,13 @@ export type AppLayoutProps = {
 
 export type AppVariant = 'header' | 'sidebar';
 
+export type ConfirmOperation = {
+    key: string;
+    capability: string;
+    operation: string;
+    issued_at?: string | null;
+};
+
 export type FlashToast = {
     type: 'success' | 'info' | 'warning' | 'error';
     message: string;

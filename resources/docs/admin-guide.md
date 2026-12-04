@@ -149,9 +149,9 @@ Every operation the panel sends a node is signed by the operation signer (`lesta
 **Rotating the signing key.** A node pins up to four keys, and the signer signs with the newest _active_ one. A key made while another exists is _staged_: the panel already hands it to nodes, but nothing is signed with it until you activate it. Run the `lesta-signer` steps as root on the control-plane host:
 
 1. `runuser -u lesta-signer -- /usr/local/lib/lesta-signer/lesta-signer keygen`, then `systemctl restart lesta-signer`. The new key (say 2) is staged.
-2. `sudo -u www-data php artisan lesta:nodes:push-operation-keys` sends every enrolled node the list {1, 2}. Wait until every node shows the operation as applied; a node that is offline gets it when it comes back.
+2. `sudo -u www-data php artisan lesta:nodes:push-operation-keys` sends every enrolled node the list {1, 2}. A key change needs a passkey confirmation (below), so confirm it on each node's page. Wait until every node shows the operation as applied; a node that is offline gets it when it comes back.
 3. `runuser -u lesta-signer -- /usr/local/lib/lesta-signer/lesta-signer activate 2` and `retire 1`, then `systemctl restart lesta-signer`. From now on operations are signed with key 2.
-4. `sudo -u www-data php artisan lesta:nodes:push-operation-keys` again sends the list {2}, and the nodes stop trusting key 1.
+4. `sudo -u www-data php artisan lesta:nodes:push-operation-keys` again sends the list {2}; once you confirm it on each node's page, the nodes stop trusting key 1.
 
 A node refuses a list that drops the key the operation was signed with, or that gives a key number it already pins another key, so a mistake here cannot lock a node out. A node that missed step 2 refuses everything signed with key 2: run step 2 for it with `--node <uuid>` before step 3, or enroll it again afterwards.
 
@@ -159,13 +159,23 @@ A node refuses a list that drops the key the operation was signed with, or that 
 
 **Signed results.** The node signs every result too, with its own result key (`/etc/lesta/applier/result.key`, readable by root only), and the panel checks the signature before a result changes anything. The node sends the key's public half when it enrolls, and only a new enrollment token can replace it; a replacement is in the audit log as `node.result_key_replaced`. A result the panel cannot accept (a bad signature, another node's, an operation that was not handed out to that node or already has its result) is dropped and recorded in the audit log as `result.dropped` with the reason. One that is signed but does not describe its operation completes the operation as failed with the code `result_broken`, audited as `result.broken`. A node enrolled before agent 1.0.99 has every result dropped until it enrolls again with a new token: its operations stay dispatched until then.
 
+**Passkey confirmation.** The signer signs the most dangerous operations only after a platform admin confirms them with a passkey the signer itself accepts: an agent upgrade, uninstalling a service, opening ssh, a change of the operation keys, and restoring a whole node (a restore of one account needs none). A stolen panel login, or a compromised panel, cannot run them without that passkey. When you ask for one, the panel opens **Confirm with a passkey**; your browser asks for the passkey, and the operation goes to the node at its next heartbeat. If you close the dialog, the operation waits under **Waiting for a passkey confirmation** on the node page, and fails after 30 minutes if nobody confirms it. Only a platform admin who may manage the node can confirm; a delegated node admin cannot. Each confirmation is in the audit log as `operation.confirmed` with the passkey's name (a refusal as `passkey_confirmation.refused`), and the signer's own log (`journalctl -u lesta-signer`) names the passkey too.
+
+The signer keeps its own list of passkeys (`/var/lib/lesta-signer/passkeys`, up to 16). Put the first one on it from the shell:
+
+1. Register a passkey for yourself under **Settings → Security**.
+2. On the control-plane host, `sudo -u www-data php artisan lesta:passkey:export` lists the passkeys with their IDs; `sudo -u www-data php artisan lesta:passkey:export <ID> > /tmp/passkey` writes yours to a file.
+3. As root, `/usr/local/lib/lesta-signer/lesta-signer passkey add /tmp/passkey`, then delete the file. `lesta-signer passkey list` shows the list, and `lesta-signer passkey remove <name>` takes one off.
+
+After that, **Settings → Security** marks the passkeys the signer accepts (**Confirms operations**), and **Add to signer** and **Remove from signer** change the list, each confirmed with a passkey already on it. A passkey the signer accepts cannot be deleted until it is removed from the signer. Keep at least two on the list (on different devices): if the last one is lost, only root on the control-plane host can add a new one. The signer accepts passkeys for the panel's own address only (`APP_URL`, see the Installation Guide); a browser that cannot use passkeys cannot confirm.
+
 ### SSH access: open and close port 22
 
-Port 22 is open on every node as recovery access. Under **SSH access** on the node page, **Close ssh** has the node's agent drop new connections to port 22, and **Open ssh** lifts that. Closing also stops SFTP for every account on the node, so it asks first. Sessions that are already open stay open, and the closed state survives a reboot. This cannot cut the panel off from the node: the agent reaches the panel by polling it, so the panel can always open the port again. The page shows the port as the node last reported it, and this needs agent 1.0.92 or later on the node.
+Port 22 is open on every node as recovery access. Under **SSH access** on the node page, **Close ssh** has the node's agent drop new connections to port 22, and **Open ssh** lifts that, after a passkey confirmation. Closing also stops SFTP for every account on the node, so it asks first. Sessions that are already open stay open, and the closed state survives a reboot. This cannot cut the panel off from the node: the agent reaches the panel by polling it, so the panel can always open the port again. The page shows the port as the node last reported it, and this needs agent 1.0.92 or later on the node.
 
 ### Installed services: uninstall
 
-Under **Installed services**, each LESta service on the node (nginx, Apache, BIND, MariaDB, cron, mail, backups, PHP-FPM, Adminer, webmail) has an **Uninstall** button. Removing one stops it, purges its packages and removes its firewall ports and configuration on the node. Cron is the exception for the package: the OS's own cron and its other jobs stay, only LESta's cron jobs and state go. For MariaDB, mail, backups and webmail the data is moved aside on the node (to `<data directory>-removed-<time>`), never deleted, so it can be recovered by hand. Confirm by typing the node's name.
+Under **Installed services**, each LESta service on the node (nginx, Apache, BIND, MariaDB, cron, mail, backups, PHP-FPM, Adminer, webmail) has an **Uninstall** button. Removing one stops it, purges its packages and removes its firewall ports and configuration on the node. Cron is the exception for the package: the OS's own cron and its other jobs stay, only LESta's cron jobs and state go. For MariaDB, mail, backups and webmail the data is moved aside on the node (to `<data directory>-removed-<time>`), never deleted, so it can be recovered by hand. Confirm by typing the node's name, then with a passkey.
 
 Uninstall is refused, with the reason shown, while:
 
@@ -184,7 +194,7 @@ A node never installs anything the panel alone asks for. The upgrade has to be *
 
 1. **Make a key.** Under **Upgrade keys**, give it a name and press **Create key pair**. Your browser makes the pair, the panel keeps the public half, and you download the private half as a `.pem` file. It is shown once and cannot be recovered, so keep it somewhere safe and separate (a password manager, an offline disk). One key can serve many nodes, or you can make one per node.
 2. **Install it on the node** with the agent installer's `--upgrade-public-key` (a node installed without one refuses every upgrade), then record on the node's page which key it trusts (**Key this node trusts**).
-3. **Upgrade.** Press **Upgrade agent**, check the version and the sha256 shown (compare the sha256 with the one the build published, since it is what you are signing), choose your private key file, and press **Sign and upgrade**. The request is valid for one hour.
+3. **Upgrade.** Press **Upgrade agent**, check the version and the sha256 shown (compare the sha256 with the one the build published, since it is what you are signing), choose your private key file, and press **Sign and upgrade**. Then confirm it with a passkey. The request is valid for one hour.
 
 The node refuses an upgrade that is signed for another node, has expired, is not a newer version than the one running, or whose downloaded binary does not match the signed sha256. It keeps the previous binary, restarts its units onto the new one, and puts the previous binary back by itself if the daemon is not running the new version a minute later.
 
@@ -196,7 +206,7 @@ A browser that cannot sign with Ed25519 (older than Chrome 137, Firefox 129 or S
 
 ### Node admin delegation
 
-Further down the same page, **Node admins** (only visible if you can manage this): grant a user (by email) full admin of this one node — they can manage it, its capabilities, and suspend it, but never reach any tenant's domains/mail/databases hosted on it. Only a platform admin can grant or revoke this; a delegated node admin can never grant further node admins themselves.
+Further down the same page, **Node admins** (only visible if you can manage this): grant a user (by email) full admin of this one node — they can manage it, its capabilities, and suspend it, but never reach any tenant's domains/mail/databases hosted on it. Only a platform admin can grant or revoke this; a delegated node admin can never grant further node admins themselves, nor confirm an operation with a passkey.
 
 ### Orphaned account identities
 

@@ -1,5 +1,6 @@
 import { createInertiaApp } from '@inertiajs/react';
 import { CookieBanner } from '@/components/cookie-banner';
+import OperationConfirmation from '@/components/operation-confirmation';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { initializeTheme } from '@/hooks/use-appearance';
@@ -30,6 +31,7 @@ createInertiaApp({
             <TooltipProvider delayDuration={0}>
                 {app}
                 <Toaster />
+                <OperationConfirmation />
                 <CookieBanner />
             </TooltipProvider>
         );

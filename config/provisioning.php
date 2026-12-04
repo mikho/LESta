@@ -65,6 +65,13 @@ return [
     'dispatch_deadline_minutes' => (int) env('PROVISIONING_DISPATCH_DEADLINE_MINUTES', 5),
 
     /*
+    | An operation the operation signer signs only with an administrator's passkey confirmation
+    | (agent upgrade, service removal, opening ssh, operation key rotation, whole-node restore)
+    | waits this long for it, and for its result, before it fails.
+    */
+    'confirmation_deadline_minutes' => (int) env('PROVISIONING_CONFIRMATION_DEADLINE_MINUTES', 30),
+
+    /*
     |--------------------------------------------------------------------------
     | Staleness Window
     |--------------------------------------------------------------------------

@@ -4,6 +4,7 @@ use App\Http\Controllers\Nodes\NodeAgentUpgradeController;
 use App\Http\Controllers\Nodes\NodeCapabilityController;
 use App\Http\Controllers\Nodes\NodeController;
 use App\Http\Controllers\Nodes\NodeServiceController;
+use App\Http\Controllers\Nodes\OperationConfirmationController;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware(['auth', 'verified'])->group(function () {
@@ -27,6 +28,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('nodes/{node}/tools-domain/certificate', [NodeController::class, 'confirmToolsCertificate'])->name('nodes.tools-domain.certificate');
     Route::post('nodes/{node}/admin-grants', [NodeController::class, 'grantAdmin'])->name('nodes.admin-grants.store');
     Route::delete('nodes/{node}/admin-grants/{grant}', [NodeController::class, 'revokeAdminGrant'])->name('nodes.admin-grants.destroy');
+
+    Route::get('operations/{operation:idempotency_key}/confirmation/options', [OperationConfirmationController::class, 'options'])
+        ->middleware('throttle:20,1')
+        ->name('operations.confirmation.options');
+    Route::post('operations/{operation:idempotency_key}/confirmation', [OperationConfirmationController::class, 'store'])
+        ->middleware('throttle:20,1')
+        ->name('operations.confirmation.store');
 
     Route::post('nodes/{node}/capabilities', [NodeCapabilityController::class, 'store'])->name('nodes.capabilities.store');
     Route::post('nodes/{node}/capabilities/{nodeCapability}/suspend', [NodeCapabilityController::class, 'suspend'])->name('nodes.capabilities.suspend');

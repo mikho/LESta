@@ -1,7 +1,8 @@
-import { router } from '@inertiajs/react';
+import { router, usePage } from '@inertiajs/react';
 import { KeyRound } from 'lucide-react';
 import { destroy } from '@/actions/Laravel/Passkeys/Http/Controllers/PasskeyRegistrationController';
 import Heading from '@/components/heading';
+import InputError from '@/components/input-error';
 import PasskeyItem from '@/components/passkey-item';
 import PasskeyRegistration from '@/components/passkey-register';
 import type { Passkey } from '@/types/auth';
@@ -9,6 +10,8 @@ import type { Passkey } from '@/types/auth';
 export type Props = {
     canManagePasskeys?: boolean;
     passkeys?: Passkey[];
+    canManageSignerPasskeys?: boolean;
+    signerReachable?: boolean;
 };
 
 const EmptyState = () => {
@@ -27,6 +30,8 @@ const EmptyState = () => {
 
 export default function ManagePasskeys(props: Props) {
     const passkeys = props.passkeys ?? [];
+    const { errors } = usePage().props as { errors?: Record<string, string> };
+    const manageSigner = props.canManageSignerPasskeys ?? false;
 
     const handleDelete = (id: number, onError: () => void) => {
         router.delete(destroy.url(id), {
@@ -58,12 +63,37 @@ export default function ManagePasskeys(props: Props) {
                             key={passkey.id}
                             passkey={passkey}
                             onDelete={handleDelete}
+                            manageSigner={
+                                manageSigner && (props.signerReachable ?? false)
+                            }
                         />
                     ))
                 ) : (
                     <EmptyState />
                 )}
             </div>
+
+            <InputError message={errors?.passkey} />
+
+            {manageSigner &&
+                (props.signerReachable ? (
+                    !passkeys.some((passkey) => passkey.on_signer) && (
+                        <p className="text-sm text-muted-foreground">
+                            The operation signer accepts none of your passkeys.
+                            The first one goes on from the panel server&apos;s
+                            shell: run{' '}
+                            <code>
+                                php artisan lesta:passkey:export PASSKEY_ID
+                            </code>{' '}
+                            as the panel user and pass the file to{' '}
+                            <code>lesta-signer passkey add FILE</code> as root.
+                            Further ones can be added here, confirmed with one
+                            the signer already accepts.
+                        </p>
+                    )
+                ) : (
+                    <InputError message="The operation signer is not reachable, so its passkeys cannot be shown or changed." />
+                ))}
 
             <PasskeyRegistration onSuccess={handleRegisterSuccess} />
         </div>

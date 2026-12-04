@@ -18,9 +18,13 @@ use Illuminate\Support\Carbon;
  * @property int $provisioning_operation_id
  * @property int $node_id
  * @property Carbon $expires_at
+ * @property array{signed: string, key_id: int, signature: string}|null $signed the signature a passkey confirmation produced, handed out as it is
+ * @property string|null $confirmed_by the name of the passkey that confirmed it
+ * @property int|null $confirmed_by_user_id
+ * @property Carbon|null $delivered_at when a confirmed signature was first handed to the node
  * @property Carbon|null $created_at
  */
-#[Fillable(['operation_id', 'provisioning_operation_id', 'node_id', 'expires_at'])]
+#[Fillable(['operation_id', 'provisioning_operation_id', 'node_id', 'expires_at', 'signed', 'confirmed_by', 'confirmed_by_user_id', 'delivered_at'])]
 class OperationHandout extends Model
 {
     use MassPrunable;
@@ -47,6 +51,8 @@ class OperationHandout extends Model
     {
         return [
             'expires_at' => 'datetime',
+            'signed' => 'array',
+            'delivered_at' => 'datetime',
         ];
     }
 

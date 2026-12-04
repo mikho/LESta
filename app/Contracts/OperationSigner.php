@@ -33,4 +33,58 @@ interface OperationSigner
      * @throws OperationSignerUnavailableException
      */
     public function publicKeys(): string;
+
+    /**
+     * A challenge for an administrator's passkey to confirm $operation, which the signer signs only
+     * with such a confirmation. The signer checks the operation first, as it will when signing.
+     *
+     * @return array{challenge: string, expires_at: string, relying_party_id: string}
+     *
+     * @throws OperationSignerUnavailableException
+     * @throws OperationSignRefusedException
+     */
+    public function operationChallenge(ProvisioningOperation $operation, Node $node): array;
+
+    /**
+     * Sign $operation with the passkey assertion that answered its challenge.
+     *
+     * @param  array{credential_id: string, authenticator_data: string, client_data_json: string, signature: string}  $assertion  base64url
+     * @return array{signed: string, key_id: int, signature: string, operation_id: string, expires_at: string, confirmed_by: string}
+     *
+     * @throws OperationSignerUnavailableException
+     * @throws OperationSignRefusedException
+     */
+    public function signConfirmed(ProvisioningOperation $operation, Node $node, array $assertion): array;
+
+    /**
+     * The passkeys on the signer's list, which may confirm.
+     *
+     * @return list<array{name: string, credential_id: string, algorithm: int, sign_count: int, added_at: string}>
+     *
+     * @throws OperationSignerUnavailableException
+     */
+    public function passkeys(): array;
+
+    /**
+     * A challenge for a passkey already on the list to confirm adding or removing one.
+     *
+     * @param  array{request: 'passkey_add', passkey: array{credential_id: string, algorithm: int, public_key: string, exponent?: string}}|array{request: 'passkey_remove', credential_name: string}  $change
+     * @return array{challenge: string, expires_at: string, relying_party_id: string}
+     *
+     * @throws OperationSignerUnavailableException
+     * @throws OperationSignRefusedException
+     */
+    public function passkeyChallenge(array $change): array;
+
+    /**
+     * Add or remove a passkey with the assertion that answered its challenge; returns the new list.
+     *
+     * @param  array{request: 'passkey_add', passkey: array{credential_id: string, algorithm: int, public_key: string, exponent?: string}}|array{request: 'passkey_remove', credential_name: string}  $change
+     * @param  array{credential_id: string, authenticator_data: string, client_data_json: string, signature: string}  $assertion
+     * @return list<array{name: string, credential_id: string, algorithm: int, sign_count: int, added_at: string}>
+     *
+     * @throws OperationSignerUnavailableException
+     * @throws OperationSignRefusedException
+     */
+    public function changePasskeys(array $change, array $assertion): array;
 }

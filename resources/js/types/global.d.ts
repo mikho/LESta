@@ -1,6 +1,11 @@
 import type { Auth } from '@/types/auth';
 import type { GeneratedTenantDatabasePassword } from '@/types/tenant-databases';
-import type { FlashToast, LegalDetails, SidebarAccount } from '@/types/ui';
+import type {
+    ConfirmOperation,
+    FlashToast,
+    LegalDetails,
+    SidebarAccount,
+} from '@/types/ui';
 
 declare module 'react' {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -21,6 +26,7 @@ declare module '@inertiajs/core' {
         };
         flashDataType: {
             toast?: FlashToast;
+            confirmOperation?: ConfirmOperation;
             generatedPassword?: GeneratedTenantDatabasePassword;
             enrollmentToken?: string;
             createdToken?: string;

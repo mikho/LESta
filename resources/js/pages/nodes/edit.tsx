@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import NodeCapabilityController from '@/actions/App/Http/Controllers/Nodes/NodeCapabilityController';
 import NodeController from '@/actions/App/Http/Controllers/Nodes/NodeController';
 import NodeServiceController from '@/actions/App/Http/Controllers/Nodes/NodeServiceController';
+import OperationConfirmationController from '@/actions/App/Http/Controllers/Nodes/OperationConfirmationController';
 import { AgentUpgradeSection } from '@/components/agent-upgrade-section';
 import {
     ConfirmActionDialog,
@@ -11,6 +12,8 @@ import {
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
 import { NodeDisks } from '@/components/node-disks';
+import { operationLabel } from '@/components/operation-confirmation';
+import PasskeyConfirm from '@/components/passkey-confirm';
 import { ProvisioningBadge } from '@/components/provisioning-badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -42,6 +45,7 @@ import type {
     OrphanedAccountNodeIdentity,
     UpgradeKey,
 } from '@/types';
+import type { ConfirmOperation } from '@/types/ui';
 
 const capabilityOptions = [
     'web.nginx.v1',
@@ -1140,6 +1144,7 @@ export default function Edit({
     trustedUpgradeKey,
     upgradeHistory,
     signerUnreachableSince,
+    awaitingConfirmation,
 }: {
     node: Node;
     canManageAdminGrants: boolean;
@@ -1147,6 +1152,7 @@ export default function Edit({
     trustedUpgradeKey: string | null;
     upgradeHistory: AgentUpgradeHistoryEntry[];
     signerUnreachableSince: string | null;
+    awaitingConfirmation: ConfirmOperation[];
 }) {
     const capabilities = node.capabilities ?? [];
     const operations = node.recent_operations ?? [];
@@ -1173,6 +1179,49 @@ export default function Edit({
                         operation is sent to any node until the operation signer
                         (lesta-signer) answers again.
                     </p>
+                )}
+
+                {awaitingConfirmation.length > 0 && (
+                    <div className="space-y-3 rounded-md border border-amber-300 bg-amber-50 p-4 dark:border-amber-800 dark:bg-amber-950/40">
+                        <p className="text-sm font-medium">
+                            Waiting for a passkey confirmation
+                        </p>
+                        <p className="text-sm text-muted-foreground">
+                            The operation signer signs these only once an
+                            administrator confirms them with a passkey it
+                            accepts. Unconfirmed ones fail after 30 minutes.
+                        </p>
+                        {awaitingConfirmation.map((operation) => (
+                            <div
+                                key={operation.key}
+                                className="flex flex-wrap items-center justify-between gap-3"
+                            >
+                                <span className="font-mono text-sm">
+                                    {operationLabel(operation)}
+                                    {operation.issued_at && (
+                                        <span className="ml-2 text-muted-foreground">
+                                            {new Date(
+                                                operation.issued_at,
+                                            ).toLocaleString()}
+                                        </span>
+                                    )}
+                                </span>
+                                <PasskeyConfirm
+                                    routes={{
+                                        options:
+                                            OperationConfirmationController.options(
+                                                operation.key,
+                                            ),
+                                        submit: OperationConfirmationController.store(
+                                            operation.key,
+                                        ),
+                                    }}
+                                    label="Confirm"
+                                    variant="outline"
+                                />
+                            </div>
+                        ))}
+                    </div>
                 )}
 
                 <Form

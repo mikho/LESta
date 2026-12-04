@@ -6,9 +6,11 @@ use App\Enums\ProvisioningStatus;
 use App\Enums\ProvisioningVerb;
 use App\Jobs\DispatchProvisioningOperation;
 use App\Models\ProvisioningOperation;
+use App\Services\Provisioning\OperationConfirmation;
 use App\Services\Provisioning\RequestDigest;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
+use Inertia\Inertia;
 
 class RecordsProvisioningOperation
 {
@@ -46,6 +48,15 @@ class RecordsProvisioningOperation
             'issued_at' => now(),
             'request_digest' => RequestDigest::for($capability, $operation->value, $resourceId, $desiredStateVersion, $payload),
         ]);
+
+        if (OperationConfirmation::needed($capability, $operation->value, $payload)) {
+            $row->forceFill(['confirmation_required' => true])->save();
+
+            // The page that asked for it opens the passkey confirmation (operation-confirmation.tsx).
+            if (request()->hasSession()) {
+                Inertia::flash('confirmOperation', ['key' => $row->idempotency_key, 'capability' => $capability, 'operation' => $operation->value]);
+            }
+        }
 
         DispatchProvisioningOperation::dispatch($row->id)->afterCommit();
 

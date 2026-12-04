@@ -81,6 +81,12 @@ func CanonicalOperation(op OperationEnvelope) ([]byte, error) {
 }
 
 // canonical encodes v as JSON, then canonically.
+// Canonical encodes v with the canonical JSON encoding request_digest uses: object keys sorted,
+// no insignificant whitespace.
+func Canonical(v any) ([]byte, error) {
+	return canonical(v)
+}
+
 func canonical(v any) ([]byte, error) {
 	raw, err := json.Marshal(v)
 	if err != nil {

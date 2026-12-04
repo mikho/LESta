@@ -8,7 +8,7 @@
 # every operation sent to a node is signed with (agent/cmd/lesta-signer). Run as root from the
 # panel's own checkout, after install-cp.sh:
 #
-#   sudo .install/scripts/install-signer.sh --apply [--panel-user www-data]
+#   sudo .install/scripts/install-signer.sh --apply [--panel-user www-data] [--origin https://HOST[:PORT]]
 #
 # What it does, each step idempotent:
 #   - creates the system user lesta-signer and the group lesta-signer-clients, and puts the panel's
@@ -16,6 +16,8 @@
 #   - installs agent/dist/lesta-signer-linux-amd64 as /usr/local/lib/lesta-signer/lesta-signer
 #     after checking it against its .sha256 file;
 #   - creates /etc/lesta-signer (0700 lesta-signer) and the first key in it, unless one exists;
+#   - takes the panel's origin from APP_URL in the checkout's .env (or --origin): passkeys confirm
+#     destructive operations for that host only, and without an https origin none can be signed;
 #   - writes, enables and starts lesta-signer.service, then restarts PHP-FPM and the queue worker
 #     if they run, so they pick up the new group;
 #   - prints the public keys (ID:HEX).
@@ -31,14 +33,16 @@ SIGNER_KEY_DIR="/etc/lesta-signer"
 SIGNER_UNIT="/etc/systemd/system/lesta-signer.service"
 
 PANEL_USER="www-data"
+ORIGIN=""
 APPLY=0
 
 usage() {
     cat <<'USAGE'
-Usage: install-signer.sh --apply [--panel-user <user>]
+Usage: install-signer.sh --apply [--panel-user <user>] [--origin https://HOST[:PORT]]
 
   --apply         Install or update the operation signer on this control-plane host.
   --panel-user    The user the panel runs as (PHP-FPM, queue worker, scheduler). Default www-data.
+  --origin        The panel's origin, for passkey confirmations. Default: APP_URL from .env.
 USAGE
 }
 
@@ -53,6 +57,11 @@ while [ "$#" -gt 0 ]; do
         --panel-user)
             [ "$#" -ge 2 ] || fail "--panel-user requires a value"
             PANEL_USER="$2"
+            shift
+            ;;
+        --origin)
+            [ "$#" -ge 2 ] || fail "--origin requires a value"
+            ORIGIN="$2"
             shift
             ;;
         --help | -h)
@@ -83,6 +92,27 @@ binary="${repo_root}/agent/dist/lesta-signer-linux-amd64"
 expected=$(cut -d' ' -f1 "${binary}.sha256")
 actual=$(sha256sum "${binary}" | cut -d' ' -f1)
 [ "${expected}" = "${actual}" ] || fail "${binary} does not match its sha256 (${actual}, expected ${expected})"
+
+if [ -z "${ORIGIN}" ] && [ -f "${repo_root}/.env" ]; then
+    ORIGIN=$(sed -n 's/^APP_URL=//p' "${repo_root}/.env" | tail -n 1 | tr -d "\"'")
+fi
+
+# Only scheme, host and port; lower case, and the default port left out as browsers do.
+ORIGIN=$(printf '%s' "${ORIGIN}" | tr '[:upper:]' '[:lower:]' | sed -E 's#^(https://[^/?#]+).*$#\1#; s#:443$##')
+
+origin_flag=""
+case "${ORIGIN}" in
+    https://?*)
+        case "${ORIGIN}" in
+            *[!a-z0-9.:/-]*) fail "the origin ${ORIGIN} has characters a host name cannot" ;;
+        esac
+        origin_flag=" --origin ${ORIGIN}"
+        ;;
+    *)
+        printf 'install-signer.sh: WARNING: no https origin (APP_URL in .env, or --origin), so no destructive operation\n' >&2
+        printf 'install-signer.sh: (agent upgrade, service removal, opening ssh, key rotation, whole-node restore) can be confirmed\n' >&2
+        ;;
+esac
 
 panel_uid=$(id -u "${PANEL_USER}" 2>/dev/null) || fail "the panel user ${PANEL_USER} does not exist"
 [ "${panel_uid}" != "0" ] || fail "the panel may not run as root"
@@ -115,10 +145,12 @@ After=local-fs.target
 Type=simple
 User=${SIGNER_USER}
 Group=${SIGNER_GROUP}
-ExecStart=${SIGNER_BIN} serve --key-dir ${SIGNER_KEY_DIR} --socket /run/lesta-signer/signer.sock --socket-group ${SIGNER_GROUP} --allow-uid ${panel_uid}
+ExecStart=${SIGNER_BIN} serve --key-dir ${SIGNER_KEY_DIR} --socket /run/lesta-signer/signer.sock --socket-group ${SIGNER_GROUP} --allow-uid ${panel_uid}${origin_flag}
 Restart=on-failure
 RestartSec=2
 # The socket's directory: the panel's group may enter it, nobody but the signer may write it.
+# StateDirectory holds the passkeys that confirm destructive operations; ProtectSystem=strict leaves
+# it writable.
 RuntimeDirectory=lesta-signer
 RuntimeDirectoryMode=0750
 StateDirectory=lesta-signer
