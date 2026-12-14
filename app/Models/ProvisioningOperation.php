@@ -86,6 +86,22 @@ class ProvisioningOperation extends Model
     }
 
     /**
+     * Minutes an operation of $capability has, from dispatch (or, when it waits for a passkey's
+     * confirmation, from being recorded), before the panel fails it: the dispatch deadline, or the
+     * capability's own when it runs longer, plus the confirmation deadline when it waits for one.
+     */
+    public static function deadlineMinutes(string $capability, bool $confirmation): int
+    {
+        $work = config('provisioning.capability_deadline_minutes', [])[$capability] ?? null;
+
+        if ($confirmation) {
+            return (int) config('provisioning.confirmation_deadline_minutes', 30) + (int) ($work ?? 0);
+        }
+
+        return (int) ($work ?? config('provisioning.dispatch_deadline_minutes', 5));
+    }
+
+    /**
      * The signed hand-outs of this operation; a confirmed one carries the signature itself.
      *
      * @return HasMany<OperationHandout, $this>

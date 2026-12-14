@@ -12,8 +12,10 @@
 // rotate.
 //
 // The swap keeps the previous binary as <binary>.previous, and a transient systemd timer restarts
-// the agent's units onto the new binary after this result has been reported, then restores the
-// previous binary if the daemon is not running the new version a minute later.
+// the agent's units onto the new binary after this result has been reported. The upgrade stays
+// only when the new version confirms itself through the panel (see rollback.go): the panel sends a
+// signed observe of this capability once the heartbeat reports the new version, and the new agent
+// accepting it is the proof. Otherwise lesta-agent-rollback.timer restores the previous binary.
 package agentupgrade
 
 import (
@@ -73,9 +75,24 @@ type Config struct {
 	AllowInsecureHTTP bool
 	// RunVersion runs a binary's "version" command; nil runs it for real.
 	RunVersion func(ctx context.Context, binary string) (string, error)
-	// Schedule arranges the restart onto the new binary and the rollback check after this result
-	// is reported; nil uses systemd-run.
+	// Schedule arranges the restart onto the new binary after this result is reported; nil uses
+	// systemd-run.
 	Schedule func(binary, version string) error
+	// MarkerPath and ConfirmPath are the upgrade marker and its confirmation (production:
+	// MarkerPath and ConfirmPath).
+	MarkerPath  string
+	ConfirmPath string
+	// UnitDir is where the rollback units are written; empty means /etc/systemd/system.
+	UnitDir string
+	// Systemctl runs systemctl; nil runs it for real.
+	Systemctl func(args ...string) error
+	// Now is the clock; nil means time.Now.
+	Now func() time.Time
+}
+
+// observePayload is the panel's probe after an upgrade: the version it saw the heartbeat report.
+type observePayload struct {
+	Version string `json:"version"`
 }
 
 type payload struct {
@@ -102,6 +119,18 @@ func New(cfg Config) *AgentUpgradeCapability {
 
 	if cfg.Schedule == nil {
 		cfg.Schedule = func(binary, version string) error { return scheduleRestart(binary, version) }
+	}
+
+	if cfg.UnitDir == "" {
+		cfg.UnitDir = rollbackUnitDir
+	}
+
+	if cfg.Systemctl == nil {
+		cfg.Systemctl = runSystemctl
+	}
+
+	if cfg.Now == nil {
+		cfg.Now = time.Now
 	}
 
 	return &AgentUpgradeCapability{cfg: cfg, receipts: idempotency.New()}
@@ -139,6 +168,14 @@ func (e *ValidationError) Error() string {
 // version and the download address's host and scheme are checked in Apply. The operation signer
 // calls it before signing.
 func ValidatePayload(operation protocol.Operation, resourceID string, raw json.RawMessage) error {
+	if operation == protocol.OperationObserve {
+		if _, verr := parseObserve(raw); verr != nil {
+			return verr
+		}
+
+		return nil
+	}
+
 	p, verr := parsePayload(operation, raw)
 	if verr != nil {
 		return verr
@@ -153,7 +190,7 @@ func ValidatePayload(operation protocol.Operation, resourceID string, raw json.R
 
 func parsePayload(operation protocol.Operation, raw json.RawMessage) (payload, *ValidationError) {
 	if operation != protocol.OperationUpdate {
-		return payload{}, &ValidationError{Code: "unsupported_operation", Message: fmt.Sprintf("operation %q is not supported; only update", operation)}
+		return payload{}, &ValidationError{Code: "unsupported_operation", Message: fmt.Sprintf("operation %q is not supported; only update and observe", operation)}
 	}
 
 	var p payload
@@ -166,6 +203,52 @@ func parsePayload(operation protocol.Operation, raw json.RawMessage) (payload, *
 	}
 
 	return p, nil
+}
+
+func parseObserve(raw json.RawMessage) (observePayload, *ValidationError) {
+	var p observePayload
+
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+
+	if err := dec.Decode(&p); err != nil {
+		return observePayload{}, &ValidationError{Code: "invalid_payload", Message: err.Error()}
+	}
+
+	if !release.VersionPattern.MatchString(p.Version) {
+		return observePayload{}, &ValidationError{Code: "invalid_version", Message: "the version must be three numbers 0 to 99999 without leading zeros"}
+	}
+
+	return p, nil
+}
+
+// observe confirms the upgrade to the running version, when one waits for it. The panel sends it
+// when the heartbeat reports the new version; that this signed operation reached the new agent and
+// was accepted is the proof the upgrade works.
+func (c *AgentUpgradeCapability) observe(op protocol.OperationEnvelope) protocol.ResultEnvelope {
+	p, verr := parseObserve(op.Payload)
+	if verr != nil {
+		return c.reject(op, verr.Code, verr.Message)
+	}
+
+	if p.Version != c.cfg.CurrentVersion {
+		return c.reject(op, "version_mismatch", fmt.Sprintf("the running version is %s, not %s", c.cfg.CurrentVersion, p.Version))
+	}
+
+	// The daemon and this instance are evidently running; a new binary that fails in another
+	// instance must not be confirmed. A failure (not a refusal) lets the panel ask again.
+	if unit := UnitsRunning(c.cfg.Systemctl); unit != "" {
+		return c.fail(op, "units_not_running", unit+" is not running on the new version")
+	}
+
+	confirmed, err := Confirm(c.cfg.MarkerPath, c.cfg.ConfirmPath, c.cfg.CurrentVersion)
+	if err != nil {
+		return c.fail(op, "confirmation_failed", err.Error())
+	}
+
+	data, _ := json.Marshal(map[string]any{"version": c.cfg.CurrentVersion, "confirmed": confirmed})
+
+	return c.envelope(op, protocol.StatusApplied, c.cfg.CurrentVersion, nil, data)
 }
 
 // checkShape runs the checks that need no configuration: the version's form, and that the
@@ -188,6 +271,10 @@ func checkShape(p payload) *ValidationError {
 }
 
 func (c *AgentUpgradeCapability) apply(ctx context.Context, op protocol.OperationEnvelope) protocol.ResultEnvelope {
+	if op.Operation == protocol.OperationObserve {
+		return c.observe(op)
+	}
+
 	p, verr := parsePayload(op.Operation, op.Payload)
 	if verr != nil {
 		return c.reject(op, verr.Code, verr.Message)
@@ -236,6 +323,14 @@ func (c *AgentUpgradeCapability) apply(ctx context.Context, op protocol.Operatio
 	reported, err := c.cfg.RunVersion(ctx, staged)
 	if err != nil || strings.TrimSpace(reported) != p.Version {
 		return c.fail(op, "binary_rejected", fmt.Sprintf("the downloaded binary does not report version %s (got %q, %v)", p.Version, strings.TrimSpace(reported), err))
+	}
+
+	// Armed before the swap: if the swap fails, the binary does not have the marker's sha256 and
+	// update-check drops the marker; if the restart is never scheduled, the unconfirmed upgrade is
+	// rolled back.
+	marker := Marker{From: c.cfg.CurrentVersion, To: p.Version, ToSHA256: manifest.SHA256, At: c.cfg.Now()}
+	if err := armRollback(c.cfg.UnitDir, c.cfg.MarkerPath, marker, c.cfg.Systemctl); err != nil {
+		return c.fail(op, "rollback_not_armed", err.Error())
 	}
 
 	if err := c.swap(staged); err != nil {
@@ -430,22 +525,12 @@ func runVersion(ctx context.Context, binary string) (string, error) {
 }
 
 // restartScript runs a few seconds after the result is reported (so this applier is not killed
-// before the daemon has it), restarts the agent's units onto the new binary and, a minute later,
-// puts the previous binary back unless the daemon is running the new version. $1 is the binary and
-// $2 the version; neither comes from the request except the version, which matched the pattern.
+// before the daemon has it) and restarts the agent's units onto the new binary. Whether the upgrade
+// stays is decided by lesta-agent-rollback.timer. The script's arguments are not used.
 const restartScript = `
-restart_units() {
-  for u in lesta-applier lesta-applier-identity lesta-applier-tenant lesta-applier-backup lesta-agent-daemon lesta-applier-maintenance; do
-    if systemctl is-enabled "$u" >/dev/null 2>&1; then systemctl restart "$u" >/dev/null 2>&1 || true; fi
-  done
-}
-restart_units
-sleep 60
-if systemctl is-active --quiet lesta-agent-daemon && [ "$("$1" version 2>/dev/null)" = "$2" ]; then exit 0; fi
-if [ -f "$1.previous" ]; then
-  cp "$1.previous" "$1.rollback.tmp" && chmod 0755 "$1.rollback.tmp" && mv -f "$1.rollback.tmp" "$1"
-  restart_units
-fi
+for u in lesta-applier lesta-applier-identity lesta-applier-tenant lesta-applier-backup lesta-agent-daemon lesta-applier-maintenance; do
+  if systemctl is-enabled "$u" >/dev/null 2>&1; then systemctl restart "$u" >/dev/null 2>&1 || true; fi
+done
 `
 
 func scheduleRestart(binary, version string) error {

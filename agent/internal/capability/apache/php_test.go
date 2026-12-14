@@ -189,3 +189,75 @@ func mustJSON(t *testing.T, v any) []byte {
 
 	return raw
 }
+
+// TestPhpDomainRefusesSymlinksToFilesTheTenantDoesNotOwn proves, against a real apache2, that a
+// tenant's link to a file someone else owns (the panel's .env) is refused, and that .htaccess
+// cannot turn FollowSymLinks back on. Apache reads as a user that may read such files.
+func TestPhpDomainRefusesSymlinksToFilesTheTenantDoesNotOwn(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root to give the linked file another owner")
+	}
+
+	d := newDisposableApache(t)
+	resourceID := newTestUUID()
+	socket := startFakePhpFpm(t, resourceID)
+
+	cfg := d.Config
+	cfg.AccountsRoot = t.TempDir()
+	cfg.EnsureDocroot = func(username, resourceID string) error {
+		return os.MkdirAll(filepath.Join(cfg.AccountsRoot, username, "domains", resourceID, "public"), 0o755)
+	}
+
+	domain := "symlink.contract.test"
+	created, err := apache.New(cfg).Apply(context.Background(), newOp(protocol.OperationCreate, resourceID, newTestUUID(), 1, phpPayload(domain, socket)))
+	requireApplied(t, "create", created, err)
+
+	docroot := filepath.Join(cfg.AccountsRoot, "lesta-t1", "domains", resourceID, "public")
+	// Readable by the server, as the panel's .env is to www-data.
+	secretDir := t.TempDir()
+	if err := os.Chmod(secretDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	secret := filepath.Join(secretDir, "panel.env")
+
+	if err := os.WriteFile(secret, []byte("APP_KEY=secret"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Chown(secret, 65534, 65534); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Symlink(secret, filepath.Join(docroot, "leak.txt")); err != nil {
+		t.Fatal(err)
+	}
+
+	if status, body := getPath(t, d.Port, domain, "/leak.txt"); status == http.StatusOK || strings.Contains(body, "APP_KEY") {
+		t.Fatalf("a link to another owner's file was served: %d %q", status, body)
+	}
+
+	// The same link with a target of the link's own owner is served: the refusal above is the
+	// owner rule, not a file apache cannot read.
+	if err := os.Chown(secret, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+
+	if status, body := getPath(t, d.Port, domain, "/leak.txt"); status != http.StatusOK || !strings.Contains(body, "APP_KEY") {
+		t.Fatalf("a link to the owner's own file was not served: %d %q", status, body)
+	}
+
+	if err := os.Chown(secret, 65534, 65534); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(docroot, ".htaccess"), []byte("Options FollowSymLinks\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if status, body := getPath(t, d.Port, domain, "/leak.txt"); strings.Contains(body, "APP_KEY") {
+		t.Fatalf(".htaccess turned FollowSymLinks back on: %d %q", status, body)
+	} else {
+		t.Logf("with .htaccess: %d", status)
+	}
+}

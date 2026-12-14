@@ -144,6 +144,7 @@ agent_install_binary() {
 
         if [ "${dest_sha256}" = "${expected_sha256}" ]; then
             log_info "agent_install_binary: ${AGENT_BINARY_DEST} already at the target generation (sha256 ${expected_sha256}); no-op"
+            agent_ensure_rollback_units
             return 0
         fi
 
@@ -190,6 +191,19 @@ agent_install_binary() {
             fi
         done
     fi
+
+    agent_ensure_rollback_units
+}
+
+# agent_ensure_rollback_units
+#
+# Writes and enables lesta-agent-rollback.timer and its service, which roll back an agent upgrade
+# from the panel that the new version did not confirm. The installed binary writes them, so the
+# units always match the version that arms them.
+agent_ensure_rollback_units() {
+    "${AGENT_BINARY_DEST}" rollback-units \
+        || fail_step "${EXIT_MUTATION_FAILURE}" rollback_units_failed /etc/systemd/system/lesta-agent-rollback.timer "failed to install the agent upgrade rollback timer"
+    add_change node.health.v1 ensured /etc/systemd/system/lesta-agent-rollback.timer "agent upgrade rollback timer installed and enabled"
 }
 
 # agent_rollback_binary

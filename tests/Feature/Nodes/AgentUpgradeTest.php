@@ -1,6 +1,9 @@
 <?php
 
+use App\Actions\Nodes\FollowAgentUpgrade;
+use App\Actions\Provisioning\CompletesProvisioningOperation;
 use App\Enums\ProvisioningStatus;
+use App\Enums\ProvisioningVerb;
 use App\Models\AuditEvent;
 use App\Models\Membership;
 use App\Models\Node;
@@ -8,6 +11,9 @@ use App\Models\NodeAgentUpgrade;
 use App\Models\ProvisioningOperation;
 use App\Services\AgentUpgrade\AgentRelease;
 use App\Services\AgentUpgrade\ReleaseManifest;
+use App\Services\Provisioning\ProvisioningResult;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\Queue;
 
 /**
  * Writes a release signed with a fresh release key into a temporary directory, pins that key, and
@@ -53,7 +59,49 @@ function releaseInput(): array
 
 function upgradeOperation(NodeAgentUpgrade $upgrade): ProvisioningOperation
 {
-    return ProvisioningOperation::query()->where('provisionable_id', $upgrade->id)->where('provisionable_type', $upgrade->getMorphClass())->sole();
+    return ProvisioningOperation::query()->where('provisionable_id', $upgrade->id)->where('provisionable_type', $upgrade->getMorphClass())->where('operation', ProvisioningVerb::Update)->sole();
+}
+
+/**
+ * A node with an upgrade to 1.0.90 the node has installed, and its credential.
+ *
+ * @return array{node: Node, credential: string, upgrade: NodeAgentUpgrade}
+ */
+function installedUpgrade(): array
+{
+    // Held, so the probe stays with the panel instead of the fake provisioner applying it.
+    Queue::fake();
+    signedRelease();
+    $node = Node::factory()->create();
+    $credential = $node->completeEnrollment('1', '1.0.89');
+    $admin = Membership::factory()->providerAdmin()->create()->user;
+
+    test()->actingAs($admin)->post(route('nodes.agent-upgrade.store', $node), releaseInput())->assertSessionHasNoErrors();
+
+    $upgrade = NodeAgentUpgrade::query()->sole();
+    upgradeOperation($upgrade)->forceFill(['status' => ProvisioningStatus::Applied, 'completed_at' => now()])->save();
+
+    return ['node' => $node, 'credential' => $credential, 'upgrade' => $upgrade];
+}
+
+function upgradeHeartbeat(string $credential, string $version): void
+{
+    test()->withToken($credential)->postJson('/agent/v1/heartbeat', [
+        'protocol_version' => '1',
+        'agent_version' => $version,
+        'ubuntu_release' => '24.04',
+        'architecture' => 'amd64',
+        'timestamp' => now()->toIso8601String(),
+        'capabilities' => [],
+    ])->assertOk();
+}
+
+/**
+ * @return Collection<int, ProvisioningOperation>
+ */
+function upgradeProbes(NodeAgentUpgrade $upgrade): Collection
+{
+    return ProvisioningOperation::query()->where('provisionable_id', $upgrade->id)->where('operation', ProvisioningVerb::Observe)->get();
 }
 
 test('the release manifest vectors parse and verify exactly as the agent does', function () {
@@ -225,4 +273,139 @@ test('the node page lists its latest upgrades with who asked and how they ended'
             ->where('upgradeHistory.0.requested_by', $admin->name)
             ->where('upgradeHistory.0.status', 'pending')
             ->missing('upgradeKeys'));
+});
+
+test('once the node reports the new version the panel sends one signed probe, which needs no passkey', function () {
+    ['credential' => $credential, 'upgrade' => $upgrade] = installedUpgrade();
+
+    upgradeHeartbeat($credential, '1.0.89');
+    expect(upgradeProbes($upgrade))->toHaveCount(0);
+
+    upgradeHeartbeat($credential, '1.0.90');
+    upgradeHeartbeat($credential, '1.0.90');
+
+    $probes = upgradeProbes($upgrade);
+    expect($probes)->toHaveCount(1)
+        ->and($probes[0]->capability)->toBe(NodeAgentUpgrade::CAPABILITY)
+        ->and($probes[0]->payload)->toBe(['version' => '1.0.90'])
+        ->and($probes[0]->confirmation_required)->toBeFalse()
+        ->and($probes[0]->correlation_id)->toBe(upgradeOperation($upgrade)->correlation_id)
+        ->and($upgrade->refresh()->probe_requested_at)->not->toBeNull()
+        ->and($upgrade->outcome())->toBe('confirming');
+});
+
+test('no probe is sent before the node has installed the upgrade', function () {
+    ['credential' => $credential, 'upgrade' => $upgrade] = installedUpgrade();
+    upgradeOperation($upgrade)->forceFill(['status' => ProvisioningStatus::Dispatched, 'completed_at' => null])->save();
+
+    upgradeHeartbeat($credential, '1.0.90');
+
+    expect(upgradeProbes($upgrade))->toHaveCount(0);
+});
+
+test('the new version accepting the probe confirms the upgrade', function () {
+    ['credential' => $credential, 'upgrade' => $upgrade, 'node' => $node] = installedUpgrade();
+    upgradeHeartbeat($credential, '1.0.90');
+
+    $probe = upgradeProbes($upgrade)->sole();
+    app(CompletesProvisioningOperation::class)->handle($probe, new ProvisioningResult(ProvisioningStatus::Applied, 2, null, 'none', [], now(), ['version' => '1.0.90', 'confirmed' => true]));
+
+    expect($upgrade->refresh()->confirmed_at)->not->toBeNull()
+        ->and($upgrade->outcome())->toBe('confirmed')
+        ->and(AuditEvent::where('action', 'node.agent_upgrade_confirmed')->count())->toBe(1);
+
+    // A node that reports another version later is not a rollback of a confirmed upgrade.
+    $this->travel(FollowAgentUpgrade::ROLLED_BACK_AFTER_MINUTES + 1)->minutes();
+    upgradeHeartbeat($credential, '1.0.89');
+
+    expect($upgrade->refresh()->rolled_back_at)->toBeNull();
+
+    $this->actingAs(Membership::factory()->providerAdmin()->create()->user)->get(route('nodes.edit', $node))
+        ->assertInertia(fn ($page) => $page->where('upgradeHistory.0.status', 'confirmed'));
+});
+
+test('a refused probe confirms nothing', function () {
+    ['credential' => $credential, 'upgrade' => $upgrade] = installedUpgrade();
+    upgradeHeartbeat($credential, '1.0.90');
+
+    $probe = upgradeProbes($upgrade)->sole();
+    app(CompletesProvisioningOperation::class)->handle($probe, new ProvisioningResult(ProvisioningStatus::Rejected, 2, null, 'none', [['code' => 'version_mismatch', 'message' => 'no']], now()));
+
+    expect($upgrade->refresh()->confirmed_at)->toBeNull();
+});
+
+test('an answer that confirmed nothing on the node confirms nothing', function () {
+    ['credential' => $credential, 'upgrade' => $upgrade] = installedUpgrade();
+    upgradeHeartbeat($credential, '1.0.90');
+
+    $probe = upgradeProbes($upgrade)->sole();
+    app(CompletesProvisioningOperation::class)->handle($probe, new ProvisioningResult(ProvisioningStatus::Applied, 2, null, 'none', [], now(), ['version' => '1.0.90', 'confirmed' => false]));
+
+    expect($upgrade->refresh()->confirmed_at)->toBeNull();
+});
+
+test('a failed probe is sent again while the node waits, up to the attempt limit', function () {
+    ['credential' => $credential, 'upgrade' => $upgrade] = installedUpgrade();
+
+    for ($attempt = 1; $attempt <= FollowAgentUpgrade::PROBE_ATTEMPTS + 1; $attempt++) {
+        upgradeHeartbeat($credential, '1.0.90');
+        upgradeHeartbeat($credential, '1.0.90');
+
+        expect(upgradeProbes($upgrade))->toHaveCount(min($attempt, FollowAgentUpgrade::PROBE_ATTEMPTS));
+
+        app(CompletesProvisioningOperation::class)->handle(upgradeProbes($upgrade)->last(), new ProvisioningResult(ProvisioningStatus::Failed, 2, null, 'none', [['code' => 'units_not_running', 'message' => 'lesta-applier-tenant is not running on the new version']], now()));
+    }
+
+    expect($upgrade->refresh()->confirmed_at)->toBeNull();
+});
+
+test('a refused probe is not sent again', function () {
+    ['credential' => $credential, 'upgrade' => $upgrade] = installedUpgrade();
+    upgradeHeartbeat($credential, '1.0.90');
+    app(CompletesProvisioningOperation::class)->handle(upgradeProbes($upgrade)->sole(), new ProvisioningResult(ProvisioningStatus::Rejected, 2, null, 'none', [['code' => 'version_mismatch', 'message' => 'no']], now()));
+
+    upgradeHeartbeat($credential, '1.0.90');
+
+    expect(upgradeProbes($upgrade))->toHaveCount(1);
+});
+
+test('a failed probe is not sent again after the node\'s confirmation window', function () {
+    ['credential' => $credential, 'upgrade' => $upgrade] = installedUpgrade();
+    upgradeHeartbeat($credential, '1.0.90');
+    app(CompletesProvisioningOperation::class)->handle(upgradeProbes($upgrade)->sole(), new ProvisioningResult(ProvisioningStatus::Failed, 2, null, 'none', [['code' => 'units_not_running', 'message' => 'x']], now()));
+
+    $this->travel(FollowAgentUpgrade::CONFIRMATION_WINDOW_MINUTES + 1)->minutes();
+    upgradeHeartbeat($credential, '1.0.90');
+
+    expect(upgradeProbes($upgrade))->toHaveCount(1);
+});
+
+test('a node back on another version after its confirmation window rolled the upgrade back', function () {
+    ['credential' => $credential, 'upgrade' => $upgrade, 'node' => $node] = installedUpgrade();
+
+    $this->travel(FollowAgentUpgrade::ROLLED_BACK_AFTER_MINUTES - 1)->minutes();
+    upgradeHeartbeat($credential, '1.0.89');
+    expect($upgrade->refresh()->rolled_back_at)->toBeNull();
+
+    $this->travel(2)->minutes();
+    upgradeHeartbeat($credential, '1.0.89');
+
+    expect($upgrade->refresh()->rolled_back_at)->not->toBeNull()
+        ->and($upgrade->outcome())->toBe('rolled_back')
+        ->and(AuditEvent::where('action', 'node.agent_upgrade_rolled_back')->sole()->metadata)->toBe(['version' => '1.0.90', 'reported_version' => '1.0.89']);
+
+    // A rolled-back upgrade no longer blocks a new one.
+    $this->actingAs(Membership::factory()->providerAdmin()->create()->user)->getJson(route('nodes.agent-upgrade.show', $node))
+        ->assertJsonPath('upgradeable', true);
+});
+
+test('an installed upgrade blocks another until it is confirmed or rolled back', function () {
+    ['node' => $node] = installedUpgrade();
+    $admin = Membership::factory()->providerAdmin()->create()->user;
+
+    $this->actingAs($admin)->getJson(route('nodes.agent-upgrade.show', $node))->assertJsonPath('upgradeable', false);
+
+    // One the panel never hears the end of stops blocking after a while.
+    $this->travel(FollowAgentUpgrade::ROLLED_BACK_AFTER_MINUTES * 2 + 1)->minutes();
+    $this->actingAs($admin)->getJson(route('nodes.agent-upgrade.show', $node))->assertJsonPath('upgradeable', true);
 });

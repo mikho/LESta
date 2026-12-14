@@ -29,6 +29,7 @@ import (
 
 	"github.com/mikho/LESta/agent/internal/applier"
 	"github.com/mikho/LESta/agent/internal/capability/acme"
+	"github.com/mikho/LESta/agent/internal/capability/agentupgrade"
 	"github.com/mikho/LESta/agent/internal/capability/apache"
 	"github.com/mikho/LESta/agent/internal/capability/backup"
 	"github.com/mikho/LESta/agent/internal/capability/bind9"
@@ -115,7 +116,7 @@ const (
 	// .install/services/node-health/manifest.json; not derived from git
 	// describe or similar, matching this project's own preference for
 	// explicit, reviewable literals over build-time magic.
-	agentVersion = "1.0.101"
+	agentVersion = "1.0.102"
 )
 
 func main() {
@@ -153,6 +154,29 @@ func main() {
 		}
 
 		fmt.Println(hex.EncodeToString(publicKey))
+		os.Exit(0)
+	}
+
+	// "rollback-units" writes and enables lesta-agent-rollback.timer and its service; the installer
+	// runs it as root after installing the binary.
+	if len(os.Args) == 2 && os.Args[1] == "rollback-units" {
+		if err := agentupgrade.EnsureRollbackUnits("", nil); err != nil {
+			fmt.Fprintln(os.Stderr, "lesta-agent rollback-units:", err)
+			os.Exit(1)
+		}
+
+		os.Exit(0)
+	}
+
+	// "update-check" keeps or rolls back an upgrade waiting for its confirmation. The rollback
+	// timer runs it from the previous binary, as root.
+	if len(os.Args) == 2 && os.Args[1] == "update-check" {
+		checker := agentupgrade.Checker{BinaryPath: agentBinaryPath, MarkerPath: agentupgrade.MarkerPath, ConfirmPath: agentupgrade.ConfirmPath}
+		if _, err := checker.Run(); err != nil {
+			fmt.Fprintln(os.Stderr, "lesta-agent update-check:", err)
+			os.Exit(1)
+		}
+
 		os.Exit(0)
 	}
 
@@ -983,6 +1007,8 @@ func daemonProductionConfig() daemon.Config {
 		ProtocolVersion:     protocolVersion,
 		AgentVersion:        agentVersion,
 		Dispatch:            dispatchSigned,
+		// A backup or restore runs for up to its instance's three hours; the heartbeat keeps going.
+		LongRunning: map[string]bool{backupEncryptedArtifactsCapability: true},
 		OperationKeys: func() (protocol.OperationKeys, error) {
 			return protocol.LoadOperationKeys(protocol.OperationKeysPath)
 		},

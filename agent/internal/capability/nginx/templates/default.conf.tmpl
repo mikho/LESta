@@ -16,6 +16,8 @@ server {
     }
 
     root {{.Docroot}};
+    # A tenant may link only to files it owns: nginx runs as www-data, which can read the panel.
+    disable_symlinks if_not_owner from=$document_root;
     index index.html index.htm;
 
     location = /__lesta-health__ {

@@ -16,7 +16,9 @@ final class OperationConfirmation
     public static function needed(string $capability, string $operation, array $payload): bool
     {
         return match ($capability) {
-            'node.agent-upgrade.v1', 'node.service-uninstall.v1', 'node.operation-keys.v1' => true,
+            'node.service-uninstall.v1', 'node.operation-keys.v1' => true,
+            // Installing a release; the observe that confirms a finished upgrade needs none.
+            'node.agent-upgrade.v1' => $operation !== 'observe',
             // Opening port 22; closing takes access away.
             'node.ssh-access.v1' => ($payload['open'] ?? true) !== false,
             // A whole-node restore; an account's own restore names the account.

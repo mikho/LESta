@@ -151,12 +151,17 @@ func agentUpgradeConfig() agentupgrade.Config {
 	controlPlaneURL, _, _, _ := readDaemonConfig(daemonConfigPath)
 
 	return agentupgrade.Config{
-		BinaryPath:      "/var/lib/lesta/agent/bin/lesta-agent",
+		BinaryPath:      agentBinaryPath,
 		KeysPath:        release.KeysPath,
 		ControlPlaneURL: controlPlaneURL,
 		CurrentVersion:  agentVersion,
+		MarkerPath:      agentupgrade.MarkerPath,
+		ConfirmPath:     agentupgrade.ConfirmPath,
 	}
 }
+
+// agentBinaryPath is the installed agent binary.
+const agentBinaryPath = "/var/lib/lesta/agent/bin/lesta-agent"
 
 // installerScript is the node's installer orchestrator: the .install directory recorded by the
 // agent-daemon installer in /etc/lesta/installer-root (an install fetched to another --dest), or
@@ -244,10 +249,15 @@ func dispatchHosted(ctx context.Context, op protocol.OperationEnvelope) (protoco
 	// changes nothing and the file manager's operations are a person's own
 	// clicks, so neither keeps one.
 	remember := op.Operation != protocol.OperationObserve && op.Capability != filesManagerCapability
-	receipts := idempotency.NewDir(filepath.Join(appliedReceiptsRoot, op.Capability), appliedReceiptMaxAge)
+	receipts := idempotency.NewDir(receiptsDir(op.Capability), appliedReceiptMaxAge)
 
 	if remember {
-		if prior, ok := receipts.Lookup(op.IdempotencyKey); ok && prior.Capability == op.Capability && prior.ResourceID == op.ResourceID {
+		prior, ok := receipts.Lookup(op.IdempotencyKey)
+		if !ok && appliedReceiptsRoot == "" {
+			prior, ok = idempotency.NewDir(filepath.Join(legacyReceiptsRoot, op.Capability), appliedReceiptMaxAge).Lookup(op.IdempotencyKey)
+		}
+
+		if ok && prior.Capability == op.Capability && prior.ResourceID == op.ResourceID {
 			if prior.Status == protocol.StatusApplied || prior.Status == protocol.StatusAlreadyApplied {
 				prior.Status = protocol.StatusAlreadyApplied
 			}
@@ -266,9 +276,27 @@ func dispatchHosted(ctx context.Context, op protocol.OperationEnvelope) (protoco
 	return result, err
 }
 
-// appliedReceiptsRoot holds the applier's receipts on disk, one folder per
-// capability (see dispatchHosted); a variable only so tests can move it.
-var appliedReceiptsRoot = "/var/lib/lesta/agent/applier-receipts"
+// appliedReceiptsRoot, when set, holds every capability's receipts (tests only). Empty means
+// receiptsDir's per-instance folders.
+var appliedReceiptsRoot = ""
+
+// legacyReceiptsRoot is where receipts were kept before 1.0.102, shared by every instance. It is
+// now read-only to the sandboxed instances and only read, so a redelivery across the upgrade is
+// still answered; its receipts expire on their own.
+const legacyReceiptsRoot = "/var/lib/lesta/agent/applier-receipts"
+
+// receiptsDir is the capability's receipt folder, in the state directory of the instance that
+// applies it (/var/lib/lesta/applier/<instance>/receipts/<capability>): a sandboxed instance
+// writes only its own state, so it cannot forge or remove another's receipts.
+func receiptsDir(capability string) string {
+	if appliedReceiptsRoot != "" {
+		return filepath.Join(appliedReceiptsRoot, capability)
+	}
+
+	instance, _ := applierInstanceFor(capability)
+
+	return filepath.Join(filepath.Dir(replayStorePath(instance.name)), "receipts", capability)
+}
 
 // appliedReceiptMaxAge is how long a receipt is kept: far longer than the
 // panel ever redelivers an operation.

@@ -92,8 +92,11 @@ UNIT
 # Whatever a drop-in allows, these stay read-only (the more specific path wins): the agent binary,
 # which every instance and the unsandboxed maintenance instance run as root, and the units and
 # rules that decide what runs as root. Without this, a bug in any sandboxed capability could
-# become unsandboxed root on the next restart.
-ReadOnlyPaths=-/var/lib/lesta/agent/bin -/etc/systemd -/etc/sudoers -/etc/sudoers.d -/etc/lesta/installer-root
+# become unsandboxed root on the next restart. /var/lib/lesta/agent (the binary, the upgrade marker
+# and its confirmation) and /var/lib/lesta/applier (every instance's replay record and receipts)
+# stay read-only too: an instance writes only its own StateDirectory below, which systemd keeps
+# writable as the more specific path.
+ReadOnlyPaths=-/var/lib/lesta/agent -/var/lib/lesta/applier -/etc/systemd -/etc/sudoers -/etc/sudoers.d -/etc/lesta/installer-root
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes

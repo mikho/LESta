@@ -1559,3 +1559,72 @@ func TestProtectedDirectoriesAreRefusedOnANodeWithoutAnAuthDirectory(t *testing.
 		t.Fatalf("expected a rejection, got status=%s err=%v", result.Status, err)
 	}
 }
+
+// TestDocrootRefusesSymlinksToFilesTheTenantDoesNotOwn proves, against a real nginx, that a link
+// in a domain's docroot to a file someone else owns (the panel's .env) is refused, while a link to
+// a file of the link's own owner is still served. nginx reads as a user that may read such files.
+func TestDocrootRefusesSymlinksToFilesTheTenantDoesNotOwn(t *testing.T) {
+	requireRealNginx(t)
+
+	d := newDisposableNginx(t)
+	cfg := d.Config
+	cfg.AccountsRoot = t.TempDir()
+	resourceID := newTestUUID()
+	domain := "symlink.contract.test"
+
+	created, err := nginx.New(cfg).Apply(context.Background(), newOp(protocol.OperationCreate, resourceID, newTestUUID(), 1, nginxPayload(domain, "127.0.0.1", false)))
+	if err != nil || created.Status != protocol.StatusApplied {
+		t.Fatalf("create: status=%s err=%v errors=%+v", created.Status, err, created.Errors)
+	}
+
+	// The default template's docroot, with no account: AccountsRoot/domains/<id>/public.
+	docroot := filepath.Join(cfg.AccountsRoot, "domains", resourceID, "public")
+	if err := os.MkdirAll(docroot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	own := filepath.Join(t.TempDir(), "own.txt")
+	if err := os.WriteFile(own, []byte("CONTENT own"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// A readable file of another owner: root's when the test runs as anyone else, nobody's when
+	// it runs as root.
+	foreign := "/etc/hostname"
+	if os.Geteuid() == 0 {
+		foreign = filepath.Join(t.TempDir(), "foreign.txt")
+		if err := os.WriteFile(foreign, []byte("CONTENT foreign"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := os.Chown(foreign, 65534, 65534); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for name, target := range map[string]string{"own.txt": own, "foreign.txt": foreign} {
+		if err := os.Symlink(target, filepath.Join(docroot, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for name, served := range map[string]bool{"own.txt": true, "foreign.txt": false} {
+		req, err := http.NewRequest(http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/%s", d.Port, name), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Host = domain
+
+		resp, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		_, _ = io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+
+		if got := resp.StatusCode == http.StatusOK; got != served {
+			t.Fatalf("%s: served %v (status %d), want %v", name, got, resp.StatusCode, served)
+		}
+	}
+}

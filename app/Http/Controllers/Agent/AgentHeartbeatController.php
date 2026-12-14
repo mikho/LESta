@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Agent;
 
+use App\Actions\Nodes\FollowAgentUpgrade;
 use App\Actions\Nodes\RecordNodeInventory;
 use App\Actions\Provisioning\SignsOperationsForNode;
 use App\Enums\NodeCapabilityStatus;
@@ -100,6 +101,9 @@ class AgentHeartbeatController extends Controller
                 }
             }
         });
+
+        // Before the hand-out below, so a probe the queue dispatches at once goes out now.
+        app(FollowAgentUpgrade::class)->handle($node);
 
         // Fast-lane capabilities are only ever handed out by the fast lane
         // (AgentFileOperationController), once each; never here as well. Each is signed again

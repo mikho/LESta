@@ -99,3 +99,22 @@ test('resync skips a web domain whose account has no identity on the node and st
         ->and($healthyDomain->refresh()->desired_state_version)->toBe(2)
         ->and($dnsZone->refresh()->desired_state_version)->toBe(2);
 });
+
+test('lesta:nodes:resync-web-domains renders every web domain again and nothing else', function () {
+    $node = Node::factory()->create();
+    $node->completeEnrollment('1', '1.0.102');
+    NodeCapability::factory()->for($node)->create(['capability' => 'web.nginx.v1']);
+    NodeCapability::factory()->for($node)->create(['capability' => 'dns.bind9.v1']);
+
+    $webDomain = WebDomain::factory()->for($node)->create();
+    AccountNodeIdentity::factory()->for($webDomain->account)->for($node)->create(['system_username' => 'lesta-t'.$webDomain->account_id]);
+    $dnsZone = DnsZone::factory()->for($node)->create();
+
+    $this->artisan('lesta:nodes:resync-web-domains')->assertSuccessful();
+
+    expect($webDomain->refresh()->desired_state_version)->toBe(2)
+        ->and($dnsZone->refresh()->desired_state_version)->toBe(1)
+        ->and(AuditEvent::where('action', 'node.web_domains_resynced')->count())->toBe(1);
+
+    $this->artisan('lesta:nodes:resync-web-domains', ['--node' => ['00000000-0000-4000-8000-000000000000']])->assertFailed();
+});

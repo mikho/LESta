@@ -101,11 +101,22 @@ class UpgradeNodeAgent
         });
     }
 
+    /**
+     * An upgrade is in progress until it is installed and then confirmed or rolled back. One the
+     * panel never hears the end of stops blocking a new upgrade a while after the node's own
+     * confirmation window.
+     */
     private function hasPendingUpgrade(Node $node): bool
     {
         return NodeAgentUpgrade::query()
             ->where('node_id', $node->id)
-            ->whereHas('latestProvisioningOperation', fn ($query) => $query->whereIn('status', [ProvisioningStatus::Pending, ProvisioningStatus::Dispatched]))
+            ->whereNull('confirmed_at')
+            ->whereNull('rolled_back_at')
+            ->whereHas('upgradeOperation', fn ($query) => $query->where(fn ($query) => $query
+                ->whereIn('status', [ProvisioningStatus::Pending, ProvisioningStatus::Dispatched])
+                ->orWhere(fn ($query) => $query
+                    ->whereIn('status', [ProvisioningStatus::Applied, ProvisioningStatus::AlreadyApplied])
+                    ->where('completed_at', '>', now()->subMinutes(FollowAgentUpgrade::ROLLED_BACK_AFTER_MINUTES * 2)))))
             ->exists();
     }
 }

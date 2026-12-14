@@ -65,6 +65,16 @@ return [
     'dispatch_deadline_minutes' => (int) env('PROVISIONING_DISPATCH_DEADLINE_MINUTES', 5),
 
     /*
+    | Capabilities whose operations run longer than the dispatch deadline, in minutes: the node's
+    | applier gives a backup or restore three hours (agent/cmd/lesta-agent/applier.go), and the
+    | operation may wait a heartbeat or two first. A passkey-confirmed one gets this on top of the
+    | confirmation deadline.
+    */
+    'capability_deadline_minutes' => [
+        'backup.encrypted-artifacts.v1' => (int) env('PROVISIONING_BACKUP_DEADLINE_MINUTES', 200),
+    ],
+
+    /*
     | An operation the operation signer signs only with an administrator's passkey confirmation
     | (agent upgrade, service removal, opening ssh, operation key rotation, whole-node restore)
     | waits this long for it, and for its result, before it fails.

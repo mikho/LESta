@@ -7,6 +7,6 @@
   "provides": ["node.health.v1"],
   "packages": [],
   "ports": [],
-  "artifacts": [{"name": "lesta-agent-linux-amd64", "version": "1.0.101", "source": "repo:agent/cmd/lesta-agent", "sha256": "170b40fffd73c3c7cefadf01e2750606d5285ec4bb5f4e36cc047b1cda59aefa", "signature": "first-party-build:agent-module"}],
+  "artifacts": [{"name": "lesta-agent-linux-amd64", "version": "1.0.102", "source": "repo:agent/cmd/lesta-agent", "sha256": "14fa2b3982886e41d61f4193eb95bd9f2c0699bfb7d5c556c2492673e6ae9157", "signature": "first-party-build:agent-module"}],
   "ownership": {"owned_roots": ["/etc/lesta/agent", "/var/lib/lesta/agent", "/var/log/lesta/agent"], "read_only_roots": ["/etc/os-release"], "refused_roots": ["/etc/sudoers", "/etc/shadow"]}
 }

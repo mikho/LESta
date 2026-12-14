@@ -2,6 +2,7 @@
   "description": "Which operations the operation signer signs only with a passkey's confirmation (agent/internal/catalog/confirm.go, App\\Services\\Provisioning\\OperationConfirmation). Both sides are tested against these cases.",
   "cases": [
     { "capability": "node.agent-upgrade.v1", "operation": "update", "payload": { "version": "1.0.99" }, "needs_confirmation": true },
+    { "capability": "node.agent-upgrade.v1", "operation": "observe", "payload": { "version": "1.0.99" }, "needs_confirmation": false },
     { "capability": "node.service-uninstall.v1", "operation": "delete", "payload": { "service": "webmail", "confirm_data_loss": false }, "needs_confirmation": true },
     { "capability": "node.ssh-access.v1", "operation": "update", "payload": { "open": true }, "needs_confirmation": true },
     { "capability": "node.ssh-access.v1", "operation": "update", "payload": { "open": false }, "needs_confirmation": false },

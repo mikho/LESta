@@ -286,4 +286,27 @@ func TestOnlyRootAndTheAllowedUsersAreServed(t *testing.T) {
 	if _, err := allowed.ApplySigned(context.Background(), signedFor(t, thisNode, "dns.bind9.v1", `{"ok":true}`)); err != nil || !handled {
 		t.Errorf("an allowed user must be served a signed operation (err=%v, handled=%v)", err, handled)
 	}
+	// Root inside an applier unit (a sandboxed instance) is served signed operations only.
+	handled = false
+	_, sibling := serve(t, &applier.Server{
+		Handler:       handler,
+		ResultKey:     withResultKey,
+		Hosted:        map[string]bool{"dns.bind9.v1": true},
+		PeerUID:       func(net.Conn) (uint32, error) { return 0, nil },
+		PeerInApplier: func(net.Conn) bool { return true },
+		Verifier: &applier.Verifier{
+			Keys:     pinned,
+			NodeID:   func() (string, error) { return thisNode, nil },
+			Replay:   &replay.Store{Path: filepath.Join(t.TempDir(), "operation-ids")},
+			Validate: func(string, protocol.Operation, string, json.RawMessage) error { return nil },
+		},
+	})
+
+	if _, err := sibling.Apply(context.Background(), operation("dns.bind9.v1")); err == nil || !strings.Contains(err.Error(), "from an applier") || handled {
+		t.Errorf("an unsigned operation from inside an applier unit must be refused (err=%v, handled=%v)", err, handled)
+	}
+
+	if _, err := sibling.ApplySigned(context.Background(), signedFor(t, thisNode, "dns.bind9.v1", `{"ok":true}`)); err != nil || !handled {
+		t.Errorf("an applier unit must still be served a signed operation (err=%v, handled=%v)", err, handled)
+	}
 }

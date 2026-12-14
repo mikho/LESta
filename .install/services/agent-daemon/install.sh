@@ -116,9 +116,14 @@ REKEY_FILE=""
 
 # --- usage / argument parsing ----------------------------------------------
 
+# node_is_enrolled: this node has a credential and the operation keys it pinned at enrollment.
+node_is_enrolled() {
+    [ -s /etc/lesta/agent/node-credential ] && [ -s /etc/lesta/agent/operation-keys ]
+}
+
 usage() {
     cat <<'USAGE' >&2
-Usage: LESTA_ENROLLMENT_TOKEN=<token> install.sh --dry-run|--apply|--version --node-uuid <uuid> --control-plane-url <url> [--yes] [--help]
+Usage: [LESTA_ENROLLMENT_TOKEN=<token>] install.sh --dry-run|--apply|--version --node-uuid <uuid> --control-plane-url <url> [--yes] [--help]
        install.sh --rekey-operation-keys <file> --yes
 
   --dry-run             Run preflight and report what would change. No mutation.
@@ -130,7 +135,9 @@ Usage: LESTA_ENROLLMENT_TOKEN=<token> install.sh --dry-run|--apply|--version --n
                         token in LESTA_ENROLLMENT_TOKEN instead.
 
   LESTA_ENROLLMENT_TOKEN  The one-time token issued by `php artisan lesta:nodes:issue-enrollment-token`
-                          or the node's page in the panel.
+                          or the node's page in the panel. Needed to enroll; an enrolled node is
+                          upgraded without one. A token given always enrolls the node again
+                          (issuing it revoked the node's credential).
   --rekey-operation-keys  Replace the operation signing keys this node pins with the ID:HEX lines in
                         <file> (1 to 4, as `lesta-signer public-keys` prints them) and exit; nothing
                         else runs. For a stolen signing key, which could also sign the panel's
@@ -244,7 +251,11 @@ validate_args() {
     fi
 
     [ -n "${ENROLLMENT_TOKEN}" ] || ENROLLMENT_TOKEN="${LESTA_ENROLLMENT_TOKEN:-}"
-    [ -n "${ENROLLMENT_TOKEN}" ] || fail_invocation "LESTA_ENROLLMENT_TOKEN is required"
+    # An enrolled node is upgraded without a token. Issuing one revokes the node's credential, so a
+    # token given is always used to enroll again.
+    if [ -z "${ENROLLMENT_TOKEN}" ] && ! node_is_enrolled; then
+        fail_invocation "LESTA_ENROLLMENT_TOKEN is required to enroll this node"
+    fi
     [ -n "${CONTROL_PLANE_URL}" ] || fail_invocation "--control-plane-url is required"
     # The node sends its enrollment token, and from then on its credential, to this address.
     case "${CONTROL_PLANE_URL}" in
@@ -486,11 +497,14 @@ bootstrap_agent_daemon() {
 
     # A node enrolled before operations were signed has a credential but no operation keys, and one
     # enrolled before results were signed has not sent its result key: it enrolls again (with a
-    # token issued for it, which also replaces its credential).
-    if [ -s /etc/lesta/agent/node-credential ] && [ -s /etc/lesta/agent/operation-keys ] \
+    # token issued for it, which also replaces its credential). A token given always enrolls again:
+    # issuing it revoked the credential this node has.
+    if [ -z "${ENROLLMENT_TOKEN}" ] && node_is_enrolled \
         && [ "$(cat "${RESULT_KEY_ENROLLED}" 2>/dev/null)" = "${result_public_key}" ]; then
         add_change "${AGENT_DAEMON_CAPABILITY}" verified /etc/lesta/agent/node-credential "already enrolled by a prior apply"
     else
+        [ -n "${ENROLLMENT_TOKEN}" ] \
+            || fail_step "${EXIT_MUTATION_FAILURE}" enrollment_failed "${CONTROL_PLANE_URL}/agent/v1/enroll" "this node has not sent its result key yet and must enroll again: run with LESTA_ENROLLMENT_TOKEN"
         response=$(enrollment_post_bootstrap "${CONTROL_PLANE_URL}" "${NODE_UUID}" "${ENROLLMENT_TOKEN}" "${SCRIPT_VERSION}" "1" "${result_public_key}") \
             || fail_step "${EXIT_MUTATION_FAILURE}" enrollment_failed "${CONTROL_PLANE_URL}/agent/v1/enroll" "enrollment POST failed or returned a non-2xx status"
 
@@ -560,12 +574,13 @@ bootstrap_applier_identity() {
     applier_install_unit
     applier_allow_paths system.account-identity.v1 /etc /var/lib/lesta
     # /etc is writable for useradd alone: what runs as root on a schedule or at login, how sshd
-    # itself is configured, and the other services' configuration stay read-only here.
+    # itself is configured, the keys the node pins and the other services' configuration stay
+    # read-only here.
     applier_protect_paths system.account-identity.v1 \
         /etc/cron.d /etc/crontab /etc/cron.hourly /etc/cron.daily /etc/cron.weekly /etc/cron.monthly \
         /etc/pam.d /etc/security /etc/ld.so.preload /etc/ld.so.conf /etc/ld.so.conf.d \
         /etc/profile /etc/profile.d /etc/environment /etc/bash.bashrc /etc/apt /etc/sysctl.d \
-        /etc/modprobe.d /etc/udev /etc/init.d /etc/rc.local /etc/ssh/sshd_config \
+        /etc/modprobe.d /etc/udev /etc/init.d /etc/rc.local /etc/ssh /etc/lesta/agent /etc/lesta/applier \
         /etc/nginx /etc/apache2 /etc/php /etc/exim4 /etc/dovecot /etc/bind /etc/mysql /etc/lesta/tls
     applier_allow_capabilities system.account-identity.v1 CAP_SETUID CAP_SETGID
     applier_allow_syscalls system.account-identity.v1 @privileged
@@ -599,6 +614,25 @@ bootstrap_applier_tenant() {
 
     checkpoint_write bootstrap_applier_tenant "${MANIFEST_DIGEST}"
     log_info "bootstrap_applier_tenant complete"
+}
+
+# The default instance belongs to the service installers (nginx, apache, bind9, mail, mariadb,
+# php-fpm), which add its drop-ins. When one of them has set it up, this installer writes its base
+# unit again too, so one run of it brings every instance's sandbox up to date with the binary.
+bootstrap_applier_default() {
+    applier_select_instance ""
+
+    if [ ! -f "${APPLIER_UNIT_PATH}" ]; then
+        log_info "bootstrap_applier_default: no default applier instance on this node yet"
+
+        return 0
+    fi
+
+    log_info "bootstrap_applier_default: refreshing the default applier instance"
+    applier_install_unit
+    applier_start
+    add_change "${AGENT_DAEMON_CAPABILITY}" installed "${APPLIER_UNIT_PATH}" "default applier instance refreshed and restarted"
+    log_info "bootstrap_applier_default complete"
 }
 
 bootstrap_sftp_prerequisite() {
@@ -780,6 +814,7 @@ main() {
     bootstrap_applier_identity
     bootstrap_applier_tenant
     bootstrap_applier_maintenance
+    bootstrap_applier_default
 
     checkpoint_remove
     release_write "${RELEASE_ID}" "${MANIFEST_DIGEST}"

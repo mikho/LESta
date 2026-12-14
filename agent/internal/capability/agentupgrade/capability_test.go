@@ -33,6 +33,9 @@ type fixture struct {
 	cap       *AgentUpgradeCapability
 	reported  string
 	nextKeys  []string
+	systemctl []string
+	// inactive is a unit systemctl reports as enabled but not active.
+	inactive string
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -79,6 +82,17 @@ func newFixture(t *testing.T) *fixture {
 		},
 		RunVersion: func(context.Context, string) (string, error) { return f.reported, nil },
 		Schedule:   func(binary, version string) error { f.scheduled = append(f.scheduled, binary+" "+version); return nil },
+		MarkerPath: filepath.Join(f.dir, "upgrade-pending"), ConfirmPath: filepath.Join(f.dir, "upgrade-confirmed"),
+		UnitDir: f.dir,
+		Systemctl: func(args ...string) error {
+			f.systemctl = append(f.systemctl, strings.Join(args, " "))
+			if args[0] == "is-active" && args[len(args)-1] == f.inactive {
+				return os.ErrNotExist
+			}
+
+			return nil
+		},
+		Now: func() time.Time { return time.UnixMilli(1_800_000_000_000) },
 	})
 
 	return f
@@ -158,6 +172,10 @@ func (f *fixture) assertUnchanged(res protocol.ResultEnvelope, status protocol.S
 	if _, err := os.Stat(filepath.Join(f.dir, "lesta-agent.previous")); err == nil {
 		f.t.Fatal("a .previous was written")
 	}
+
+	if _, err := os.Stat(filepath.Join(f.dir, "upgrade-pending")); err == nil || len(f.systemctl) != 0 {
+		f.t.Fatalf("rollback was armed: %v", f.systemctl)
+	}
 }
 
 func TestASignedReleaseSwapsTheBinaryKeepsThePreviousPinsItsKeysAndSchedulesTheRestart(t *testing.T) {
@@ -190,6 +208,17 @@ func TestASignedReleaseSwapsTheBinaryKeepsThePreviousPinsItsKeysAndSchedulesTheR
 
 	if data["from"] != "1.0.89" || data["to"] != "1.0.90" || data["commit"] != strings.Repeat("ab", 20) {
 		t.Fatalf("data %s", res.Data)
+	}
+
+	marker, err := os.ReadFile(filepath.Join(f.dir, "upgrade-pending"))
+	sum := sha256.Sum256([]byte("the new agent binary"))
+
+	if err != nil || string(marker) != "from=1.0.89\nto=1.0.90\nto_sha256="+hex.EncodeToString(sum[:])+"\nat=1800000000000\n" {
+		t.Fatalf("marker %q, %v", marker, err)
+	}
+
+	if strings.Join(f.systemctl, ";") != "daemon-reload;enable lesta-agent-rollback.timer;restart lesta-agent-rollback.timer" {
+		t.Fatalf("systemctl %v", f.systemctl)
 	}
 
 	matches, _ := filepath.Glob(filepath.Join(f.dir, ".upgrade-*"))

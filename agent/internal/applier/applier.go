@@ -13,7 +13,9 @@
 // from the socket's kernel-reported peer credentials, not anything in the message), and bounds
 // the size and time of every request. An operation from anyone but root must be signed by the
 // operation signer for this node (Verifier); root, which the installers' self-tests run as and
-// which could change the node anyway, may also send an unsigned one.
+// which could change the node anyway, may also send an unsigned one, except from inside an
+// applier unit: every instance runs as root, and a sandboxed one must not drive another (above all
+// the unsandboxed maintenance instance) without a signature.
 package applier
 
 import (
@@ -25,6 +27,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -120,6 +123,9 @@ type Server struct {
 	TrustAnyPeer bool
 	// PeerUID overrides how the peer's user is read (peercred.UID). Tests only.
 	PeerUID func(net.Conn) (uint32, error)
+	// PeerInApplier overrides how a root peer is found to run inside an applier unit
+	// (InApplierUnit). Tests only.
+	PeerInApplier func(net.Conn) bool
 	// Verifier checks signed operations; without one, every signed operation is refused.
 	Verifier *Verifier
 	// ResultKey returns the node's result key (protocol.LoadResultKey), read for every signed
@@ -199,6 +205,10 @@ func (s *Server) serveConn(ctx context.Context, conn net.Conn) {
 	}
 
 	op, refusal := s.operation(req, uid)
+	if refusal == "" && !s.TrustAnyPeer && s.peerInApplier(conn) {
+		refusal = "unsigned operations are not accepted from an applier"
+	}
+
 	if refusal != "" {
 		s.logf("applier: refused an operation from user %d: %s", uid, refusal)
 		_ = writeFrame(conn, response{Error: refusal})
@@ -362,6 +372,50 @@ func (s *Server) peerUID(conn net.Conn) (uint32, error) {
 	}
 
 	return 0, fmt.Errorf("user %d is not allowed", uid)
+}
+
+func (s *Server) peerInApplier(conn net.Conn) bool {
+	if s.PeerInApplier != nil {
+		return s.PeerInApplier(conn)
+	}
+
+	return InApplierUnit(conn)
+}
+
+// InApplierUnit reports whether the process that connected conn runs inside a lesta-applier
+// unit, by its control group. ProtectControlGroups keeps a sandboxed instance from moving itself
+// out. A peer whose group cannot be read counts as inside.
+func InApplierUnit(conn net.Conn) bool {
+	pid, err := peercred.PID(conn)
+	if err != nil || pid <= 0 {
+		return true
+	}
+
+	raw, err := os.ReadFile(fmt.Sprintf("/proc/%d/cgroup", pid))
+	if err != nil {
+		return true
+	}
+
+	return inApplierCgroup(string(raw))
+}
+
+// inApplierCgroup reads /proc/<pid>/cgroup ("id:controllers:path" lines): any path through a
+// lesta-applier unit.
+func inApplierCgroup(raw string) bool {
+	for _, line := range strings.Split(raw, "\n") {
+		fields := strings.SplitN(line, ":", 3)
+		if len(fields) != 3 {
+			continue
+		}
+
+		for _, part := range strings.Split(fields[2], "/") {
+			if strings.HasPrefix(part, "lesta-applier") && strings.HasSuffix(part, ".service") {
+				return true
+			}
+		}
+	}
+
+	return false
 }
 
 // operation returns the operation a request carries, or why it is refused.

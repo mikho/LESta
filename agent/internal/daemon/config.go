@@ -58,6 +58,12 @@ type Config struct {
 	// applier gave no result (it could not be reached, or it refused an operation it will not
 	// sign a rejection for); the daemon logs it and reports nothing.
 	Dispatch func(ctx context.Context, signed protocol.SignedOperation, capability string) (protocol.SignedResult, error)
+	// LongRunning names the capabilities whose operations may take longer than a heartbeat
+	// interval (production: the backup capability). They run in the long lane (longlane.go), so
+	// the heartbeat keeps going while they work.
+	LongRunning map[string]bool
+	// longLane is set by Run when LongRunning names any capability.
+	longLane *longLane
 	// OperationKeys returns the operation keys this node pinned at enrollment
 	// (protocol.LoadOperationKeys in production).
 	OperationKeys func() (protocol.OperationKeys, error)

@@ -203,9 +203,23 @@ To upgrade, press **Upgrade agent**, check the version, commit and sha256 shown 
 - the binary does not have the manifest's size and sha256, or does not itself report that version;
 - the version is not newer than the one running.
 
-After a successful swap the node pins the release keys the manifest lists, keeps the previous binary, restarts its units onto the new one, and puts the previous binary back by itself if the daemon is not running the new version a minute later. Each upgrade is one node at a time, and the node's recent operations list shows whether it was applied or refused, with the node's reason.
+After a successful swap the node pins the release keys the manifest lists, keeps the previous binary and restarts its units onto the new one. Each upgrade is one node at a time, and the node's recent operations list shows whether it was applied or refused, with the node's reason.
+
+**The new version must prove itself, or the node rolls it back.** Before the swap the node writes an upgrade marker and starts a timer (`lesta-agent-rollback.timer`). When the heartbeat reports the new version, the panel sends a signed probe (no passkey needed). The new agent accepts it only when every enabled agent unit is running, and then records its confirmation. Five minutes after the swap, and five minutes after every boot, the timer runs the **previous** binary's `update-check`, so the check works even when the new binary does not start at all:
+
+- confirmed: the upgrade stays;
+- not confirmed: the node stops its agent units, puts the previous binary back and starts them again. If the binary cannot be written, the units are started again anyway and the check tries again a minute later;
+- an installer has replaced the binary since: nothing to roll back.
+
+A failed probe (a unit still starting, say) is sent again, up to three probes, while the five minutes last. The upgrade history on the node page shows **Waiting for the node to confirm**, **Confirmed** or **Rolled back**; the audit log has `node.agent_upgrade_confirmed` and `node.agent_upgrade_rolled_back`. A panel that cannot reach the node for those five minutes means a rollback: that is on purpose, an upgrade nobody could confirm is not kept. Upgrade again once the node is reachable. The node's own record is in the journal: `journalctl -u lesta-agent-rollback`.
+
+**Upgrading to agent 1.0.102** (from a checkout with it): run the agent-daemon installer once on each node, as root from the node's checkout: `sh .install/services/agent-daemon/install.sh --apply --yes --node-uuid <uuid> --control-plane-url <url>`. An enrolled node needs no enrollment token any more; a token you do give enrolls the node again, because issuing it revoked the node's credential. It installs the rollback timer and gives every applier instance its new sandbox: a sandboxed instance can no longer write the upgrade marker, another instance's receipts or replay record, or send another instance an unsigned operation. Then run `php artisan lesta:nodes:resync-web-domains` on the panel, which renders every existing site again with the symlink protection described in "Web server templates" below. Until both have run, a node keeps the old behaviour.
 
 Nodes on agent 1.0.100 or older verify upgrades with the browser-held upgrade key that 1.0.101 removed, so the panel cannot upgrade them. Run an installer on them once from an updated checkout (Installation Guide, Chapter 3). That installs 1.0.101, pins the release keys and removes `/etc/lesta/agent/upgrade-public-key`. A node installed from a checkout whose `.install/pins/release-keys` is empty pins nothing and refuses upgrades from the panel until it is run again from a checkout that lists a key.
+
+### Web server templates
+
+Every site's nginx configuration refuses a symbolic link in the site's files that points at a file another user owns (`disable_symlinks if_not_owner`): nginx and Apache read as `www-data`, which can read the panel's `.env` when the panel runs on the same host. A tenant's link to their own file still works. On Apache, a site's `.htaccess` may set rewrites, authentication, indexes, `Limit` and `Options Indexes`, `MultiViews` and `SymLinksIfOwnerMatch`, but no longer `FollowSymLinks`: an `.htaccess` that sets `Options +FollowSymLinks` (Drupal's does) now answers 500 until that line reads `Options +SymLinksIfOwnerMatch`. After an upgrade that changes the templates, run `php artisan lesta:nodes:resync-web-domains` (optionally `--node=<uuid>`), which renders every site again from what the panel holds.
 
 ### Agent releases and the release key
 
@@ -260,6 +274,7 @@ Each tenant account gets its own dedicated system user on a node the first time 
 - **Restore**: restores mail content and database tables to their state at backup time (overwriting anything since), then automatically re-syncs everything else on the node (web, DNS, cron, mail settings) from what's currently in the database. A website whose account has no identity on that node is skipped and logged instead of stopping the whole re-sync; the rest of the node still comes back. This is destructive for anything that changed after the backup — there's a confirmation dialog explaining that.
 - **Delete**: removes the encrypted artifact from disk permanently.
 - A node can also be set to create these automatically every day (Chapter 5, "Scheduled backups").
+- **Long backups and restores**: the node runs backup operations beside its heartbeat, one at a time, so it stays reachable while a large backup or restore works. The panel gives them 200 minutes from dispatch (`PROVISIONING_BACKUP_DEADLINE_MINUTES`; other operations keep `PROVISIONING_DISPATCH_DEADLINE_MINUTES`, 5), plus the 30 minutes to confirm when a passkey is needed. Before agent 1.0.102 and this setting, a backup over five minutes showed as failed although it finished.
 
 ---
 
@@ -297,6 +312,27 @@ The panel's `.env` holds `APP_KEY` (which decrypts every stored secret: backup k
 6. Remove `APP_PREVIOUS_KEYS`, then clear the config and restart the worker and php-fpm again.
 
 **The database password** (the panel's own database user, `lesta_app`): set a new one with `ALTER USER 'lesta_app'@'127.0.0.1' IDENTIFIED BY '<new>'` as root on the control-plane database, put it in `DB_PASSWORD` in `.env` and in `/etc/lesta/mariadb-control-plane-app.env`, then clear the config and restart the worker and php-fpm.
+
+**A panel and tenant sites on one host** (the panel's own node): before agent 1.0.102, a tenant could read the panel's `.env` through a symbolic link in their site. After upgrading (Chapter 5, "Upgrading to agent 1.0.102") and running `lesta:nodes:resync-web-domains`, rotate both the application key and the database password as above. Then export the escrow file again.
+
+### Escrowing the secrets
+
+Losing the panel's disk without these secrets means every backup is unreadable (each backup's key is stored encrypted with `APP_KEY`), every node refuses operations (they pin the signer's keys) and passkey sign-in stops working. Seal them into one encrypted file and keep it offline, after installing and again after every key rotation or signer key change. As root on the control-plane host, from the panel's directory:
+
+```
+sudo .install/scripts/escrow-panel-secrets.sh export --out /root/lesta-escrow.enc
+```
+
+It holds the panel's `.env`, `/etc/lesta/mariadb-control-plane-app.env`, the signer's keys (`/etc/lesta-signer`) and its passkeys (`/var/lib/lesta-signer`), as a tar with checksums, encrypted with AES-256 under a key derived from your passphrase (PBKDF2, 600 000 rounds). It asks for the passphrase twice (or reads `--passphrase-file`), opens the file again to check it, and needs nothing but OpenSSL. Move the file off the host and keep the passphrase somewhere else. `escrow-panel-secrets.sh verify FILE` checks a kept file.
+
+### Recovering the control plane's secrets
+
+On a rebuilt control-plane host, after `install-cp.sh` and before `install-signer.sh`:
+
+1. `sudo .install/scripts/escrow-panel-secrets.sh unpack FILE --to /root/escrow` (a new directory; nothing live is changed).
+2. Copy `APP_KEY`, `APP_PREVIOUS_KEYS`, `PASSKEYS_USER_HANDLE_SECRET` and the `DB_*` lines from `/root/escrow/<panel dir>/.env` into the new `.env`, and the file `/root/escrow/etc/lesta/mariadb-control-plane-app.env` to `/etc/lesta/`.
+3. Copy `/root/escrow/etc/lesta-signer` and `/root/escrow/var/lib/lesta-signer` into place, owned by `lesta-signer`, mode 0700, then run `install-signer.sh --apply`. It keeps the keys it finds.
+4. Restore the control-plane database, clear the config, restart the worker and php-fpm, and delete `/root/escrow`.
 
 ---
 

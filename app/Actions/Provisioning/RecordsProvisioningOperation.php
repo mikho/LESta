@@ -54,7 +54,7 @@ class RecordsProvisioningOperation
             // the administrator may confirm before the queue has dispatched the operation.
             $row->forceFill([
                 'confirmation_required' => true,
-                'deadline' => now()->addMinutes((int) config('provisioning.confirmation_deadline_minutes', 30)),
+                'deadline' => now()->addMinutes(ProvisioningOperation::deadlineMinutes($capability, true)),
             ])->save();
 
             // The page that asked for it opens the passkey confirmation (operation-confirmation.tsx).

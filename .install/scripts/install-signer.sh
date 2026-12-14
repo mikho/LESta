@@ -207,3 +207,4 @@ done
 
 printf 'install-signer.sh: lesta-signer is running. Operation keys (ID:HEX):\n'
 runuser -u "${SIGNER_USER}" -- "${SIGNER_BIN}" public-keys --key-dir "${SIGNER_KEY_DIR}"
+printf 'install-signer.sh: escrow the signer keys with the panel secrets (.install/scripts/escrow-panel-secrets.sh export) and keep the file offline.\n'

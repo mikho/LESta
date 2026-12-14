@@ -59,3 +59,16 @@ func restartApplierWith(t *testing.T, capability protocol.Capability) {
 	hostedInstances = map[string]protocol.Capability{webNginxCapability: capability}
 	hostedLocks = map[string]*sync.Mutex{webNginxCapability: {}}
 }
+
+func TestReceiptsAreKeptInTheStateDirectoryOfTheInstanceThatAppliesThem(t *testing.T) {
+	appliedReceiptsRoot = ""
+
+	for capability, want := range map[string]string{
+		webNginxCapability:     "/var/lib/lesta/applier/default/receipts/" + webNginxCapability,
+		agentUpgradeCapability: "/var/lib/lesta/applier/maintenance/receipts/" + agentUpgradeCapability,
+	} {
+		if got := receiptsDir(capability); got != want {
+			t.Errorf("%s: %s, want %s", capability, got, want)
+		}
+	}
+}

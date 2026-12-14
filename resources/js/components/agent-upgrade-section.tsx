@@ -22,6 +22,16 @@ type Descriptor = {
     reason: string | null;
 };
 
+const outcomeLabels: Record<string, string> = {
+    pending: 'Waiting for confirmation',
+    dispatched: 'Sent to the node',
+    confirming: 'Waiting for the node to confirm',
+    confirmed: 'Confirmed',
+    rolled_back: 'Rolled back',
+    rejected: 'Refused by the node',
+    failed: 'Failed',
+};
+
 function UpgradeDialog({ node }: { node: Node }) {
     const [open, setOpen] = useState(false);
     const [descriptor, setDescriptor] = useState<Descriptor | null>(null);
@@ -186,7 +196,8 @@ export function AgentUpgradeSection({
                                     </p>
                                 </div>
                                 <span className="text-xs text-muted-foreground">
-                                    {entry.status}
+                                    {outcomeLabels[entry.status] ??
+                                        entry.status}
                                 </span>
                             </li>
                         ))}

@@ -13,3 +13,6 @@ nginx, apache, bind9, phpfpm and identity keep one *.conf fragment per resource 
 
 ## A payload change needs a rebuilt lesta-signer
 lesta-signer runs each capability's ValidatePayload (through internal/catalog) before it signs. When a capability's payload fields change, rebuild agent/dist/lesta-signer-linux-amd64 together with the agent, update its .sha256, and rerun install-signer.sh on the panel host. Otherwise the old signer refuses the new payload. Found 2026-12-04 with the node.agent-upgrade.v1 payload.
+
+## Web templates keep the tenant symlink rule
+Every nginx template that serves a tenant docroot sets `disable_symlinks if_not_owner from=$document_root;` next to `root`, and apache's php.conf.tmpl keeps `AllowOverride ... Options=Indexes,MultiViews,SymLinksIfOwnerMatch` (never All, never FollowSymLinks). nginx and Apache read as www-data, which can read the panel's .env on a shared host; without this a tenant link served it (audit 2026-12, Critical). After changing a template, existing sites only get it through `php artisan lesta:nodes:resync-web-domains`.

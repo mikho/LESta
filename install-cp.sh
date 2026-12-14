@@ -428,6 +428,13 @@ add rather than an automatic change to files it does not own:
 
      * * * * * cd ${app_dir} && php artisan schedule:run >> /dev/null 2>&1
 
+4. Escrow the secrets (after install-signer.sh, and again after every key
+   change): without them a lost panel disk makes every backup unreadable.
+
+     sudo ${app_dir}/.install/scripts/escrow-panel-secrets.sh export --out /root/lesta-escrow.enc
+
+   Move the file off this host and keep its passphrase apart from it.
+
 Once the web server is up, log in and continue with the in-app Admin Guide
 (/docs/admin-guide) to create your first hosting account, or the
 Installation Guide (/docs/installation-guide) to enroll your first node.

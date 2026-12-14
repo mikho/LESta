@@ -12,7 +12,9 @@
     <Directory "{{.Docroot}}">
         Require all granted
         Options SymLinksIfOwnerMatch
-        AllowOverride All
+        # .htaccess keeps rewrites, auth and indexes, but cannot turn FollowSymLinks back on: Apache
+        # runs as www-data, which can read the panel.
+        AllowOverride AuthConfig FileInfo Indexes Limit Options=Indexes,MultiViews,SymLinksIfOwnerMatch
         DirectoryIndex index.php index.html index.htm
     </Directory>
     <FilesMatch "\.php$">
@@ -35,7 +37,9 @@
     <Directory "{{.Docroot}}">
         Require all granted
         Options SymLinksIfOwnerMatch
-        AllowOverride All
+        # .htaccess keeps rewrites, auth and indexes, but cannot turn FollowSymLinks back on: Apache
+        # runs as www-data, which can read the panel.
+        AllowOverride AuthConfig FileInfo Indexes Limit Options=Indexes,MultiViews,SymLinksIfOwnerMatch
         DirectoryIndex index.php index.html index.htm
     </Directory>
     <FilesMatch "\.php$">

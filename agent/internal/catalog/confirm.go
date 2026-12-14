@@ -25,7 +25,7 @@ var confirmations = map[string]confirmer{
 	"node.service-control.v1":    never,
 	"node.service-uninstall.v1":  always,
 	"node.ssh-access.v1":         opensSSH,
-	"node.agent-upgrade.v1":      always,
+	"node.agent-upgrade.v1":      upgradesAgent,
 	"node.operation-keys.v1":     always,
 	"database.tenant.v1":         never,
 	"scheduler.account-cron.v1":  never,
@@ -76,4 +76,10 @@ func restoresWholeNode(operation protocol.Operation, payload json.RawMessage) bo
 	account, ok := p["account"]
 
 	return !ok || string(account) == "null"
+}
+
+// upgradesAgent is an agent upgrade that installs a release. The observe that confirms a finished
+// upgrade only writes the node's own confirmation and needs none.
+func upgradesAgent(operation protocol.Operation, _ json.RawMessage) bool {
+	return operation != protocol.OperationObserve
 }

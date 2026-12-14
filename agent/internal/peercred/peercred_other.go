@@ -12,3 +12,8 @@ import (
 func UID(_ net.Conn) (uint32, error) {
 	return 0, errors.New("peer credentials are not available on this platform")
 }
+
+// PID has no peer credentials off Linux: it always fails.
+func PID(_ net.Conn) (int32, error) {
+	return 0, errors.New("peer credentials are not available on this platform")
+}

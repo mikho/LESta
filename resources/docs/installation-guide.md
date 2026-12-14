@@ -75,6 +75,8 @@ Do this in the LESta admin app first, before touching the server:
 
     **A node enrolled before agent 1.0.99** must enroll again: one enrolled before 1.0.97 has no operation keys and runs no operation from the panel, and one enrolled before 1.0.99 has not sent its result key, so the panel drops all of its results. Issue it a new enrollment token and run the same command with it. The installer sees what is missing and enrolls again, which also replaces the node's credential.
 
+    **Running it again later** (to upgrade the agent, or after updating the checkout) needs no token on an enrolled node: leave `LESTA_ENROLLMENT_TOKEN` out. A token you give always enrolls the node again, because issuing one revokes the node's credential (from agent 1.0.102 on; before, an enrolled node ignored the token and was left without a valid credential).
+
     The node must be able to resolve the panel's hostname and trust its TLS certificate. With a private certificate authority, install its certificate on the node first (`/usr/local/share/ca-certificates/`, then `update-ca-certificates`); otherwise enrollment fails with `enrollment_failed`.
 
 **How the agent runs on the node.** The daemon (`lesta-agent-daemon`) runs as the unprivileged user `lesta-agent`, in a tight systemd sandbox, with no sudo rule and no write access to any live configuration. It only talks to the panel and hands each operation to a **root applier** over a local socket. The appliers are the same binary run as root, each in its own sandbox and each applying only its own capabilities:

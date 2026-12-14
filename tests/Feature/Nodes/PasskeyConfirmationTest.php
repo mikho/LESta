@@ -49,7 +49,7 @@ function es256Passkey(User $user, ?string $credentialId = null): Passkey
     return $user->passkeys()->create([
         'name' => 'Laptop',
         'credential_id' => Base64Url::encode($credentialId ?? random_bytes(16)),
-        'credential' => ['credentialPublicKey' => Base64Url::encode(coseKey(2, -7, [-1 => 1, -2 => $details['ec']['x'], -3 => $details['ec']['y']]))],
+        'credential' => ['credentialPublicKey' => Base64Url::encode(coseKey(2, -7, [-1 => 1, -2 => str_pad($details['ec']['x'], 32, "\0", STR_PAD_LEFT), -3 => str_pad($details['ec']['y'], 32, "\0", STR_PAD_LEFT)]))],
     ]);
 }
 
@@ -342,8 +342,8 @@ test('the signer\'s raw form is taken out of ES256, EdDSA and RS256 keys', funct
         'credential' => ['credentialPublicKey' => Base64Url::encode($cose)],
     ]);
 
-    expect(SignerPasskey::from($make(coseKey(2, -7, [-1 => 1, -2 => $ec['ec']['x'], -3 => $ec['ec']['y']]))))
-        ->toBe(['credential_id' => '010203', 'algorithm' => -7, 'public_key' => '04'.bin2hex($ec['ec']['x'].$ec['ec']['y'])])
+    expect(SignerPasskey::from($make(coseKey(2, -7, [-1 => 1, -2 => str_pad($ec['ec']['x'], 32, "\0", STR_PAD_LEFT), -3 => str_pad($ec['ec']['y'], 32, "\0", STR_PAD_LEFT)]))))
+        ->toBe(['credential_id' => '010203', 'algorithm' => -7, 'public_key' => '04'.bin2hex(str_pad($ec['ec']['x'], 32, "\0", STR_PAD_LEFT).str_pad($ec['ec']['y'], 32, "\0", STR_PAD_LEFT))])
         ->and(SignerPasskey::from($make(coseKey(1, -8, [-1 => 6, -2 => $ed]))))
         ->toBe(['credential_id' => '010203', 'algorithm' => -8, 'public_key' => bin2hex($ed)])
         ->and(SignerPasskey::from($make(coseKey(3, -257, [-1 => $rsa['rsa']['n'], -2 => $rsa['rsa']['e']]))))

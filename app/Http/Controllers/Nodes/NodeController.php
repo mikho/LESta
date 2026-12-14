@@ -144,7 +144,7 @@ class NodeController extends Controller
                     ->all()
                 : [],
             'upgradeHistory' => $node->agentUpgrades()
-                ->with(['user', 'latestProvisioningOperation'])
+                ->with(['user', 'upgradeOperation'])
                 ->latest()
                 ->limit(10)
                 ->get()
@@ -154,7 +154,7 @@ class NodeController extends Controller
                     'to_version' => $upgrade->to_version,
                     'requested_by' => $upgrade->user?->name,
                     'requested_at' => $upgrade->created_at?->toIso8601String(),
-                    'status' => $upgrade->latestProvisioningOperation?->status->value ?? 'pending',
+                    'status' => $upgrade->outcome(),
                 ])
                 ->all(),
         ]);

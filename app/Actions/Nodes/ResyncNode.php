@@ -52,6 +52,21 @@ class ResyncNode
     }
 
     /**
+     * Renders every web domain on the node again from its current desired state, as after an
+     * upgrade that changes the web server templates (lesta:nodes:resync-web-domains).
+     */
+    public function handleWebDomains(Node $node): void
+    {
+        DB::transaction(function () use ($node): void {
+            $correlationId = (string) Str::uuid();
+
+            $this->resyncWebDomains($node, $correlationId);
+
+            AuditEvent::record($node, 'node.web_domains_resynced', null, $correlationId);
+        });
+    }
+
+    /**
      * A domain whose account has no identity on this node cannot be rendered; it is logged and
      * skipped (its version bump rolled back with a savepoint) so the rest of the node still resyncs.
      */

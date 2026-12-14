@@ -31,6 +31,10 @@ func Run(cfg Config) int {
 	// below rather than folding into it.
 	go runFileOpsLane(client, cfg, credential)
 
+	if len(cfg.LongRunning) > 0 {
+		cfg.longLane = newLongLane(client, cfg, credential)
+	}
+
 	for {
 		interval := cfg.HeartbeatInterval
 
