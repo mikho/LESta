@@ -72,6 +72,16 @@ return [
     'confirmation_deadline_minutes' => (int) env('PROVISIONING_CONFIRMATION_DEADLINE_MINUTES', 30),
 
     /*
+    | The signed agent release this panel serves to nodes it upgrades (built and signed with
+    | .install/scripts/build-agent-release.sh and sign-agent-release.sh), and the release keys it is
+    | checked against: the same file the node installer pins.
+    */
+    'agent_release' => [
+        'dir' => base_path('agent/dist'),
+        'keys' => base_path('.install/pins/release-keys'),
+    ],
+
+    /*
     |--------------------------------------------------------------------------
     | Staleness Window
     |--------------------------------------------------------------------------

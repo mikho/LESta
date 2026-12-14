@@ -2,6 +2,7 @@
 
 use App\Actions\Provisioning\SignsOperationsForNode;
 use App\Contracts\OperationSigner;
+use App\Enums\ProvisioningStatus;
 use App\Models\AuditEvent;
 use App\Models\Membership;
 use App\Models\Node;
@@ -16,6 +17,7 @@ use CBOR\ByteStringObject;
 use CBOR\MapObject;
 use CBOR\NegativeIntegerObject;
 use CBOR\UnsignedIntegerObject;
+use Illuminate\Support\Facades\Queue;
 use Inertia\Testing\AssertableInertia as Assert;
 use Laravel\Passkeys\Passkey;
 
@@ -128,6 +130,18 @@ test('closing ssh needs no confirmation', function () {
     $this->actingAs($admin)->put(route('nodes.ssh-access.update', $node), ['open' => false])->assertRedirect();
 
     expect(ProvisioningOperation::query()->sole()->confirmation_required)->toBeFalse();
+});
+
+test('an operation that needs a confirmation has its deadline before the queue dispatches it, so it can be confirmed at once', function () {
+    Queue::fake();
+    $this->freezeSecond();
+
+    [, , , $operation] = awaitingSshOpen();
+
+    expect($operation->status)->toBe(ProvisioningStatus::Pending)
+        ->and($operation->deadline?->equalTo(now()->addMinutes(config('provisioning.confirmation_deadline_minutes'))))->toBeTrue();
+
+    $this->getJson(route('operations.confirmation.options', $operation))->assertOk();
 });
 
 test('a provider admin confirms with a passkey the signer accepts, and the node gets that signature', function () {

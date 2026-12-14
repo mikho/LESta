@@ -43,7 +43,6 @@ import type {
     NodeCapability,
     NodeProvisioningOperation,
     OrphanedAccountNodeIdentity,
-    UpgradeKey,
 } from '@/types';
 import type { ConfirmOperation } from '@/types/ui';
 
@@ -1140,16 +1139,12 @@ function InstalledServicesSection({ node }: { node: Node }) {
 export default function Edit({
     node,
     canManageAdminGrants,
-    upgradeKeys,
-    trustedUpgradeKey,
     upgradeHistory,
     signerUnreachableSince,
     awaitingConfirmation,
 }: {
     node: Node;
     canManageAdminGrants: boolean;
-    upgradeKeys: UpgradeKey[];
-    trustedUpgradeKey: string | null;
     upgradeHistory: AgentUpgradeHistoryEntry[];
     signerUnreachableSince: string | null;
     awaitingConfirmation: ConfirmOperation[];
@@ -1603,9 +1598,6 @@ export default function Edit({
 
                 <AgentUpgradeSection
                     node={node}
-                    upgradeKeys={upgradeKeys}
-                    trustedUpgradeKey={trustedUpgradeKey}
-                    canManageKeys={canManageAdminGrants}
                     upgradeHistory={upgradeHistory}
                 />
 

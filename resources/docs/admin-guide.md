@@ -186,23 +186,53 @@ Only one removal runs on a node at a time. When the node reports success, the pa
 
 ### Upgrading the agent
 
-The node's page has an **Agent upgrade** card. It shows the agent version the node reports, and **Upgrade agent** replaces the agent with the release this control plane carries (the newer build you got by updating the panel from git).
+The node's page has an **Agent upgrade** card. It shows the agent version the node reports, and **Upgrade agent** replaces the agent with the signed release this control plane carries (the newer build you got by updating the panel from git).
 
-The agent version the dashboard and the node page show is what the agent itself reports in its heartbeat (agents before 1.0.90 reported "1.0.0" whatever they were, because the number was never raised in the code; it is raised with every release now). The panel offers an upgrade only when the release it carries is newer than the version the node reports, and a release's version and checksum are shown only if the binary matches its release manifest.
+The agent version the dashboard and the node page show is what the agent itself reports in its heartbeat. The panel offers an upgrade only when it carries a release signed with a release key in `.install/pins/release-keys`, whose binary matches its manifest, and which is newer than the version the node reports. Otherwise the dialog says why not.
 
-A node never installs anything the panel alone asks for. The upgrade has to be **signed** with a private key that only you hold, and the node checks the signature against the public key it was installed with (`--upgrade-public-key`, see the Installation Guide). The signing happens in your browser: the private key is read there and never sent to the panel, and the panel never stores it.
+A node never installs anything the panel alone asks for. Two signatures stand between the panel and the node:
 
-1. **Make a key.** Under **Upgrade keys**, give it a name and press **Create key pair**. Your browser makes the pair, the panel keeps the public half, and you download the private half as a `.pem` file. It is shown once and cannot be recovered, so keep it somewhere safe and separate (a password manager, an offline disk). One key can serve many nodes, or you can make one per node.
-2. **Install it on the node** with the agent installer's `--upgrade-public-key` (a node installed without one refuses every upgrade), then record on the node's page which key it trusts (**Key this node trusts**).
-3. **Upgrade.** Press **Upgrade agent**, check the version and the sha256 shown (compare the sha256 with the one the build published, since it is what you are signing), choose your private key file, and press **Sign and upgrade**. Then confirm it with a passkey. The request is valid for one hour.
+- **The operation** is signed by the operation signer only after you confirm it with a passkey (see "Passkey confirmation" above).
+- **The release** is signed with the offline release key. The node pins the release keys from the checkout it was installed from (`.install/pins/release-keys`, written to `/etc/lesta/applier/release-keys` by every installer run), so the first trust comes from git, not from the panel.
 
-The node refuses an upgrade that is signed for another node, has expired, is not a newer version than the one running, or whose downloaded binary does not match the signed sha256. It keeps the previous binary, restarts its units onto the new one, and puts the previous binary back by itself if the daemon is not running the new version a minute later.
+To upgrade, press **Upgrade agent**, check the version, commit and sha256 shown against the release you signed, press **Upgrade**, then confirm with your passkey. The node downloads the release's manifest, its signature and the binary from the panel host and refuses the upgrade when:
 
-To change keys without shell access, choose **Key after the upgrade** when you upgrade: the new public key is part of what you sign, and the node switches to it once the upgrade has succeeded. The old private key can then be retired.
+- the manifest is not exactly in its one canonical form;
+- it is for another version, file or target;
+- it is not signed by a key the node pins;
+- the binary does not have the manifest's size and sha256, or does not itself report that version;
+- the version is not newer than the one running.
 
-Nodes installed before agent 1.0.90 cannot be upgraded from the panel the first time: they have no upgrade key. Run the agent installer on them once, from an updated checkout, with `--upgrade-public-key` (Installation Guide, Chapter 3); from then on the panel can upgrade them. Each upgrade is one node at a time, and the node's recent operations list shows whether it was applied or refused, with the node's reason.
+After a successful swap the node pins the release keys the manifest lists, keeps the previous binary, restarts its units onto the new one, and puts the previous binary back by itself if the daemon is not running the new version a minute later. Each upgrade is one node at a time, and the node's recent operations list shows whether it was applied or refused, with the node's reason.
 
-A browser that cannot sign with Ed25519 (older than Chrome 137, Firefox 129 or Safari 17) cannot upgrade or make keys.
+Nodes on agent 1.0.100 or older verify upgrades with the browser-held upgrade key that 1.0.101 removed, so the panel cannot upgrade them. Run an installer on them once from an updated checkout (Installation Guide, Chapter 3). That installs 1.0.101, pins the release keys and removes `/etc/lesta/agent/upgrade-public-key`. A node installed from a checkout whose `.install/pins/release-keys` is empty pins nothing and refuses upgrades from the panel until it is run again from a checkout that lists a key.
+
+### Agent releases and the release key
+
+The release key is an Ed25519 key that never touches the panel host or CI. It is kept encrypted on two USB volumes, and you sign each release with it on an offline machine.
+
+**Key ceremony** (once, and again for a rotation):
+
+1. On an offline machine (no network, booted from a live image), run `openssl genpkey -algorithm ED25519 -aes-256-cbc -out lesta-release-key.pem`. Enter the passphrase at the prompt, never on the command line.
+2. Copy `lesta-release-key.pem` to both USB volumes.
+3. Print the public key as hex: `openssl pkey -in lesta-release-key.pem -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n'`. Write it and its date on paper.
+4. Back online, add the hex as one line to `.install/pins/release-keys` in a normal commit. Nodes pin it at their next installer run.
+
+**Releasing a version:**
+
+1. Raise `agentVersion` in `agent/cmd/lesta-agent/main.go` and the artifact version in `.install/services/node-health/manifest.json`, and push.
+2. When the `agent` CI job has passed, download its `lesta-agent-release` artifact (`gh run download <run> -n lesta-agent-release -D /tmp/release`). It holds the binary, the version the binary itself reported (`VERSION`) and the commit (`COMMIT`).
+3. `.install/scripts/build-agent-release.sh --artifact /tmp/release`. It refuses unless the binary, the source and the manifest name the same version. It then puts the binary in `agent/dist`, records its sha256 in the node-health manifest and writes `agent/dist/lesta-agent-linux-amd64.manifest`.
+4. On the offline machine, with a copy of the repository and a key volume: `.install/scripts/sign-agent-release.sh --key-volume /media/usb`. Compare the version, commit and sha256 it prints with the CI run before you answer `y`. It writes `agent/dist/lesta-agent-linux-amd64.manifest.sig`.
+5. Commit the binary, the manifest, its signature and the node-health manifest, and update the panel from git. The panel now offers the release.
+
+**Rotating the release key:** do the key ceremony for the new key. Then build one release with `--release-keys FILE`, where the file lists the new key first and the old key second, and sign it with the old key. Nodes that install it pin both keys. Put the new key into `.install/pins/release-keys`, sign later releases with it, and drop the old key from both when every node has upgraded.
+
+**A stolen release key:** a thief with the key can only sign a release that a node also has to be sent, and sending it needs the operation signer and a passkey confirmation. Still, treat it as urgent:
+
+1. Do the key ceremony for a new key and replace `.install/pins/release-keys` with only the new key.
+2. Run an installer on every node from that checkout. The new pins replace the old ones.
+3. Review the signer's log for agent upgrades since the suspected time.
 
 ### Node admin delegation
 
@@ -285,5 +315,5 @@ Set them, then run `php artisan config:cache`. The page texts are drafts: have t
 1. There is no picker for which capabilities `install-selected.sh` has already detected versus what you still need to declare by hand, declaring a capability in the admin app is always a separate, manual step from actually installing it on the server (see the Installation Guide). Installing a service from the panel is not possible; uninstalling is (Chapter 5).
 2. Resellers cannot create new accounts themselves (by design, deferred).
 3. The API covers reading and changing every account resource and the platform administration in the API Guide's Chapter 5; adding and enrolling nodes, whole-node restores and members stay in the panel. The two permissions added with the audit log and webhooks (`audit_events.view_any`, `webhooks.manage`) are given to the full administrator role automatically; a custom role needs them ticked.
-4. Agent upgrades are signed per node and run one node at a time; there is no "upgrade all nodes" button, no per-node history page beyond the recent operations list, and nodes installed before agent 1.0.90 need one installer run with `--upgrade-public-key` first. The private upgrade key is never stored by the panel, so losing it means installing a new public key on the node with the installer.
+4. Agent upgrades run one node at a time; there is no "upgrade all nodes" button and no per-node history page beyond the recent operations list. Nodes on agent 1.0.100 or older need one installer run from an updated checkout before the panel can upgrade them, and a release has to be signed offline before the panel offers it.
 5. If you ever need an admin with narrower platform permissions than "everything" but don't want to build a custom role by hand through the UI, there's no bulk/preset option — every custom role starts from an empty permission set.

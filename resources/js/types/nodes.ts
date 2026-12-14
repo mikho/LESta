@@ -111,13 +111,6 @@ export type Node = {
     inventory_reported_at?: string | null;
 };
 
-export type UpgradeKey = {
-    id: string;
-    name: string;
-    public_key: string;
-    nodes: number;
-};
-
 export type AgentUpgradeHistoryEntry = {
     id: string;
     from_version: string | null;

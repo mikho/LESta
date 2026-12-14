@@ -34,6 +34,57 @@
 
 AGENT_BINARY_DEST="/var/lib/lesta/agent/bin/lesta-agent"
 AGENT_ARTIFACT_NAME="lesta-agent-linux-amd64"
+# Where the node pins the release keys node.agent-upgrade.v1 verifies a release with: root-owned,
+# in the appliers' directory, which the daemon's user cannot write (agent/internal/release).
+AGENT_RELEASE_KEYS_PATH="/etc/lesta/applier/release-keys"
+# The browser-held upgrade key agents before 1.0.101 trusted; removed on every run.
+AGENT_LEGACY_UPGRADE_KEY_PATH="/etc/lesta/agent/upgrade-public-key"
+
+# agent_release_keys_valid <file>
+# The file holds 1 to 4 distinct lines of 64 lowercase hex digits, each ended by a line feed, and
+# nothing else: the format the agent reads.
+agent_release_keys_valid() {
+    local file="$1" lines
+    [ -s "${file}" ] || return 1
+    [ "$(tail -c 1 "${file}" | od -An -c | tr -d ' ')" = '\n' ] || return 1
+    lines=$(wc -l < "${file}" | tr -d ' ')
+    [ "${lines}" -ge 1 ] && [ "${lines}" -le 4 ] || return 1
+    [ "$(grep -Ec '^[0-9a-f]{64}$' "${file}")" = "${lines}" ] || return 1
+    [ "$(sort -u "${file}" | wc -l | tr -d ' ')" = "${lines}" ]
+}
+
+# agent_pin_release_keys
+# Pins the release keys in this checkout's .install/pins/release-keys, so the first trust in an
+# agent release comes from git, not from the panel. A checkout whose file lists no key pins nothing
+# and leaves what the node has (a signed release may have rotated it since); the node then refuses
+# agent upgrades from the panel until a key is pinned. Also removes the browser-held upgrade key.
+agent_pin_release_keys() {
+    local source="${INSTALL_ROOT}/pins/release-keys"
+
+    if [ -f "${AGENT_LEGACY_UPGRADE_KEY_PATH}" ]; then
+        rm -f "${AGENT_LEGACY_UPGRADE_KEY_PATH}"
+        add_change node.health.v1 removed "${AGENT_LEGACY_UPGRADE_KEY_PATH}" "the browser-held upgrade key is no longer used"
+    fi
+
+    if [ ! -s "${source}" ]; then
+        log_info "agent_pin_release_keys: ${source} lists no release key; agent upgrades from the panel stay refused"
+        return 0
+    fi
+
+    agent_release_keys_valid "${source}" \
+        || fail_step "${EXIT_VERIFICATION_FAILURE}" release_keys_invalid "${source}" "the release keys file must hold 1 to 4 distinct lines of 64 lowercase hex digits"
+
+    if [ -f "${AGENT_RELEASE_KEYS_PATH}" ] && cmp -s "${source}" "${AGENT_RELEASE_KEYS_PATH}"; then
+        return 0
+    fi
+
+    install -d -m 0700 -o root -g root /etc/lesta/applier || fail_step "${EXIT_MUTATION_FAILURE}" mkdir_failed /etc/lesta/applier "failed to create /etc/lesta/applier"
+    install -m 0644 -o root -g root "${source}" "${AGENT_RELEASE_KEYS_PATH}.tmp" \
+        || fail_step "${EXIT_MUTATION_FAILURE}" write_failed "${AGENT_RELEASE_KEYS_PATH}" "failed to write the release keys"
+    mv -f "${AGENT_RELEASE_KEYS_PATH}.tmp" "${AGENT_RELEASE_KEYS_PATH}" \
+        || fail_step "${EXIT_MUTATION_FAILURE}" write_failed "${AGENT_RELEASE_KEYS_PATH}" "failed to move the release keys into place"
+    add_change node.health.v1 installed "${AGENT_RELEASE_KEYS_PATH}" "release keys for signed agent upgrades pinned from the checkout, mode 0644 root:root"
+}
 
 # agent_install_binary <agent_binary_src> <node_health_manifest_file>
 # Ensures the four agent directories exist with correct ownership, then
@@ -74,6 +125,8 @@ agent_install_binary() {
     # backup, cron, identity and files helper modes), so whoever can replace it owns the node.
     install -d -m 0755 -o root -g root /var/lib/lesta/agent/bin || fail_step "${EXIT_MUTATION_FAILURE}" mkdir_failed /var/lib/lesta/agent/bin "failed to create /var/lib/lesta/agent/bin"
     add_change node.health.v1 ensured /var/lib/lesta/agent "agent directories present with correct ownership"
+
+    agent_pin_release_keys
 
     expected_sha256=$(manifest_artifact_sha256 "${node_health_manifest}" "${AGENT_ARTIFACT_NAME}")
     if [ -z "${expected_sha256}" ]; then

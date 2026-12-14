@@ -39,6 +39,7 @@ import (
 	"github.com/mikho/LESta/agent/internal/catalog"
 	"github.com/mikho/LESta/agent/internal/idempotency"
 	"github.com/mikho/LESta/agent/internal/protocol"
+	"github.com/mikho/LESta/agent/internal/release"
 	"github.com/mikho/LESta/agent/internal/replay"
 )
 
@@ -145,14 +146,13 @@ func sshAccessConfig() sshaccess.Config {
 	return sshaccess.Config{ClosedPath: "/etc/lesta/firewall/ssh-closed.nft", Port: 22}
 }
 
-// agentUpgradeConfig reads the node's identity and panel address the same way the daemon does.
+// agentUpgradeConfig reads the panel address the same way the daemon does.
 func agentUpgradeConfig() agentupgrade.Config {
-	controlPlaneURL, nodeUUID, _, _ := readDaemonConfig(daemonConfigPath)
+	controlPlaneURL, _, _, _ := readDaemonConfig(daemonConfigPath)
 
 	return agentupgrade.Config{
 		BinaryPath:      "/var/lib/lesta/agent/bin/lesta-agent",
-		KeyPath:         upgradeKeyPath,
-		NodeUUID:        nodeUUID,
+		KeysPath:        release.KeysPath,
 		ControlPlaneURL: controlPlaneURL,
 		CurrentVersion:  agentVersion,
 	}

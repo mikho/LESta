@@ -1,13 +1,15 @@
 // Package agentupgrade implements node.agent-upgrade.v1: replacing the agent's own binary with a
-// newer one, asked for in the panel. It runs in the "maintenance" applier (root, no sandbox).
+// newer release, asked for in the panel. It runs in the "maintenance" applier (root, no sandbox).
 //
-// The panel is not trusted to decide what runs as root here. The node holds a public Ed25519 key,
-// installed with the node, and applies only a binary whose version, sha256, node and expiry an
-// administrator signed with the matching private key, which never reaches the panel (the browser
-// signs). A request is refused when the key is missing, the signature does not verify, the node
-// is another one, the request has expired, the version is not newer than the running one, or the
-// downloaded bytes do not match the signed sha256. A signed request may carry the next public key,
-// which replaces the current one after a successful swap (key rotation without shell access).
+// The panel is not trusted to decide what runs as root here. The operation itself is signed by
+// the operation signer after an administrator confirmed it with a passkey; the binary must in
+// addition be a release signed with an offline release key the node pins in
+// /etc/lesta/applier/release-keys, written by the node installer from the repository. The node
+// downloads the release's manifest, its signature and the binary from the panel host, and applies
+// the binary only when the manifest is canonical, names the version asked for, is signed by a
+// pinned key, and the binary has the manifest's size and sha256 and reports that version itself.
+// After the swap the node pins the release keys the manifest lists, which is how release keys
+// rotate.
 //
 // The swap keeps the previous binary as <binary>.previous, and a transient systemd timer restarts
 // the agent's units onto the new binary after this result has been reported, then restores the
@@ -19,7 +21,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -38,45 +39,38 @@ import (
 	"github.com/mikho/LESta/agent/internal/atomicfile"
 	"github.com/mikho/LESta/agent/internal/idempotency"
 	"github.com/mikho/LESta/agent/internal/protocol"
+	"github.com/mikho/LESta/agent/internal/release"
 )
 
 const (
-	// MessagePrefix starts every signed message, so a signature made for this purpose can never be
-	// replayed as anything else.
-	MessagePrefix = "lesta-agent-upgrade/v1"
-
-	// maxBinaryBytes bounds the download.
-	maxBinaryBytes = 64 << 20
-
-	// maxLifetime bounds how long before expiry a request may be signed.
-	maxLifetime = 24 * time.Hour
+	// Component, Target and File are what this node asks a release manifest to be.
+	Component = "agent"
+	Target    = "linux-amd64"
+	File      = "lesta-agent-linux-amd64"
 )
 
 var (
-	versionPattern = regexp.MustCompile(`^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,6}$`)
-	sha256Pattern  = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	pathPattern    = regexp.MustCompile(`^/agent/v1/agent-binary$`)
-	tokenPattern   = regexp.MustCompile(`^[A-Za-z0-9._~+/=-]{20,200}$`)
+	pathPattern  = regexp.MustCompile(`^/agent/v1/agent-release$`)
+	tokenPattern = regexp.MustCompile(`^[A-Za-z0-9._~+/=-]{20,200}$`)
 )
 
 // Config is the capability's configuration.
 type Config struct {
 	// BinaryPath is the installed agent binary (production: /var/lib/lesta/agent/bin/lesta-agent).
 	BinaryPath string
-	// KeyPath holds the node's public upgrade key, base64 of the 32 raw bytes.
-	KeyPath string
-	// NodeUUID is this node's own identity, as the panel knows it.
-	NodeUUID string
+	// KeysPath holds the release keys the node pins (production: release.KeysPath).
+	KeysPath string
 	// ControlPlaneURL is the panel's address; the download must come from its host over https.
 	ControlPlaneURL string
 	// CurrentVersion is the running agent's version.
 	CurrentVersion string
-	// Client fetches the binary; nil means a client with a timeout that never follows redirects.
+	// LoadKeys reads the pinned release keys; nil uses release.LoadKeys, which requires a
+	// root-owned file.
+	LoadKeys func(path string) ([]ed25519.PublicKey, error)
+	// Client fetches the release; nil means a client with a timeout that never follows redirects.
 	Client *http.Client
 	// AllowInsecureHTTP lets tests download from a plain http server.
 	AllowInsecureHTTP bool
-	// Now is the clock; nil means time.Now.
-	Now func() time.Time
 	// RunVersion runs a binary's "version" command; nil runs it for real.
 	RunVersion func(ctx context.Context, binary string) (string, error)
 	// Schedule arranges the restart onto the new binary and the rollback check after this result
@@ -86,18 +80,8 @@ type Config struct {
 
 type payload struct {
 	Version       string `json:"version"`
-	SHA256        string `json:"sha256"`
-	NodeUUID      string `json:"node_uuid"`
-	ExpiresAt     int64  `json:"expires_at"`
-	NextPublicKey string `json:"next_public_key"`
-	Signature     string `json:"signature"`
-	DownloadURL   string `json:"download_url"`
+	ReleaseURL    string `json:"release_url"`
 	DownloadToken string `json:"download_token"`
-}
-
-// SignedMessage is the exact byte string the administrator signs. The browser builds the same one.
-func SignedMessage(nodeUUID, version, sha256Hex string, expiresAt int64, nextPublicKey string) []byte {
-	return []byte(strings.Join([]string{MessagePrefix, nodeUUID, version, sha256Hex, strconv.FormatInt(expiresAt, 10), nextPublicKey}, "\n"))
 }
 
 // AgentUpgradeCapability applies node.agent-upgrade.v1 operations.
@@ -108,8 +92,8 @@ type AgentUpgradeCapability struct {
 
 // New returns the capability.
 func New(cfg Config) *AgentUpgradeCapability {
-	if cfg.Now == nil {
-		cfg.Now = time.Now
+	if cfg.LoadKeys == nil {
+		cfg.LoadKeys = release.LoadKeys
 	}
 
 	if cfg.RunVersion == nil {
@@ -151,10 +135,9 @@ func (e *ValidationError) Error() string {
 }
 
 // ValidatePayload runs every check this capability makes on an operation's payload before it
-// touches the system, and nothing that depends on the node: the signature against the node's
-// pinned key, the node identity, the expiry against the clock, the running version and the
-// download address's host and scheme are checked in Apply. The operation signer calls it before
-// signing.
+// touches the system, and nothing that depends on the node: the pinned release keys, the running
+// version and the download address's host and scheme are checked in Apply. The operation signer
+// calls it before signing.
 func ValidatePayload(operation protocol.Operation, resourceID string, raw json.RawMessage) error {
 	p, verr := parsePayload(operation, raw)
 	if verr != nil {
@@ -162,10 +145,6 @@ func ValidatePayload(operation protocol.Operation, resourceID string, raw json.R
 	}
 
 	if verr := checkShape(p); verr != nil {
-		return verr
-	}
-
-	if verr := checkDownloadShape(p); verr != nil {
 		return verr
 	}
 
@@ -189,36 +168,16 @@ func parsePayload(operation protocol.Operation, raw json.RawMessage) (payload, *
 	return p, nil
 }
 
-// checkShape runs the checks on the signed fields that need no key: their formats.
+// checkShape runs the checks that need no configuration: the version's form, and that the
+// address is the release endpoint with no query and the token has the right form.
 func checkShape(p payload) *ValidationError {
-	if !versionPattern.MatchString(p.Version) {
-		return &ValidationError{Code: "invalid_version", Message: "the version must look like 1.2.3"}
+	if !release.VersionPattern.MatchString(p.Version) {
+		return &ValidationError{Code: "invalid_version", Message: "the version must be three numbers 0 to 99999 without leading zeros"}
 	}
 
-	if !sha256Pattern.MatchString(p.SHA256) {
-		return &ValidationError{Code: "invalid_sha256", Message: "the sha256 must be 64 lowercase hex characters"}
-	}
-
-	if p.NextPublicKey != "" {
-		if _, err := decodeKey(p.NextPublicKey); err != nil {
-			return &ValidationError{Code: "invalid_next_key", Message: err.Error()}
-		}
-	}
-
-	signature, err := base64.StdEncoding.DecodeString(p.Signature)
-	if err != nil || len(signature) != ed25519.SignatureSize {
-		return &ValidationError{Code: "invalid_signature", Message: "the signature must be the base64 of a 64 byte Ed25519 signature"}
-	}
-
-	return nil
-}
-
-// checkDownloadShape is the part of downloadSource that needs no configuration: the address is
-// the agent binary endpoint with no query, and the token has the right form.
-func checkDownloadShape(p payload) *ValidationError {
-	target, err := url.Parse(p.DownloadURL)
-	if err != nil || target.Host == "" || target.RawQuery != "" || !pathPattern.MatchString(target.Path) {
-		return &ValidationError{Code: "invalid_download", Message: "the download address is not the control plane's agent binary address"}
+	target, err := url.Parse(p.ReleaseURL)
+	if err != nil || target.Host == "" || target.RawQuery != "" || target.Fragment != "" || !pathPattern.MatchString(target.Path) {
+		return &ValidationError{Code: "invalid_download", Message: "the release address is not the control plane's agent release address"}
 	}
 
 	if !tokenPattern.MatchString(p.DownloadToken) {
@@ -234,21 +193,40 @@ func (c *AgentUpgradeCapability) apply(ctx context.Context, op protocol.Operatio
 		return c.reject(op, verr.Code, verr.Message)
 	}
 
-	publicKey, err := c.loadKey()
+	if verr := checkShape(p); verr != nil {
+		return c.reject(op, verr.Code, verr.Message)
+	}
+
+	if compareVersions(p.Version, c.cfg.CurrentVersion) <= 0 {
+		return c.reject(op, "not_newer", fmt.Sprintf("version %s is not newer than the running %s; downgrades are refused", p.Version, c.cfg.CurrentVersion))
+	}
+
+	pinned, err := c.cfg.LoadKeys(c.cfg.KeysPath)
 	if err != nil {
-		return c.reject(op, "upgrade_key_missing", err.Error())
+		return c.reject(op, "release_keys_missing", err.Error())
 	}
 
-	if code, msg := c.check(p, publicKey); code != "" {
-		return c.reject(op, code, msg)
-	}
-
-	source, err := c.downloadSource(p)
+	source, err := c.releaseSource(p)
 	if err != nil {
 		return c.reject(op, "invalid_download", err.Error())
 	}
 
-	staged, err := c.download(ctx, source, p)
+	manifestBytes, err := c.fetch(ctx, source, "manifest", p.DownloadToken, release.MaxManifestBytes)
+	if err != nil {
+		return c.fail(op, "download_failed", err.Error())
+	}
+
+	signature, err := c.fetch(ctx, source, "manifest.sig", p.DownloadToken, release.SignatureSize)
+	if err != nil {
+		return c.fail(op, "download_failed", err.Error())
+	}
+
+	manifest, err := release.Verify(manifestBytes, signature, pinned, release.Expect{Component: Component, Version: p.Version, Target: Target, File: File})
+	if err != nil {
+		return c.reject(op, "release_rejected", err.Error())
+	}
+
+	staged, err := c.download(ctx, source, p.DownloadToken, manifest)
 	if err != nil {
 		return c.fail(op, "download_failed", err.Error())
 	}
@@ -264,72 +242,17 @@ func (c *AgentUpgradeCapability) apply(ctx context.Context, op protocol.Operatio
 		return c.fail(op, "swap_failed", err.Error())
 	}
 
-	if p.NextPublicKey != "" {
-		if err := atomicfile.Write(c.cfg.KeyPath, []byte(p.NextPublicKey+"\n"), 0o644); err != nil {
-			return c.fail(op, "key_rotation_failed", err.Error())
-		}
+	if err := atomicfile.Write(c.cfg.KeysPath, release.EncodeKeys(manifest.ReleaseKeys), 0o644); err != nil {
+		return c.fail(op, "release_keys_not_written", err.Error())
 	}
 
 	if err := c.cfg.Schedule(c.cfg.BinaryPath, p.Version); err != nil {
 		return c.fail(op, "restart_not_scheduled", err.Error())
 	}
 
-	data, _ := json.Marshal(map[string]any{"from": c.cfg.CurrentVersion, "to": p.Version, "sha256": p.SHA256, "key_rotated": p.NextPublicKey != ""})
+	data, _ := json.Marshal(map[string]any{"from": c.cfg.CurrentVersion, "to": p.Version, "sha256": manifest.SHA256, "commit": manifest.Commit})
 
-	return c.envelope(op, protocol.StatusApplied, p.Version+":"+p.SHA256, nil, data)
-}
-
-func (c *AgentUpgradeCapability) loadKey() (ed25519.PublicKey, error) {
-	raw, err := os.ReadFile(c.cfg.KeyPath)
-	if err != nil {
-		return nil, errors.New("this node has no upgrade key; install one with the node installer's --upgrade-public-key")
-	}
-
-	return decodeKey(strings.TrimSpace(string(raw)))
-}
-
-func decodeKey(encoded string) (ed25519.PublicKey, error) {
-	raw, err := base64.StdEncoding.DecodeString(encoded)
-	if err != nil || len(raw) != ed25519.PublicKeySize {
-		return nil, errors.New("an upgrade key must be the base64 of a 32 byte Ed25519 public key")
-	}
-
-	return ed25519.PublicKey(raw), nil
-}
-
-// check runs every test that does not touch the network or the disk and returns an error code
-// and message, or "" when the request is acceptable.
-func (c *AgentUpgradeCapability) check(p payload, key ed25519.PublicKey) (string, string) {
-	if verr := checkShape(p); verr != nil {
-		return verr.Code, verr.Message
-	}
-
-	signature, _ := base64.StdEncoding.DecodeString(p.Signature)
-
-	if !ed25519.Verify(key, SignedMessage(p.NodeUUID, p.Version, p.SHA256, p.ExpiresAt, p.NextPublicKey), signature) {
-		return "signature_mismatch", "the signature does not verify against this node's upgrade key"
-	}
-
-	if p.NodeUUID != c.cfg.NodeUUID || c.cfg.NodeUUID == "" {
-		return "wrong_node", "the request is signed for another node"
-	}
-
-	now := c.cfg.Now()
-	expires := time.Unix(p.ExpiresAt, 0)
-
-	if !expires.After(now) {
-		return "expired", "the signed request has expired"
-	}
-
-	if expires.After(now.Add(maxLifetime)) {
-		return "lifetime_too_long", "the signed request is valid for longer than 24 hours"
-	}
-
-	if compareVersions(p.Version, c.cfg.CurrentVersion) <= 0 {
-		return "not_newer", fmt.Sprintf("version %s is not newer than the running %s; downgrades are refused", p.Version, c.cfg.CurrentVersion)
-	}
-
-	return "", ""
+	return c.envelope(op, protocol.StatusApplied, p.Version+":"+manifest.SHA256, nil, data)
 }
 
 // compareVersions compares two X.Y.Z versions numerically; an unparseable one sorts lowest.
@@ -364,28 +287,23 @@ func parseVersion(v string) [3]int {
 	return out
 }
 
-// downloadSource checks the address is the panel's own binary endpoint over https.
-func (c *AgentUpgradeCapability) downloadSource(p payload) (*url.URL, error) {
-	target, err := url.Parse(p.DownloadURL)
+// releaseSource checks the address is the panel's own release endpoint over https.
+func (c *AgentUpgradeCapability) releaseSource(p payload) (*url.URL, error) {
+	target, err := url.Parse(p.ReleaseURL)
 	control, cpErr := url.Parse(c.cfg.ControlPlaneURL)
 
-	if err != nil || cpErr != nil || target.Host == "" || target.Host != control.Host || target.RawQuery != "" || !pathPattern.MatchString(target.Path) {
-		return nil, errors.New("the download address is not the control plane's agent binary address")
+	if err != nil || cpErr != nil || target.Host == "" || target.Host != control.Host {
+		return nil, errors.New("the release address is not on the control plane's host")
 	}
 
 	if target.Scheme != "https" && !(c.cfg.AllowInsecureHTTP && target.Scheme == "http") {
-		return nil, errors.New("the download address must use https")
-	}
-
-	if !tokenPattern.MatchString(p.DownloadToken) {
-		return nil, errors.New("the download token is not valid")
+		return nil, errors.New("the release address must use https")
 	}
 
 	return target, nil
 }
 
-// download fetches the binary into the binary's own (root-owned) directory and checks its sha256.
-func (c *AgentUpgradeCapability) download(ctx context.Context, source *url.URL, p payload) (string, error) {
+func (c *AgentUpgradeCapability) get(ctx context.Context, source *url.URL, name, token string) (*http.Response, error) {
 	client := c.cfg.Client
 	if client == nil {
 		client = &http.Client{Timeout: 10 * time.Minute}
@@ -394,23 +312,58 @@ func (c *AgentUpgradeCapability) download(ctx context.Context, source *url.URL, 
 	noRedirects := *client
 	noRedirects.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, source.String(), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, source.JoinPath(name).String(), nil)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 
-	req.Header.Set("Authorization", "Bearer "+p.DownloadToken)
+	req.Header.Set("Authorization", "Bearer "+token)
 
 	resp, err := noRedirects.Do(req)
+	if err != nil {
+		return nil, err
+	}
+
+	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+
+		return nil, fmt.Errorf("the control plane answered %d for the release's %s", resp.StatusCode, name)
+	}
+
+	return resp, nil
+}
+
+// fetch reads one small release file: at most limit bytes, and exactly limit when it is the
+// signature.
+func (c *AgentUpgradeCapability) fetch(ctx context.Context, source *url.URL, name, token string, limit int) ([]byte, error) {
+	resp, err := c.get(ctx, source, name, token)
+	if err != nil {
+		return nil, err
+	}
+
+	defer resp.Body.Close()
+
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, int64(limit)+1))
+	if err != nil {
+		return nil, err
+	}
+
+	if len(raw) > limit {
+		return nil, fmt.Errorf("the release's %s is larger than %d bytes", name, limit)
+	}
+
+	return raw, nil
+}
+
+// download fetches the binary into the binary's own (root-owned) directory and checks it has the
+// manifest's size and sha256.
+func (c *AgentUpgradeCapability) download(ctx context.Context, source *url.URL, token string, manifest release.Manifest) (string, error) {
+	resp, err := c.get(ctx, source, "binary", token)
 	if err != nil {
 		return "", err
 	}
 
 	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("the control plane answered %d", resp.StatusCode)
-	}
 
 	file, err := os.CreateTemp(filepath.Dir(c.cfg.BinaryPath), ".upgrade-*.tmp")
 	if err != nil {
@@ -418,7 +371,7 @@ func (c *AgentUpgradeCapability) download(ctx context.Context, source *url.URL, 
 	}
 
 	hash := sha256.New()
-	written, copyErr := io.Copy(io.MultiWriter(file, hash), io.LimitReader(resp.Body, maxBinaryBytes+1))
+	written, copyErr := io.Copy(io.MultiWriter(file, hash), io.LimitReader(resp.Body, manifest.Size+1))
 	closeErr := file.Close()
 
 	fail := func(err error) (string, error) {
@@ -435,12 +388,12 @@ func (c *AgentUpgradeCapability) download(ctx context.Context, source *url.URL, 
 		return fail(closeErr)
 	}
 
-	if written > maxBinaryBytes {
-		return fail(errors.New("the binary is larger than the allowed size"))
+	if written != manifest.Size {
+		return fail(fmt.Errorf("the binary is not the manifest's %d bytes", manifest.Size))
 	}
 
-	if hex.EncodeToString(hash.Sum(nil)) != p.SHA256 {
-		return fail(errors.New("the downloaded binary does not match the signed sha256"))
+	if hex.EncodeToString(hash.Sum(nil)) != manifest.SHA256 {
+		return fail(errors.New("the downloaded binary does not match the manifest's sha256"))
 	}
 
 	if err := os.Chmod(file.Name(), 0o755); err != nil {

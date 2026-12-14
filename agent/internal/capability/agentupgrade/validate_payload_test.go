@@ -11,13 +11,11 @@ import (
 
 const validateResourceID = "00000000-0000-4000-8000-000000000001"
 
-func TestValidatePayloadAcceptsASignedRequest(t *testing.T) {
+func TestValidatePayloadAcceptsARequest(t *testing.T) {
 	f := newFixture(t)
 
-	for _, mutate := range []func(*payload){nil, func(p *payload) { p.NextPublicKey = strings.Repeat("A", 43) + "=" }} {
-		if err := ValidatePayload(protocol.OperationUpdate, validateResourceID, f.request(mutate).Payload); err != nil {
-			t.Error(err)
-		}
+	if err := ValidatePayload(protocol.OperationUpdate, validateResourceID, f.request(nil).Payload); err != nil {
+		t.Error(err)
 	}
 }
 
@@ -32,12 +30,12 @@ func TestValidatePayloadRefusesHostilePayloadsWithApplysCode(t *testing.T) {
 	}{
 		{"version", func(p *payload) { p.Version = "1.0.90\n" }, "invalid_version"},
 		{"version path", func(p *payload) { p.Version = "../1.0.90" }, "invalid_version"},
-		{"sha256", func(p *payload) { p.SHA256 = strings.ToUpper(p.SHA256) }, "invalid_sha256"},
-		{"next key", func(p *payload) { p.NextPublicKey = "not base64\x00" }, "invalid_next_key"},
-		{"signature", func(p *payload) { p.Signature = long }, "invalid_signature"},
-		{"download path", func(p *payload) { p.DownloadURL = f.server.URL + "/agent/v1/../agent-binary" }, "invalid_download"},
-		{"download query", func(p *payload) { p.DownloadURL += "?x=1" }, "invalid_download"},
-		{"download no host", func(p *payload) { p.DownloadURL = "/agent/v1/agent-binary" }, "invalid_download"},
+		{"version leading zero", func(p *payload) { p.Version = "1.0.090" }, "invalid_version"},
+		{"release path", func(p *payload) { p.ReleaseURL = f.server.URL + "/agent/v1/../agent-release" }, "invalid_download"},
+		{"release subpath", func(p *payload) { p.ReleaseURL += "/binary" }, "invalid_download"},
+		{"release query", func(p *payload) { p.ReleaseURL += "?x=1" }, "invalid_download"},
+		{"release fragment", func(p *payload) { p.ReleaseURL += "#x" }, "invalid_download"},
+		{"release no host", func(p *payload) { p.ReleaseURL = "/agent/v1/agent-release" }, "invalid_download"},
 		{"token newline", func(p *payload) { p.DownloadToken = token + "\n" }, "invalid_download"},
 		{"token long", func(p *payload) { p.DownloadToken = long }, "invalid_download"},
 	} {

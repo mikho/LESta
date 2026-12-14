@@ -112,15 +112,13 @@ ENROLLMENT_TOKEN=""
 # The result public key the panel accepted at the last enrollment.
 RESULT_KEY_ENROLLED=/etc/lesta/applier/result-key.enrolled
 CONTROL_PLANE_URL=""
-UPGRADE_PUBLIC_KEY=""
 REKEY_FILE=""
-UPGRADE_PUBLIC_KEY_PATH="/etc/lesta/agent/upgrade-public-key"
 
 # --- usage / argument parsing ----------------------------------------------
 
 usage() {
     cat <<'USAGE' >&2
-Usage: LESTA_ENROLLMENT_TOKEN=<token> install.sh --dry-run|--apply|--version --node-uuid <uuid> --control-plane-url <url> [--upgrade-public-key <key>] [--yes] [--help]
+Usage: LESTA_ENROLLMENT_TOKEN=<token> install.sh --dry-run|--apply|--version --node-uuid <uuid> --control-plane-url <url> [--yes] [--help]
        install.sh --rekey-operation-keys <file> --yes
 
   --dry-run             Run preflight and report what would change. No mutation.
@@ -128,9 +126,6 @@ Usage: LESTA_ENROLLMENT_TOKEN=<token> install.sh --dry-run|--apply|--version --n
   --version             Print installer version and exit.
   --node-uuid           The node's own uuid, matching the Node record created on the control plane.
   --control-plane-url   The base URL of the control plane, https only, e.g. https://panel.example.
-  --upgrade-public-key  The base64 Ed25519 public key this node trusts for agent upgrades signed in the
-                        panel (node.agent-upgrade.v1). Without one the node refuses every upgrade
-                        request; later keys arrive inside signed upgrades. Safe to repeat.
   --enrollment-token    Deprecated: any local user can read a command line while it runs. Pass the
                         token in LESTA_ENROLLMENT_TOKEN instead.
 
@@ -190,9 +185,7 @@ parse_args() {
                 shift 2
                 ;;
             --upgrade-public-key)
-                [ "$#" -ge 2 ] || fail_invocation "--upgrade-public-key requires a value"
-                UPGRADE_PUBLIC_KEY="$2"
-                shift 2
+                fail_invocation "--upgrade-public-key is gone: agent upgrades are verified with the release keys in .install/pins/release-keys, which every run pins"
                 ;;
             --rekey-operation-keys)
                 [ -z "${MODE}" ] || fail_invocation "--rekey-operation-keys runs on its own, without --dry-run/--apply/--version"
@@ -214,27 +207,6 @@ parse_args() {
                 ;;
         esac
     done
-}
-
-# validate_upgrade_public_key: the base64 of exactly 32 bytes (an Ed25519 public key), or empty.
-validate_upgrade_public_key() {
-    [ -z "${UPGRADE_PUBLIC_KEY}" ] && return 0
-    printf '%s' "${UPGRADE_PUBLIC_KEY}" | grep -Eq '^[A-Za-z0-9+/]{43}=$' || return 1
-    [ "$(printf '%s' "${UPGRADE_PUBLIC_KEY}" | base64 -d 2>/dev/null | wc -c | tr -d ' ')" = "32" ]
-}
-
-# install_upgrade_public_key writes the key the node trusts for agent upgrades (root-owned, world-readable:
-# it is public). Nothing is written without --upgrade-public-key, so a re-run never drops a key.
-install_upgrade_public_key() {
-    [ -n "${UPGRADE_PUBLIC_KEY}" ] || return 0
-
-    printf '%s\n' "${UPGRADE_PUBLIC_KEY}" > "${UPGRADE_PUBLIC_KEY_PATH}.tmp" \
-        || fail_step "${EXIT_MUTATION_FAILURE}" write_failed "${UPGRADE_PUBLIC_KEY_PATH}" "failed to write the upgrade public key"
-    chmod 0644 "${UPGRADE_PUBLIC_KEY_PATH}.tmp"
-    chown root:root "${UPGRADE_PUBLIC_KEY_PATH}.tmp"
-    mv -f "${UPGRADE_PUBLIC_KEY_PATH}.tmp" "${UPGRADE_PUBLIC_KEY_PATH}" \
-        || fail_step "${EXIT_MUTATION_FAILURE}" write_failed "${UPGRADE_PUBLIC_KEY_PATH}" "failed to move the upgrade public key into place"
-    add_change "${AGENT_DAEMON_CAPABILITY}" installed "${UPGRADE_PUBLIC_KEY_PATH}" "public key for signed agent upgrades, mode 0644 root:root"
 }
 
 # --node-uuid's own sinks (json_kv_str in lib/enrollment.sh and lib/daemon.sh) already
@@ -271,9 +243,6 @@ validate_args() {
         fail_invocation "--node-uuid is required and must be a valid uuid (got: '${NODE_UUID}')"
     fi
 
-    if ! validate_upgrade_public_key; then
-        fail_invocation "--upgrade-public-key must be the base64 of a 32 byte Ed25519 public key"
-    fi
     [ -n "${ENROLLMENT_TOKEN}" ] || ENROLLMENT_TOKEN="${LESTA_ENROLLMENT_TOKEN:-}"
     [ -n "${ENROLLMENT_TOKEN}" ] || fail_invocation "LESTA_ENROLLMENT_TOKEN is required"
     [ -n "${CONTROL_PLANE_URL}" ] || fail_invocation "--control-plane-url is required"
@@ -343,6 +312,7 @@ emit_dry_run_result_and_exit() {
     add_change base.os.v1 would_ensure /etc/lesta "base directories and lesta/lesta-agent identity would be created or verified; install-state classification: ${install_state}"
     add_change node.health.v1 would_install "${AGENT_BINARY_DEST}" "vendored agent binary would be checksum-verified and copied into place (a no-op if node-health already installed it)"
     add_change "${AGENT_DAEMON_CAPABILITY}" would_ensure /etc/lesta/applier/result.key "the key the appliers sign results with would be created (root only, mode 0400) unless it is already there; the panel learns its public half at enrollment"
+    add_change node.health.v1 would_install "${AGENT_RELEASE_KEYS_PATH}" "the release keys in .install/pins/release-keys would be pinned for agent upgrades (nothing when it lists none)"
     add_change "${AGENT_DAEMON_CAPABILITY}" would_enroll "/etc/lesta/agent/node-credential" "this node would exchange its enrollment token for a long-lived node credential against ${CONTROL_PLANE_URL}/agent/v1/enroll, unless a credential is already present"
     add_change "${AGENT_DAEMON_CAPABILITY}" would_install "${DAEMON_UNIT_PATH}" "the lesta-agent-daemon systemd unit would be written, enabled, and started, then health-probed via systemctl; any sudo rule an earlier installer wrote would be removed (the root applier does the privileged work). No firewall phase runs: this service's own manifest declares no ports"
 
@@ -543,7 +513,6 @@ bootstrap_agent_daemon() {
     daemon_write_config "${CONTROL_PLANE_URL}" "${NODE_UUID}" 60 "1"
     add_change "${AGENT_DAEMON_CAPABILITY}" ensured "${DAEMON_CONFIG_PATH}" "daemon config written, mode 0640 lesta-agent:lesta"
 
-    install_upgrade_public_key
 
     daemon_install_systemd_unit
     add_change "${AGENT_DAEMON_CAPABILITY}" installed "${DAEMON_UNIT_PATH}" "systemd unit written"

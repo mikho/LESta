@@ -1,0 +1,108 @@
+{
+    "cases": [
+        {
+            "name": "valid",
+            "manifest": "lesta-release-v1\ncomponent=agent\nversion=1.0.101\ntarget=linux-amd64\ncommit=abababababababababababababababababababab\nfile=lesta-agent-linux-amd64\nsize=14055554\nsha256=0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f\nrelease_keys=ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c,3b6a27bcceb6a42d62a3a8d02a6f0d73653215771de243a63ac048a18b59da29\n",
+            "signature": "j1BgOzI+cxh1Dlj7tkgAYf6OX5qAQAYOs9+GyHz8hF+fKhEMyLbhHnyJ5mBVW1gmMOkHwizF/TjTpzXu1rxHDw==",
+            "valid": true
+        },
+        {
+            "name": "carriage return",
+            "manifest": "lesta-release-v1\r\ncomponent=agent\r\nversion=1.0.101\r\ntarget=linux-amd64\r\ncommit=abababababababababababababababababababab\r\nfile=lesta-agent-linux-amd64\r\nsize=14055554\r\nsha256=0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f\r\nrelease_keys=ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c,3b6a27bcceb6a42d62a3a8d02a6f0d73653215771de243a63ac048a18b59da29\r\n",
+            "signature": "Ix/9TqgBPjVInDP4kugm+Gv/bl+A4GehLCfCSyoyHHwLNL09kMoT7VbJFOGNmWCZMrGkyczzfsrBis7g1RXxAw==",
+            "valid": false
+        },
+        {
+            "name": "extra line",
+            "manifest": "lesta-release-v1\ncomponent=agent\nversion=1.0.101\ntarget=linux-amd64\ncommit=abababababababababababababababababababab\nfile=lesta-agent-linux-amd64\nsize=14055554\nsha256=0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f\nrelease_keys=ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c,3b6a27bcceb6a42d62a3a8d02a6f0d73653215771de243a63ac048a18b59da29\nnote=x\n",
+            "signature": "MZlFt2l8S2vz/IGGfA3xQ9B1LqLBZcO2rD+kfYzpx/IQO307fBUugH888ZxgGmEW7CudPVGW5vO8JMdu2NyICw==",
+            "valid": false
+        },
+        {
+            "name": "swapped lines",
+            "manifest": "lesta-release-v1\nversion=1.0.101\ncomponent=agent\ntarget=linux-amd64\ncommit=abababababababababababababababababababab\nfile=lesta-agent-linux-amd64\nsize=14055554\nsha256=0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f\nrelease_keys=ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c,3b6a27bcceb6a42d62a3a8d02a6f0d73653215771de243a63ac048a18b59da29\n",
+            "signature": "H1WxeTgW6KbbWxxoglrr9AbhrQ2FGdzLBEt9LvJqYcBCuLwSrMZVoDAa+BbmDpug1Wl6kU3TQu4FmMbvKqujDg==",
+            "valid": false
+        },
+        {
+            "name": "no final line feed",
+            "manifest": "lesta-release-v1\ncomponent=agent\nversion=1.0.101\ntarget=linux-amd64\ncommit=abababababababababababababababababababab\nfile=lesta-agent-linux-amd64\nsize=14055554\nsha256=0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f\nrelease_keys=ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c,3b6a27bcceb6a42d62a3a8d02a6f0d73653215771de243a63ac048a18b59da29",
+            "signature": "7BCc4YCVTGIjbjiUrdiphXnhCLUMWG2Ct/i5inRqgmMCeukMMWDNYVgDz2e4hLT3bJEtrFy2wEP+17fRQ/kkBg==",
+            "valid": false
+        },
+        {
+            "name": "uppercase hex",
+            "manifest": "lesta-release-v1\ncomponent=agent\nversion=1.0.101\ntarget=linux-amd64\ncommit=abababababababababababababababababababab\nfile=lesta-agent-linux-amd64\nsize=14055554\nsha256=0F0F0F0F0F0F0F0F0F0F0F0F0F0F0F0F0F0F0F0F0F0F0F0F0F0F0F0F0F0F0F0F\nrelease_keys=ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c,3b6a27bcceb6a42d62a3a8d02a6f0d73653215771de243a63ac048a18b59da29\n",
+            "signature": "XqBtITLB/lMBj9NRqT0hH+tn7CnX2CQ17BMU2II1jXNFcUUfwuUSHPyEtJ9jzWRj3Qzd0LSEtb3oBC9BtQUmDA==",
+            "valid": false
+        },
+        {
+            "name": "leading zero",
+            "manifest": "lesta-release-v1\ncomponent=agent\nversion=1.0.0101\ntarget=linux-amd64\ncommit=abababababababababababababababababababab\nfile=lesta-agent-linux-amd64\nsize=14055554\nsha256=0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f\nrelease_keys=ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c,3b6a27bcceb6a42d62a3a8d02a6f0d73653215771de243a63ac048a18b59da29\n",
+            "signature": "oRqwKbi21TxJgmmuwjYHZ8XKT/UWqXbq44ymzwMMZtEkQA1fQsjB74y+wnYtQesNeXt6rHn87dTPOVMTeKbTDA==",
+            "valid": false
+        },
+        {
+            "name": "version above 99999",
+            "manifest": "lesta-release-v1\ncomponent=agent\nversion=1.0.100000\ntarget=linux-amd64\ncommit=abababababababababababababababababababab\nfile=lesta-agent-linux-amd64\nsize=14055554\nsha256=0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f\nrelease_keys=ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c,3b6a27bcceb6a42d62a3a8d02a6f0d73653215771de243a63ac048a18b59da29\n",
+            "signature": "s3fg8d2McdIIuV05FePA4NI2b/YxWk/I95+6mX2ORuWF0624joGpo3sKG7Q4ZZrtO9vnObtH07wOmNPBW5z2CQ==",
+            "valid": false
+        },
+        {
+            "name": "five release keys",
+            "manifest": "lesta-release-v1\ncomponent=agent\nversion=1.0.101\ntarget=linux-amd64\ncommit=abababababababababababababababababababab\nfile=lesta-agent-linux-amd64\nsize=14055554\nsha256=0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f\nrelease_keys=ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c,3b6a27bcceb6a42d62a3a8d02a6f0d73653215771de243a63ac048a18b59da29,1111111111111111111111111111111111111111111111111111111111111111,2222222222222222222222222222222222222222222222222222222222222222,3333333333333333333333333333333333333333333333333333333333333333\n",
+            "signature": "bNE9AJRKJz5sdSJ/LqB6TftL+/o89itzrLyiCxUcm6wvA1xjKZhoP1wzcIcuAscvoizkJ34kHfEEG4Po8zBiBw==",
+            "valid": false
+        },
+        {
+            "name": "no release keys",
+            "manifest": "lesta-release-v1\ncomponent=agent\nversion=1.0.101\ntarget=linux-amd64\ncommit=abababababababababababababababababababab\nfile=lesta-agent-linux-amd64\nsize=14055554\nsha256=0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f\nrelease_keys=\n",
+            "signature": "ucHSUWOm9qoBEPupgZgNXbNW0QPNAH1QKW76LuTjdOhaZCK0qFoYkWKgttbP0w+AWfzwAnOwm6QKtFLWN/pWBg==",
+            "valid": false
+        },
+        {
+            "name": "duplicate key",
+            "manifest": "lesta-release-v1\ncomponent=agent\nversion=1.0.101\ntarget=linux-amd64\ncommit=abababababababababababababababababababab\nfile=lesta-agent-linux-amd64\nsize=14055554\nsha256=0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f\nrelease_keys=ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c,ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c\n",
+            "signature": "4mOKFg2h5+5m/hubT4Hjdi5qMqYP5EOJwsJc5j5q97xn3v7O9vKyJI32lMCk9CewIk0blpVuXpJPhh6HOxixBg==",
+            "valid": false
+        },
+        {
+            "name": "size leading zero",
+            "manifest": "lesta-release-v1\ncomponent=agent\nversion=1.0.101\ntarget=linux-amd64\ncommit=abababababababababababababababababababab\nfile=lesta-agent-linux-amd64\nsize=014055554\nsha256=0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f\nrelease_keys=ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c,3b6a27bcceb6a42d62a3a8d02a6f0d73653215771de243a63ac048a18b59da29\n",
+            "signature": "l+NcL5PzGxobFg54Y/nQ+l4Ezxe5NL4ue3SDk8UvzhfuebYdZRYpx1AxOlzohHk6+QYxD7ibhg/lv5maHQq0Dg==",
+            "valid": false
+        },
+        {
+            "name": "short commit",
+            "manifest": "lesta-release-v1\ncomponent=agent\nversion=1.0.101\ntarget=linux-amd64\ncommit=ababababababababababababababababababab\nfile=lesta-agent-linux-amd64\nsize=14055554\nsha256=0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f\nrelease_keys=ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c,3b6a27bcceb6a42d62a3a8d02a6f0d73653215771de243a63ac048a18b59da29\n",
+            "signature": "nWqAXEICutpky187/qBbqEL/zi2Fu28jlPArQxjGn318txYk9oW6cjYp5W3CDcG36gRdO0yQL7amGEOYrllUDg==",
+            "valid": false
+        },
+        {
+            "name": "space after equals",
+            "manifest": "lesta-release-v1\ncomponent=agent\nversion= 1.0.101\ntarget=linux-amd64\ncommit=abababababababababababababababababababab\nfile=lesta-agent-linux-amd64\nsize=14055554\nsha256=0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f\nrelease_keys=ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c,3b6a27bcceb6a42d62a3a8d02a6f0d73653215771de243a63ac048a18b59da29\n",
+            "signature": "2C0TXGrmUUgxSv/i3UxajTQtOkzOHl9hTYTKJwiFABO/CRdSSmv8u83Muw2EunbHKs+WzDOQeihC74VyqzaNDA==",
+            "valid": false
+        },
+        {
+            "name": "signed by an unknown key",
+            "manifest": "lesta-release-v1\ncomponent=agent\nversion=1.0.101\ntarget=linux-amd64\ncommit=abababababababababababababababababababab\nfile=lesta-agent-linux-amd64\nsize=14055554\nsha256=0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f\nrelease_keys=ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c,3b6a27bcceb6a42d62a3a8d02a6f0d73653215771de243a63ac048a18b59da29\n",
+            "signature": "4Sb9W+GGw+bsvwHHbgV3cuNU6UjzegZ8XNURAK+NVHFy9ynpeN2SzagAXcD31nfd/DRbHPBuTPLOubjW+L7nBg==",
+            "valid": false
+        },
+        {
+            "name": "one byte changed after signing",
+            "manifest": "lesta-release-v1\ncomponent=agent\nversion=1.0.101\ntarget=linux-amd64\ncommit=abababababababababababababababababababab\nfile=lesta-agent-linux-amd64\nsize=14055555\nsha256=0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f\nrelease_keys=ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c,3b6a27bcceb6a42d62a3a8d02a6f0d73653215771de243a63ac048a18b59da29\n",
+            "signature": "j1BgOzI+cxh1Dlj7tkgAYf6OX5qAQAYOs9+GyHz8hF+fKhEMyLbhHnyJ5mBVW1gmMOkHwizF/TjTpzXu1rxHDw==",
+            "valid": false
+        }
+    ],
+    "description": "Signed agent release manifests (agent/internal/release, app/Services/AgentUpgrade/ReleaseManifest.php). The pinned key is public_key only; release_keys inside a manifest are what the node pins after installing it. Every case expects component agent, version 1.0.101, target linux-amd64, file lesta-agent-linux-amd64.",
+    "expect": {
+        "component": "agent",
+        "file": "lesta-agent-linux-amd64",
+        "target": "linux-amd64",
+        "version": "1.0.101"
+    },
+    "public_key": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c"
+}

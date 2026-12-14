@@ -26,7 +26,6 @@ class CompletesProvisioningOperation
         private RecordsNodeServiceState $recordsNodeServiceState,
         private RecordsNodeSshAccess $recordsNodeSshAccess,
         private RecordsNodeServiceRemoval $recordsNodeServiceRemoval,
-        private RecordsAgentUpgradeResult $recordsAgentUpgradeResult,
     ) {}
 
     /**
@@ -75,7 +74,6 @@ class CompletesProvisioningOperation
             $this->recordsNodeServiceState,
             $this->recordsNodeSshAccess,
             $this->recordsNodeServiceRemoval,
-            $this->recordsAgentUpgradeResult,
             // Last, so the events see every record above as already updated.
             app(QueuesFinishedWebhookEvents::class),
         ];

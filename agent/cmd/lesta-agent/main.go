@@ -57,7 +57,7 @@ const (
 	// sshAccessCapability opens and closes the node's ssh port (the maintenance applier).
 	sshAccessCapability = "node.ssh-access.v1"
 
-	// agentUpgradeCapability replaces this binary with a newer one the node's upgrade key signed for
+	// agentUpgradeCapability replaces this binary with a newer release signed by a pinned release key
 	// (the maintenance applier).
 	agentUpgradeCapability = "node.agent-upgrade.v1"
 
@@ -65,9 +65,6 @@ const (
 	// pins (the maintenance applier).
 	operationKeysCapability = "node.operation-keys.v1"
 
-	// upgradeKeyPath holds the node's public upgrade key (base64 of the 32 raw Ed25519 bytes),
-	// installed with the node and replaced only by a signed upgrade.
-	upgradeKeyPath = "/etc/lesta/agent/upgrade-public-key"
 	// daemonConfigPath is the node's identity and panel address, written at enrollment.
 	daemonConfigPath         = "/etc/lesta/agent/daemon-config.json"
 	databaseTenantCapability = "database.tenant.v1"
@@ -118,7 +115,7 @@ const (
 	// .install/services/node-health/manifest.json; not derived from git
 	// describe or similar, matching this project's own preference for
 	// explicit, reviewable literals over build-time magic.
-	agentVersion = "1.0.100"
+	agentVersion = "1.0.101"
 )
 
 func main() {

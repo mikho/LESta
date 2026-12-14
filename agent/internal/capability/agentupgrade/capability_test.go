@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
@@ -16,12 +15,10 @@ import (
 	"time"
 
 	"github.com/mikho/LESta/agent/internal/protocol"
+	"github.com/mikho/LESta/agent/internal/release"
 )
 
-const (
-	nodeUUID = "11111111-1111-4111-8111-111111111111"
-	token    = "abcdefghijklmnopqrstuvwxyz012345"
-)
+const token = "abcdefghijklmnopqrstuvwxyz012345"
 
 type fixture struct {
 	t         *testing.T
@@ -29,37 +26,57 @@ type fixture struct {
 	priv      ed25519.PrivateKey
 	pub       ed25519.PublicKey
 	newBinary []byte
+	manifest  []byte
+	signature []byte
 	server    *httptest.Server
 	scheduled []string
 	cap       *AgentUpgradeCapability
-	now       time.Time
 	reported  string
+	nextKeys  []string
 }
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 
-	f := &fixture{t: t, dir: t.TempDir(), newBinary: []byte("the new agent binary"), now: time.Unix(1_800_000_000, 0), reported: "1.0.90"}
+	f := &fixture{t: t, dir: t.TempDir(), newBinary: []byte("the new agent binary"), reported: "1.0.90"}
 	f.pub, f.priv, _ = ed25519.GenerateKey(nil)
+	f.nextKeys = []string{hex.EncodeToString(f.pub), strings.Repeat("c", 64)}
+	f.sign(nil)
 
 	f.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/agent/v1/agent-binary" || r.Header.Get("Authorization") != "Bearer "+token {
+		if r.Header.Get("Authorization") != "Bearer "+token {
 			http.Error(w, "no", http.StatusForbidden)
 
 			return
 		}
 
-		_, _ = w.Write(f.newBinary)
+		switch r.URL.Path {
+		case "/agent/v1/agent-release/manifest":
+			_, _ = w.Write(f.manifest)
+		case "/agent/v1/agent-release/manifest.sig":
+			_, _ = w.Write(f.signature)
+		case "/agent/v1/agent-release/binary":
+			_, _ = w.Write(f.newBinary)
+		default:
+			http.NotFound(w, r)
+		}
 	}))
 	t.Cleanup(f.server.Close)
 
 	must(t, os.WriteFile(filepath.Join(f.dir, "lesta-agent"), []byte("the old agent binary"), 0o755))
-	must(t, os.WriteFile(filepath.Join(f.dir, "upgrade-public-key"), []byte(base64.StdEncoding.EncodeToString(f.pub)+"\n"), 0o644))
+	must(t, os.WriteFile(filepath.Join(f.dir, "release-keys"), release.EncodeKeys([]string{hex.EncodeToString(f.pub)}), 0o644))
 
 	f.cap = New(Config{
-		BinaryPath: filepath.Join(f.dir, "lesta-agent"), KeyPath: filepath.Join(f.dir, "upgrade-public-key"),
-		NodeUUID: nodeUUID, ControlPlaneURL: f.server.URL, CurrentVersion: "1.0.89", AllowInsecureHTTP: true,
-		Now:        func() time.Time { return f.now },
+		BinaryPath: filepath.Join(f.dir, "lesta-agent"), KeysPath: filepath.Join(f.dir, "release-keys"),
+		ControlPlaneURL: f.server.URL, CurrentVersion: "1.0.89", AllowInsecureHTTP: true,
+		LoadKeys: func(path string) ([]ed25519.PublicKey, error) {
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				return nil, release.ErrNoKeys
+			}
+
+			return release.ParseKeys(raw)
+		},
 		RunVersion: func(context.Context, string) (string, error) { return f.reported, nil },
 		Schedule:   func(binary, version string) error { f.scheduled = append(f.scheduled, binary+" "+version); return nil },
 	})
@@ -75,20 +92,27 @@ func must(t *testing.T, err error) {
 	}
 }
 
-// request builds a correctly signed payload that tests then spoil one field of.
-func (f *fixture) request(mutate func(*payload)) protocol.OperationEnvelope {
+// sign writes the release's manifest for the current binary, changed by mutate, and signs it.
+func (f *fixture) sign(mutate func(*release.Manifest)) {
 	sum := sha256.Sum256(f.newBinary)
-	p := payload{
-		Version: "1.0.90", SHA256: hex.EncodeToString(sum[:]), NodeUUID: nodeUUID, ExpiresAt: f.now.Add(time.Hour).Unix(),
-		DownloadURL: f.server.URL + "/agent/v1/agent-binary", DownloadToken: token,
+	m := release.Manifest{
+		Component: "agent", Version: "1.0.90", Target: "linux-amd64", Commit: strings.Repeat("ab", 20),
+		File: "lesta-agent-linux-amd64", Size: int64(len(f.newBinary)), SHA256: hex.EncodeToString(sum[:]), ReleaseKeys: f.nextKeys,
 	}
 
 	if mutate != nil {
-		mutate(&p)
+		mutate(&m)
 	}
 
-	if p.Signature == "" {
-		p.Signature = base64.StdEncoding.EncodeToString(ed25519.Sign(f.priv, SignedMessage(p.NodeUUID, p.Version, p.SHA256, p.ExpiresAt, p.NextPublicKey)))
+	f.manifest = m.Encode()
+	f.signature = ed25519.Sign(f.priv, f.manifest)
+}
+
+func (f *fixture) request(mutate func(*payload)) protocol.OperationEnvelope {
+	p := payload{Version: "1.0.90", ReleaseURL: f.server.URL + "/agent/v1/agent-release", DownloadToken: token}
+
+	if mutate != nil {
+		mutate(&p)
 	}
 
 	raw, _ := json.Marshal(p)
@@ -112,7 +136,31 @@ func (f *fixture) binary() string {
 	return string(raw)
 }
 
-func TestASignedRequestSwapsTheBinaryKeepsThePreviousAndSchedulesTheRestart(t *testing.T) {
+func (f *fixture) pins() string {
+	raw, _ := os.ReadFile(filepath.Join(f.dir, "release-keys"))
+
+	return string(raw)
+}
+
+// assertUnchanged checks a refused or failed upgrade left the binary, the pins and the schedule
+// alone.
+func (f *fixture) assertUnchanged(res protocol.ResultEnvelope, status protocol.Status, code string) {
+	f.t.Helper()
+
+	if res.Status != status || len(res.Errors) != 1 || res.Errors[0].Code != code {
+		f.t.Fatalf("got %s %+v, want %s %s", res.Status, res.Errors, status, code)
+	}
+
+	if f.binary() != "the old agent binary" || len(f.scheduled) != 0 || f.pins() != hex.EncodeToString(f.pub)+"\n" {
+		f.t.Fatalf("changed something: binary %q scheduled %v pins %q", f.binary(), f.scheduled, f.pins())
+	}
+
+	if _, err := os.Stat(filepath.Join(f.dir, "lesta-agent.previous")); err == nil {
+		f.t.Fatal("a .previous was written")
+	}
+}
+
+func TestASignedReleaseSwapsTheBinaryKeepsThePreviousPinsItsKeysAndSchedulesTheRestart(t *testing.T) {
 	f := newFixture(t)
 
 	res := f.apply(f.request(nil))
@@ -121,19 +169,32 @@ func TestASignedRequestSwapsTheBinaryKeepsThePreviousAndSchedulesTheRestart(t *t
 	}
 
 	if f.binary() != "the new agent binary" {
-		t.Errorf("binary = %q", f.binary())
+		t.Fatalf("binary is %q", f.binary())
 	}
 
-	if previous, _ := os.ReadFile(filepath.Join(f.dir, "lesta-agent.previous")); string(previous) != "the old agent binary" {
-		t.Errorf("previous = %q", previous)
+	previous, _ := os.ReadFile(filepath.Join(f.dir, "lesta-agent.previous"))
+	if string(previous) != "the old agent binary" {
+		t.Fatalf("previous is %q", previous)
+	}
+
+	if f.pins() != strings.Join(f.nextKeys, "\n")+"\n" {
+		t.Fatalf("pins are %q", f.pins())
 	}
 
 	if len(f.scheduled) != 1 || !strings.HasSuffix(f.scheduled[0], " 1.0.90") {
-		t.Errorf("scheduled = %v", f.scheduled)
+		t.Fatalf("scheduled %v", f.scheduled)
 	}
 
-	if entries, _ := filepath.Glob(filepath.Join(f.dir, ".upgrade-*")); len(entries) != 0 {
-		t.Errorf("staged files left behind: %v", entries)
+	var data map[string]any
+	_ = json.Unmarshal(res.Data, &data)
+
+	if data["from"] != "1.0.89" || data["to"] != "1.0.90" || data["commit"] != strings.Repeat("ab", 20) {
+		t.Fatalf("data %s", res.Data)
+	}
+
+	matches, _ := filepath.Glob(filepath.Join(f.dir, ".upgrade-*"))
+	if len(matches) != 0 {
+		t.Fatalf("staged files left: %v", matches)
 	}
 }
 
@@ -143,128 +204,106 @@ func TestAReplayDoesNotUpgradeTwice(t *testing.T) {
 
 	f.apply(op)
 
-	if again := f.apply(op); again.Status != protocol.StatusAlreadyApplied || len(f.scheduled) != 1 {
-		t.Errorf("status %s, scheduled %v", again.Status, f.scheduled)
+	if res := f.apply(op); res.Status != protocol.StatusAlreadyApplied || len(f.scheduled) != 1 {
+		t.Fatalf("replay gave %s with %d schedules", res.Status, len(f.scheduled))
 	}
 }
 
-func TestRefusals(t *testing.T) {
-	cases := map[string]struct {
-		mutate func(*fixture, *payload)
-		code   string
+func TestARefusedManifestChangesNothing(t *testing.T) {
+	_, otherPriv, _ := ed25519.GenerateKey(nil)
+
+	for _, tc := range []struct {
+		name  string
+		spoil func(*fixture)
 	}{
-		"a signature from another key": {func(f *fixture, p *payload) {
-			_, other, _ := ed25519.GenerateKey(nil)
-			p.Signature = base64.StdEncoding.EncodeToString(ed25519.Sign(other, SignedMessage(p.NodeUUID, p.Version, p.SHA256, p.ExpiresAt, p.NextPublicKey)))
-		}, "signature_mismatch"},
-		"a changed sha256 after signing": {func(f *fixture, p *payload) {
-			signed := base64.StdEncoding.EncodeToString(ed25519.Sign(f.priv, SignedMessage(p.NodeUUID, p.Version, p.SHA256, p.ExpiresAt, "")))
-			p.Signature = signed
-			p.SHA256 = strings.Repeat("a", 64)
-		}, "signature_mismatch"},
-		"another node":          {func(f *fixture, p *payload) { p.NodeUUID = "22222222-2222-4222-8222-222222222222" }, "wrong_node"},
-		"an expired request":    {func(f *fixture, p *payload) { p.ExpiresAt = f.now.Add(-time.Second).Unix() }, "expired"},
-		"a lifetime over a day": {func(f *fixture, p *payload) { p.ExpiresAt = f.now.Add(48 * time.Hour).Unix() }, "lifetime_too_long"},
-		"the running version":   {func(f *fixture, p *payload) { p.Version = "1.0.89" }, "not_newer"},
-		"a downgrade":           {func(f *fixture, p *payload) { p.Version = "1.0.5" }, "not_newer"},
-		"a malformed version":   {func(f *fixture, p *payload) { p.Version = "1.0.x" }, "invalid_version"},
-		"a download from another host": {func(f *fixture, p *payload) {
-			p.DownloadURL = "http://evil.example/agent/v1/agent-binary"
-		}, "invalid_download"},
-		"a download with a query": {func(f *fixture, p *payload) { p.DownloadURL += "?x=1" }, "invalid_download"},
-		"a bad download token":    {func(f *fixture, p *payload) { p.DownloadToken = "short" }, "invalid_download"},
-	}
-
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
+		{"one byte changed after signing", func(f *fixture) { f.manifest[len(f.manifest)-2] ^= 1 }},
+		{"signed by an unpinned key", func(f *fixture) { f.signature = ed25519.Sign(otherPriv, f.manifest) }},
+		{"carriage return", func(f *fixture) {
+			f.manifest = []byte(strings.ReplaceAll(string(f.manifest), "\n", "\r\n"))
+			f.signature = ed25519.Sign(f.priv, f.manifest)
+		}},
+		{"extra line", func(f *fixture) {
+			f.manifest = append(f.manifest, []byte("note=x\n")...)
+			f.signature = ed25519.Sign(f.priv, f.manifest)
+		}},
+		{"another version", func(f *fixture) { f.sign(func(m *release.Manifest) { m.Version = "1.0.91" }) }},
+		{"another file", func(f *fixture) { f.sign(func(m *release.Manifest) { m.File = "lesta-signer-linux-amd64" }) }},
+		{"another target", func(f *fixture) { f.sign(func(m *release.Manifest) { m.Target = "linux-arm64" }) }},
+		{"five release keys", func(f *fixture) {
+			f.sign(func(m *release.Manifest) {
+				m.ReleaseKeys = []string{strings.Repeat("1", 64), strings.Repeat("2", 64), strings.Repeat("3", 64), strings.Repeat("4", 64), strings.Repeat("5", 64)}
+			})
+		}},
+		{"63-byte signature", func(f *fixture) { f.signature = f.signature[:63] }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t)
-			res := f.apply(f.request(func(p *payload) { tc.mutate(f, p) }))
+			tc.spoil(f)
 
-			if res.Status != protocol.StatusRejected || len(res.Errors) != 1 || res.Errors[0].Code != tc.code {
-				t.Fatalf("status %s errors %+v, want rejected %s", res.Status, res.Errors, tc.code)
-			}
-
-			if f.binary() != "the old agent binary" || len(f.scheduled) != 0 {
-				t.Errorf("nothing may change: binary %q scheduled %v", f.binary(), f.scheduled)
+			res := f.apply(f.request(nil))
+			if res.Status == protocol.StatusRejected {
+				f.assertUnchanged(res, protocol.StatusRejected, "release_rejected")
+			} else {
+				f.assertUnchanged(res, protocol.StatusFailed, "download_failed")
 			}
 		})
 	}
 }
 
-func TestANodeWithoutAKeyRefuses(t *testing.T) {
-	f := newFixture(t)
-	must(t, os.Remove(filepath.Join(f.dir, "upgrade-public-key")))
+func TestABinaryThatDoesNotMatchTheManifestIsNotInstalled(t *testing.T) {
+	for name, spoil := range map[string]func(*fixture){
+		"one byte longer": func(f *fixture) { f.newBinary = append(f.newBinary, 'x') },
+		"other bytes":     func(f *fixture) { f.newBinary = []byte("the new agent binarY") },
+		"shorter":         func(f *fixture) { f.newBinary = f.newBinary[:5] },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			spoil(f)
 
-	if res := f.apply(f.request(nil)); res.Status != protocol.StatusRejected || res.Errors[0].Code != "upgrade_key_missing" {
-		t.Fatalf("status %s errors %+v", res.Status, res.Errors)
-	}
-}
-
-func TestBytesThatDoNotMatchTheSignedHashAreNotInstalled(t *testing.T) {
-	f := newFixture(t)
-	op := f.request(nil)
-	f.newBinary = []byte("something the panel substituted")
-
-	if res := f.apply(op); res.Status != protocol.StatusFailed || res.Errors[0].Code != "download_failed" {
-		t.Fatalf("status %s errors %+v", res.Status, res.Errors)
-	}
-
-	if f.binary() != "the old agent binary" || len(f.scheduled) != 0 {
-		t.Errorf("binary %q scheduled %v", f.binary(), f.scheduled)
+			f.assertUnchanged(f.apply(f.request(nil)), protocol.StatusFailed, "download_failed")
+		})
 	}
 }
 
 func TestABinaryThatReportsAnotherVersionIsNotInstalled(t *testing.T) {
 	f := newFixture(t)
-	f.reported = "1.0.91"
+	f.reported = "1.0.89"
 
-	if res := f.apply(f.request(nil)); res.Status != protocol.StatusFailed || res.Errors[0].Code != "binary_rejected" {
-		t.Fatalf("status %s errors %+v", res.Status, res.Errors)
-	}
+	f.assertUnchanged(f.apply(f.request(nil)), protocol.StatusFailed, "binary_rejected")
+}
 
-	if f.binary() != "the old agent binary" {
-		t.Errorf("binary %q", f.binary())
+func TestANodeWithoutPinnedKeysRefuses(t *testing.T) {
+	f := newFixture(t)
+	must(t, os.Remove(filepath.Join(f.dir, "release-keys")))
+
+	res := f.apply(f.request(nil))
+	if res.Status != protocol.StatusRejected || res.Errors[0].Code != "release_keys_missing" || f.binary() != "the old agent binary" {
+		t.Fatalf("got %s %+v", res.Status, res.Errors)
 	}
+}
+
+func TestADowngradeOrTheSameVersionIsRefused(t *testing.T) {
+	for _, version := range []string{"1.0.89", "1.0.9"} {
+		f := newFixture(t)
+		f.sign(func(m *release.Manifest) { m.Version = version })
+
+		f.assertUnchanged(f.apply(f.request(func(p *payload) { p.Version = version })), protocol.StatusRejected, "not_newer")
+	}
+}
+
+func TestAReleaseFromAnotherHostOrOverHTTPIsRefused(t *testing.T) {
+	f := newFixture(t)
+
+	f.assertUnchanged(f.apply(f.request(func(p *payload) { p.ReleaseURL = "https://elsewhere.example/agent/v1/agent-release" })), protocol.StatusRejected, "invalid_download")
+
+	f.cap.cfg.AllowInsecureHTTP = false
+	f.assertUnchanged(f.apply(f.request(nil)), protocol.StatusRejected, "invalid_download")
 }
 
 func TestAWrongDownloadTokenFailsWithoutChangingAnything(t *testing.T) {
 	f := newFixture(t)
 
-	res := f.apply(f.request(func(p *payload) { p.DownloadToken = "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" }))
-	if res.Status != protocol.StatusFailed || f.binary() != "the old agent binary" {
-		t.Fatalf("status %s binary %q", res.Status, f.binary())
-	}
-}
-
-func TestASignedNextKeyReplacesTheNodeKeyAfterTheSwap(t *testing.T) {
-	f := newFixture(t)
-	nextPub, _, _ := ed25519.GenerateKey(nil)
-	next := base64.StdEncoding.EncodeToString(nextPub)
-
-	if res := f.apply(f.request(func(p *payload) { p.NextPublicKey = next })); res.Status != protocol.StatusApplied {
-		t.Fatalf("status %s errors %+v", res.Status, res.Errors)
-	}
-
-	if stored, _ := os.ReadFile(filepath.Join(f.dir, "upgrade-public-key")); strings.TrimSpace(string(stored)) != next {
-		t.Errorf("stored key = %q", stored)
-	}
-}
-
-func TestAnUnsignedNextKeyIsRefused(t *testing.T) {
-	f := newFixture(t)
-	other, _, _ := ed25519.GenerateKey(nil)
-	op := f.request(nil)
-
-	var p payload
-
-	must(t, json.Unmarshal(op.Payload, &p))
-
-	p.NextPublicKey = base64.StdEncoding.EncodeToString(other)
-	op.Payload, _ = json.Marshal(p)
-
-	if res := f.apply(op); res.Status != protocol.StatusRejected || res.Errors[0].Code != "signature_mismatch" {
-		t.Fatalf("status %s errors %+v", res.Status, res.Errors)
-	}
+	f.assertUnchanged(f.apply(f.request(func(p *payload) { p.DownloadToken = strings.Repeat("z", 32) })), protocol.StatusFailed, "download_failed")
 }
 
 func TestVersionsCompareNumerically(t *testing.T) {

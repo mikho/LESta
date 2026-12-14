@@ -12,7 +12,6 @@ use Database\Factories\NodeFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
@@ -40,7 +39,6 @@ use Illuminate\Validation\ValidationException;
  * @property list<array{mount_point: string, total_bytes: int, free_bytes: int, available_bytes: int}>|null $filesystems
  * @property list<array{name: string, version: string}>|null $packages
  * @property Carbon|null $inventory_reported_at when filesystems and packages were last reported
- * @property int|null $upgrade_key_id the public key this node trusts for agent upgrades
  * @property string|null $result_public_key the hex public key the node's appliers sign every result with
  * @property bool|null $ping_ok
  * @property float|null $ping_ms
@@ -256,14 +254,6 @@ class Node extends Model implements ProviderAdminManaged
         return $this->hasCapability(NodeCapabilityType::Adminer)
             && $this->hasCapability(NodeCapabilityType::WebNginx)
             && $this->toolsWebDomain() !== null;
-    }
-
-    /**
-     * @return BelongsTo<AgentUpgradeKey, $this>
-     */
-    public function upgradeKey(): BelongsTo
-    {
-        return $this->belongsTo(AgentUpgradeKey::class, 'upgrade_key_id');
     }
 
     /**

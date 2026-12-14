@@ -12,9 +12,9 @@ use Illuminate\Database\Eloquent\Relations\MorphOne;
 use Illuminate\Support\Carbon;
 
 /**
- * One request, signed by an administrator, to replace a node's agent binary (node.agent-upgrade.v1).
- * The node fetches the binary with a one-time token (only its hash is kept here) and applies it only
- * if the signature verifies against the key it trusts.
+ * One request to install a signed agent release on a node (node.agent-upgrade.v1). The node fetches
+ * the release with a one-time token (only its hash is kept here) and installs it only when the
+ * release is signed by a key it pins.
  *
  * @property int $id
  * @property string $uuid
@@ -23,14 +23,13 @@ use Illuminate\Support\Carbon;
  * @property string|null $from_version
  * @property string $to_version
  * @property string $sha256
- * @property int|null $next_key_id the key the node switches to after the upgrade, when rotating
  * @property string $token_hash
  * @property Carbon $expires_at
  * @property Carbon|null $downloaded_at
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['node_id', 'user_id', 'from_version', 'to_version', 'sha256', 'next_key_id', 'token_hash', 'expires_at'])]
+#[Fillable(['node_id', 'user_id', 'from_version', 'to_version', 'sha256', 'token_hash', 'expires_at'])]
 class NodeAgentUpgrade extends Model
 {
     /** @use HasFactory<NodeAgentUpgradeFactory> */
@@ -65,14 +64,6 @@ class NodeAgentUpgrade extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
-    }
-
-    /**
-     * @return BelongsTo<AgentUpgradeKey, $this>
-     */
-    public function nextKey(): BelongsTo
-    {
-        return $this->belongsTo(AgentUpgradeKey::class, 'next_key_id');
     }
 
     /**

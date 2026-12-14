@@ -3,12 +3,12 @@
 use App\Http\Controllers\Agent\AgentAccountBackupImportController;
 use App\Http\Controllers\Agent\AgentAccountBackupUploadController;
 use App\Http\Controllers\Agent\AgentBackupUploadController;
-use App\Http\Controllers\Agent\AgentBinaryController;
 use App\Http\Controllers\Agent\AgentCronExecutionController;
 use App\Http\Controllers\Agent\AgentEnrollmentController;
 use App\Http\Controllers\Agent\AgentFileOperationController;
 use App\Http\Controllers\Agent\AgentHeartbeatController;
 use App\Http\Controllers\Agent\AgentOperationResultController;
+use App\Http\Controllers\Agent\AgentReleaseController;
 use App\Http\Middleware\AuthenticateNodeCredential;
 use Illuminate\Support\Facades\Route;
 
@@ -49,9 +49,10 @@ Route::get('agent/v1/account-backup-imports', [AgentAccountBackupImportControlle
     ->middleware('throttle:60,1')
     ->name('agent.account-backup-imports');
 
-// A node fetches the agent binary an administrator signed an upgrade for (see UpgradeNodeAgent). No node
-// credential: the one-time token in the Authorization header authorizes it, and the node checks the
-// signature and sha256 itself.
-Route::get('agent/v1/agent-binary', [AgentBinaryController::class, 'show'])
+// A node fetches the signed agent release an upgrade was requested for (see UpgradeNodeAgent): the
+// manifest, its signature and the binary. No node credential: the one-time token in the
+// Authorization header authorizes it, and the node checks the signature, size and sha256 itself.
+Route::get('agent/v1/agent-release/{file}', [AgentReleaseController::class, 'show'])
+    ->whereIn('file', ['manifest', 'manifest.sig', 'binary'])
     ->middleware('throttle:60,1')
-    ->name('agent.agent-binary');
+    ->name('agent.agent-release');

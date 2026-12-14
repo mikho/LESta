@@ -149,6 +149,35 @@ jobs:
         working-directory: agent
         run: go vet ./...
 
+      - name: Build the release artifact (VERSION is what the built binary itself reports)
+        working-directory: agent
+        run: |
+          mkdir -p /tmp/lesta-agent-release
+          GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /tmp/lesta-agent-release/lesta-agent-linux-amd64 ./cmd/lesta-agent
+          /tmp/lesta-agent-release/lesta-agent-linux-amd64 version > /tmp/lesta-agent-release/VERSION
+          printf '%s\n' "${GITHUB_SHA}" > /tmp/lesta-agent-release/COMMIT
+          cat /tmp/lesta-agent-release/VERSION
+          sha256sum /tmp/lesta-agent-release/lesta-agent-linux-amd64
+
+      - name: build-agent-release.sh refuses a binary that reports another version
+        run: |
+          mkdir -p /tmp/mismatched-release
+          cp /tmp/lesta-agent-release/lesta-agent-linux-amd64 /tmp/lesta-agent-release/COMMIT /tmp/mismatched-release/
+          echo 0.0.1 > /tmp/mismatched-release/VERSION
+          if sh .install/scripts/build-agent-release.sh --artifact /tmp/mismatched-release 2> /tmp/mismatch.err; then
+            echo "a mismatched version was accepted" >&2
+            exit 1
+          fi
+          grep -q 'agentVersion' /tmp/mismatch.err
+          git diff --exit-code -- agent/dist .install/services/node-health/manifest.json
+
+      - name: Upload the release artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lesta-agent-release
+          path: /tmp/lesta-agent-release/
+          retention-days: 30
+
       - name: Test (nginx/bind9/apache/exim/dovecot/pebble not installed yet; real-capability suite self-skips)
         working-directory: agent
         run: |
@@ -302,7 +331,7 @@ jobs:
           # never exists in this repository). Verified separately (locally,
           # with -x and the correct working directory) that following those
           # sources turns up nothing SC1091 was hiding.
-          shellcheck --shell=sh --severity=style -e SC1091 install.sh install-cp.sh .github/scripts/test-install-cp-platform-reqs.sh .github/scripts/test-install-cp-env-mode.sh .install/lib/*.sh .install/scripts/install-selected.sh .install/services/nginx/install.sh .install/services/bind9/install.sh .install/services/apache/install.sh .install/services/mariadb/install.sh .install/services/cron/install.sh .install/services/agent-daemon/install.sh .install/services/backups/install.sh .install/services/mail/install.sh .install/services/php-fpm/install.sh .install/services/adminer/install.sh .install/services/webmail/install.sh .install/scripts/build-release.sh .install/scripts/install-signer.sh
+          shellcheck --shell=sh --severity=style -e SC1091 install.sh install-cp.sh .github/scripts/test-install-cp-platform-reqs.sh .github/scripts/test-install-cp-env-mode.sh .install/lib/*.sh .install/scripts/install-selected.sh .install/services/nginx/install.sh .install/services/bind9/install.sh .install/services/apache/install.sh .install/services/mariadb/install.sh .install/services/cron/install.sh .install/services/agent-daemon/install.sh .install/services/backups/install.sh .install/services/mail/install.sh .install/services/php-fpm/install.sh .install/services/adminer/install.sh .install/services/webmail/install.sh .install/scripts/build-release.sh .install/scripts/install-signer.sh .install/scripts/build-agent-release.sh .install/scripts/sign-agent-release.sh
 
       - name: Root install.sh -- argument validation (help/version/dry-run/invalid invocation)
         run: |

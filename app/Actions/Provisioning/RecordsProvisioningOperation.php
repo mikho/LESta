@@ -50,7 +50,12 @@ class RecordsProvisioningOperation
         ]);
 
         if (OperationConfirmation::needed($capability, $operation->value, $payload)) {
-            $row->forceFill(['confirmation_required' => true])->save();
+            // The deadline is set now, not at dispatch: the signer needs it for the challenge, and
+            // the administrator may confirm before the queue has dispatched the operation.
+            $row->forceFill([
+                'confirmation_required' => true,
+                'deadline' => now()->addMinutes((int) config('provisioning.confirmation_deadline_minutes', 30)),
+            ])->save();
 
             // The page that asked for it opens the passkey confirmation (operation-confirmation.tsx).
             if (request()->hasSession()) {

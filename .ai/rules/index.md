@@ -9,4 +9,5 @@ Before planning or editing, find the row whose globs match the file's path and r
 | agent/internal/catalog/** | .ai/rules/catalog.md |
 | agent/internal/daemon/** | .ai/rules/daemon.md |
 | resources/js/** | .ai/rules/js.md |
+| agent/cmd/lesta-agent/** | .ai/rules/lesta-agent.md |
 | .install/services/** | .ai/rules/services.md |
