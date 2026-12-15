@@ -20,6 +20,7 @@ type poolData struct {
 	AccountUsername string
 	SocketPath      string
 	Docroot         string
+	TempDir         string
 }
 
 // renderPool renders resourceID's own pool fragment. Unlike nginx's own

@@ -1,5 +1,7 @@
 <?php
 
+use Illuminate\Http\Middleware\TrustProxies;
+
 test('every page carries the browser security headers', function () {
     $response = $this->get(route('login'));
 
@@ -39,6 +41,14 @@ test('each response gets its own nonce', function () {
 test('strict transport security is sent only over https', function () {
     $this->get(route('login'))->assertHeaderMissing('Strict-Transport-Security');
 
-    // Behind the TLS-terminating proxy the app trusts, the forwarded protocol marks it secure.
+    // A forwarded protocol from a proxy nobody named changes nothing.
+    $this->get(route('login'), ['X-Forwarded-Proto' => 'https'])->assertHeaderMissing('Strict-Transport-Security');
+
+    // nginx hands the request over by FastCGI with the HTTPS flag set.
+    $this->get('https://localhost/login')->assertHeader('Strict-Transport-Security', 'max-age=31536000');
+
+    // Behind a TLS-terminating proxy the app was told to trust, the forwarded protocol marks it secure.
+    TrustProxies::at(['127.0.0.1']);
     $this->get(route('login'), ['X-Forwarded-Proto' => 'https'])->assertHeader('Strict-Transport-Security', 'max-age=31536000');
+    TrustProxies::at(config('app.trusted_proxies'));
 });

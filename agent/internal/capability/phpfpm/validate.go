@@ -97,6 +97,7 @@ func writePlaceholderPool(fragDir, tmpDir string) error {
 		AccountUsername: self.Username,
 		SocketPath:      filepath.Join(tmpDir, "placeholder.sock"),
 		Docroot:         tmpDir,
+		TempDir:         tmpDir,
 	})
 	if err != nil {
 		return fmt.Errorf("rendering placeholder pool: %w", err)

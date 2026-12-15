@@ -23,11 +23,12 @@ import (
 // written in that order so a restore can finish the parts that need root
 // before the tenant's own files. The tenant's files are read and written under the tenant's own filesystem identity.
 //
-// Nothing in an archive is trusted to name a destination: the destination of
-// every entry is built from a validated part root plus the cleaned remainder of
-// the entry name, links are only recreated when they stay inside the part, and
-// the tenant's files are read and written under the tenant's own filesystem
-// identity, so a link planted in a live site cannot be used to write elsewhere.
+// Nothing in an archive is trusted to name a destination or an owner: the
+// destination of every entry is built from a validated part root plus the
+// cleaned remainder of the entry name and resolved without passing through any
+// link, links are only recreated in the files part and only when they stay
+// inside it, the mail part is owned by the mail root's owner, and the tenant's
+// files are read and written under the tenant's own filesystem identity.
 
 const (
 	partFiles     = "files"
@@ -392,8 +393,9 @@ type restoreTarget struct {
 	// files part creates is owned by the tenant and a planted link cannot be
 	// used to write anywhere the tenant could not. Nil runs fn as is (tests).
 	AsAccount func(fn func() error) error
-	// Chown sets the owner of a restored mail path; nil leaves the owner.
-	Chown func(path string, uid, gid int) error
+	// MailOwner owns everything the mail part creates, whatever owner the
+	// archive names; nil leaves the owner (tests).
+	MailOwner *owner
 }
 
 // restoreReport says what a restore did.
@@ -467,18 +469,18 @@ func restoreAccountArchive(r io.Reader, hexKey string, t restoreTarget) (restore
 				continue
 			}
 
-			chown := t.Chown
+			own := t.MailOwner
 			run := func(fn func() error) error { return fn() }
 
 			if part == partFiles {
-				chown = nil
+				own = nil
 
 				if t.AsAccount != nil {
 					run = t.AsAccount
 				}
 			}
 
-			if err := run(func() error { return extractEntry(tr, header, dest, rel, chown) }); err != nil {
+			if err := run(func() error { return extractEntry(tr, header, dest, rel, own, part == partFiles) }); err != nil {
 				report.Skipped = append(report.Skipped, header.Name+": "+err.Error())
 
 				continue
@@ -545,35 +547,64 @@ func splitEntryName(name string) (part, id, rel string, ok bool) {
 }
 
 // extractEntry writes one directory, file or inside-pointing link below dest.
-func extractEntry(tr *tar.Reader, header *tar.Header, dest, rel string, chown func(path string, uid, gid int) error) error {
-	target := filepath.Join(dest, filepath.FromSlash(rel))
+// Every path is resolved through an os.Root on dest, and no component of it may
+// be a link, so an entry cannot leave dest through a link an earlier entry (or
+// the live folder) holds. own, when set, becomes the owner of everything
+// created: the owner an archive names is never used. links says whether link
+// entries are recreated at all.
+func extractEntry(tr io.Reader, header *tar.Header, dest, rel string, own *owner, links bool) error {
+	if _, err := os.Lstat(dest); errors.Is(err, fs.ErrNotExist) {
+		if err := mkdirNoFollow(dest, 0o750); err != nil {
+			return err
+		}
 
-	if rel != "" && !strings.HasPrefix(target, filepath.Clean(dest)+string(filepath.Separator)) {
-		return errors.New("outside the folder")
+		if own != nil {
+			if err := os.Lchown(dest, int(own.uid), int(own.gid)); err != nil {
+				return err
+			}
+		}
 	}
 
+	if info, err := os.Lstat(dest); err != nil {
+		return err
+	} else if !info.IsDir() {
+		return errors.New("a link or file is in the way of a folder")
+	}
+
+	root, err := os.OpenRoot(dest)
+	if err != nil {
+		return err
+	}
+
+	defer func() { _ = root.Close() }()
+
+	if rel == "" {
+		if header.Typeflag == tar.TypeDir {
+			return nil
+		}
+
+		return errors.New("not a folder")
+	}
+
+	rel = filepath.FromSlash(rel)
 	mode := fs.FileMode(header.Mode).Perm()
 
 	switch header.Typeflag {
 	case tar.TypeDir:
-		if err := mkdirNoFollow(target, mode|0o700); err != nil {
-			return err
-		}
-
-		return setOwner(target, header, chown)
+		return mkdirInRoot(root, rel, mode|0o700, own)
 	case tar.TypeReg:
-		if err := mkdirNoFollow(filepath.Dir(target), 0o750); err != nil {
+		if err := mkdirInRoot(root, filepath.Dir(rel), 0o750, own); err != nil {
 			return err
 		}
 
 		// A link already at the destination is replaced, never written through.
-		if info, err := os.Lstat(target); err == nil && info.Mode()&fs.ModeSymlink != 0 {
-			if err := os.Remove(target); err != nil {
+		if info, err := root.Lstat(rel); err == nil && info.Mode()&fs.ModeSymlink != 0 {
+			if err := root.Remove(rel); err != nil {
 				return err
 			}
 		}
 
-		f, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_TRUNC|syscall.O_NOFOLLOW, mode)
+		f, err := root.OpenFile(rel, os.O_WRONLY|os.O_CREATE|os.O_TRUNC|syscall.O_NOFOLLOW, mode)
 		if err != nil {
 			return err
 		}
@@ -588,32 +619,78 @@ func extractEntry(tr *tar.Reader, header *tar.Header, dest, rel string, chown fu
 			return err
 		}
 
-		_ = os.Chtimes(target, time.Now(), header.ModTime)
+		_ = root.Chtimes(rel, time.Now(), header.ModTime)
 
-		return setOwner(target, header, chown)
+		return setOwner(root, rel, own)
 	case tar.TypeSymlink:
+		if !links {
+			return errors.New("links are not restored here")
+		}
+
 		if !linkStaysInside(rel, header.Linkname) {
 			return errors.New("a link that leaves the folder")
 		}
 
-		if err := mkdirNoFollow(filepath.Dir(target), 0o750); err != nil {
+		if err := mkdirInRoot(root, filepath.Dir(rel), 0o750, own); err != nil {
 			return err
 		}
 
-		_ = os.Remove(target)
+		_ = root.Remove(rel)
 
-		return os.Symlink(header.Linkname, target)
+		return root.Symlink(header.Linkname, rel)
 	}
 
 	return errors.New("not a regular file, folder or link")
 }
 
-func setOwner(target string, header *tar.Header, chown func(path string, uid, gid int) error) error {
-	if chown == nil {
+func setOwner(root *os.Root, rel string, own *owner) error {
+	if own == nil {
 		return nil
 	}
 
-	return chown(target, header.Uid, header.Gid)
+	return root.Lchown(rel, int(own.uid), int(own.gid))
+}
+
+// mkdirInRoot creates rel and any missing parents inside root. Every component
+// must be a real folder: a link is refused even when it points inside root.
+func mkdirInRoot(root *os.Root, rel string, mode fs.FileMode, own *owner) error {
+	if rel == "." {
+		return nil
+	}
+
+	segments := strings.Split(rel, string(filepath.Separator))
+
+	for i := range segments {
+		dir := filepath.Join(segments[:i+1]...)
+
+		info, err := root.Lstat(dir)
+		if err == nil {
+			if info.IsDir() {
+				continue
+			}
+
+			return errors.New("a link or file is in the way of a folder")
+		}
+
+		if !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+
+		dirMode := fs.FileMode(0o750)
+		if i == len(segments)-1 {
+			dirMode = mode
+		}
+
+		if err := root.Mkdir(dir, dirMode); err != nil {
+			return err
+		}
+
+		if err := setOwner(root, dir, own); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // mkdirNoFollow creates dir and any missing parents, refusing to pass through

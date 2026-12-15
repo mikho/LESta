@@ -129,13 +129,27 @@ return [
     |--------------------------------------------------------------------------
     |
     | Addresses or CIDR ranges whose X-Forwarded-* headers are believed, comma separated in
-    | TRUSTED_PROXIES. The local machine by default: this app is deployed behind nginx terminating
-    | TLS on the same host. A whole private range is deliberately not trusted by default, since any
-    | machine in it could then claim any client address, which defeats the login throttle and the
-    | audit trail. A proxy on another machine is named here.
+    | TRUSTED_PROXIES. None by default: nginx on the same host hands requests over by FastCGI, which
+    | carries the client's address itself, and on a host that also serves customer sites their PHP
+    | and cron jobs run on the loopback address and could otherwise claim any client address, which
+    | defeats the login throttle and the audit trail. A reverse proxy in front of the panel is named
+    | here, by its own address and never as a whole range.
     |
     */
 
-    'trusted_proxies' => array_values(array_filter(array_map('trim', explode(',', (string) env('TRUSTED_PROXIES', '127.0.0.1,::1'))))),
+    'trusted_proxies' => array_values(array_filter(array_map('trim', explode(',', (string) env('TRUSTED_PROXIES', ''))))),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Trusted Hosts
+    |--------------------------------------------------------------------------
+    |
+    | Host names the panel answers for beside the one in APP_URL, comma separated in TRUSTED_HOSTS
+    | (exact names, no wildcards). A request for any other host is refused. Name here an address
+    | that nodes or a monitoring check use to reach the panel when it differs from APP_URL.
+    |
+    */
+
+    'trusted_hosts' => array_values(array_filter(array_map('trim', explode(',', (string) env('TRUSTED_HOSTS', ''))))),
 
 ];

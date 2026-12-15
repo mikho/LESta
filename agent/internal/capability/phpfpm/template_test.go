@@ -11,6 +11,7 @@ func TestRenderPoolProducesTheExpectedDirectivesAndOwnership(t *testing.T) {
 		AccountUsername: "lesta-t1",
 		SocketPath:      "/run/lesta-php/8.3/res-123.sock",
 		Docroot:         "/var/lib/lesta/web/accounts/1/domains/res-123/public",
+		TempDir:         "/var/lib/lesta/web/accounts/1/domains/res-123/tmp",
 	})
 	if err != nil {
 		t.Fatalf("rendering pool: %v", err)
@@ -24,7 +25,8 @@ func TestRenderPoolProducesTheExpectedDirectivesAndOwnership(t *testing.T) {
 		"group = lesta-t1",
 		"listen = /run/lesta-php/8.3/res-123.sock",
 		"listen.owner = lesta-t1",
-		"php_admin_value[open_basedir] = /var/lib/lesta/web/accounts/1/domains/res-123/public:/tmp",
+		"php_admin_value[open_basedir] = /var/lib/lesta/web/accounts/1/domains/res-123/public:/var/lib/lesta/web/accounts/1/domains/res-123/tmp",
+		"php_admin_value[upload_tmp_dir] = /var/lib/lesta/web/accounts/1/domains/res-123/tmp",
 	} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("expected rendered pool to contain %q, got:\n%s", want, got)

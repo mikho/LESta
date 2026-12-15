@@ -151,6 +151,7 @@ func (c *PhpFpmCapability) applyGeneration(ctx context.Context, op protocol.Oper
 		AccountUsername: payload.AccountUsername,
 		SocketPath:      c.cfg.socketPath(payload.PhpVersion, op.ResourceID),
 		Docroot:         docroot,
+		TempDir:         c.cfg.tempDir(payload.AccountUsername, op.ResourceID),
 	})
 	if err != nil {
 		return protocol.ResultEnvelope{}, err

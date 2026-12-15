@@ -277,6 +277,41 @@ applier_start() {
     done
 }
 
+# applier_refresh_units [skip…]: writes the base unit of every applier instance this node has again
+# and restarts it, keeping its drop-ins. An instance set up by another installer (the default one,
+# backup) gets a change to the sandbox above only when its unit is written again, so the agent-daemon
+# installer, the one the upgrade steps name, calls this. The instances named are left alone (the
+# caller has just written them).
+applier_refresh_units() {
+    local unit
+    local name
+
+    for unit in /etc/systemd/system/lesta-applier.service /etc/systemd/system/lesta-applier-*.service; do
+        [ -f "${unit}" ] || continue
+
+        name=$(basename "${unit}" .service)
+        name=${name#lesta-applier}
+        name=${name#-}
+
+        case " $* " in
+            *" ${name:-default} "*) continue ;;
+        esac
+
+        applier_select_instance "${name}"
+
+        if [ "${name}" = "maintenance" ]; then
+            APPLIER_UNSANDBOXED=1
+        fi
+
+        applier_install_unit
+        APPLIER_UNSANDBOXED=0
+        applier_start
+        add_change "${AGENT_DAEMON_CAPABILITY:-agent.daemon.v1}" installed "${APPLIER_UNIT_PATH}" "applier instance ${name:-default} refreshed and restarted"
+    done
+
+    applier_select_instance ""
+}
+
 # applier_setup_maintenance_instance installs and starts the "maintenance" instance, the one root
 # instance without a file-system sandbox. It applies only node.service-uninstall.v1: removing one
 # LESta service, asked for in the panel, by running this installer's own remove mode. The installer

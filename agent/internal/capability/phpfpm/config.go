@@ -105,6 +105,12 @@ func (c Config) docroot(accountUsername, resourceID string) string {
 	return c.AccountsRoot + "/" + accountUsername + "/domains/" + resourceID + "/public"
 }
 
+// tempDir returns the site's own temp folder, beside its docroot;
+// nginx.ensureDocroot creates it with the docroot.
+func (c Config) tempDir(accountUsername, resourceID string) string {
+	return c.AccountsRoot + "/" + accountUsername + "/domains/" + resourceID + "/tmp"
+}
+
 // command builds the real php-fpm invocation for binary+args, routed
 // through SudoBinary when set (validate's own `-t` needs to read every
 // pool's own config, including other tenants' -- not a secret this

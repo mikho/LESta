@@ -18,5 +18,11 @@ pm.max_spare_servers = 3
 ; this pool's own dedicated OS uid/gid above, per Web Application Hosting
 ; Threat Model and Isolation Design.md's own Boundary 3.
 php_admin_value[disable_functions] = exec,passthru,shell_exec,system,popen,proc_open,pcntl_exec,pcntl_fork,pcntl_signal
-php_admin_value[open_basedir] = {{.Docroot}}:/tmp
+; The site's own temp folder (the web server capability creates it beside the
+; docroot), never the shared /tmp: a pool runs any script inside its
+; open_basedir for whoever reaches its socket, and every tenant can write to
+; /tmp (audit 2026-12, C-02).
+php_admin_value[open_basedir] = {{.Docroot}}:{{.TempDir}}
+php_admin_value[sys_temp_dir] = {{.TempDir}}
+php_admin_value[upload_tmp_dir] = {{.TempDir}}
 php_admin_flag[allow_url_fopen] = off

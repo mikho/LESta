@@ -52,12 +52,19 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->appendToPriorityList(after: RequireApiAbility::class, append: RequireApiPermission::class);
         $middleware->appendToPriorityList(after: SubstituteBindings::class, append: BlocksSuspendedAccountWrites::class);
 
+        // The panel answers for its own host name only (APP_URL, plus TRUSTED_HOSTS): every absolute
+        // URL it builds, a password reset link among them, follows the request's Host header, so a
+        // request for any other host is refused before it is read (audit 2026-12, H-02).
+        $middleware->trustHosts(at: fn (): array => array_map(
+            fn (string $host): string => '^'.preg_quote($host).'$',
+            array_values(array_filter([parse_url((string) config('app.url'), PHP_URL_HOST), ...config('app.trusted_hosts')])),
+        ), subdomains: false);
+
         // Which proxies are believed is set in AppServiceProvider from config('app.trusted_proxies')
-        // (TRUSTED_PROXIES): the local machine by default, where nginx terminates TLS. Without
-        // trusting that hop, $request->secure() would evaluate the internal nginx->php-fpm hop
-        // (plain HTTP), so the "secure" cookie flag below would never apply.
+        // (TRUSTED_PROXIES): none by default. nginx hands requests over by FastCGI, which carries
+        // the client's address and the HTTPS flag itself. X-Forwarded-Host is never believed: the
+        // host is the one checked above.
         $middleware->trustProxies(headers: Request::HEADER_X_FORWARDED_FOR
-            | Request::HEADER_X_FORWARDED_HOST
             | Request::HEADER_X_FORWARDED_PORT
             | Request::HEADER_X_FORWARDED_PROTO);
 

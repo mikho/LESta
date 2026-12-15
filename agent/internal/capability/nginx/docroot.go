@@ -67,6 +67,25 @@ func ensureDocroot(cfg Config, username, resourceID string) error {
 		return fmt.Errorf("setting ownership on docroot %s: %w", docroot, err)
 	}
 
+	// The site's own temp folder, beside the docroot and never served: its PHP
+	// pool keeps uploads, sessions and temp files here and not in the shared
+	// /tmp, where another tenant could place a script for this pool to run
+	// (audit 2026-12, C-02). The folder above it is root's, so nothing the
+	// tenant holds can be in the way.
+	tmp := filepath.Join(filepath.Dir(docroot), "tmp")
+
+	if err := os.Mkdir(tmp, 0o700); err != nil && !os.IsExist(err) {
+		return fmt.Errorf("creating temp folder %s: %w", tmp, err)
+	}
+
+	if err := os.Chmod(tmp, 0o700); err != nil {
+		return fmt.Errorf("setting permissions on temp folder %s: %w", tmp, err)
+	}
+
+	if err := os.Lchown(tmp, uid, gid); err != nil {
+		return fmt.Errorf("setting ownership on temp folder %s: %w", tmp, err)
+	}
+
 	return nil
 }
 

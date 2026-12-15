@@ -16,3 +16,6 @@ Every apt-get install passes --no-install-recommends (validate-contract.mjs fail
 
 ## Sandboxed appliers write only their own StateDirectory
 lib/applier.sh keeps /var/lib/lesta/agent and /var/lib/lesta/applier read-only in every sandboxed instance; each writes only /var/lib/lesta/applier/<instance> (StateDirectory, the more specific path wins). Put new per-instance state there (replay record, receipts), never in a shared folder, and never add /var/lib/lesta/agent to an applier_allow_paths drop-in: a sandboxed instance could then forge the upgrade marker or confirmation. The unsandboxed maintenance instance alone writes the upgrade marker. Appliers also refuse unsigned operations from any process in a lesta-applier*.service cgroup.
+
+## The agent-daemon installer rewrites every applier unit
+A change to the sandbox in lib/applier.sh reaches a unit only when that unit is written again. agent-daemon/install.sh ends with applier_refresh_units, which rewrites every lesta-applier*.service on the node (default, backup, any later one) and keeps the drop-ins; 1.0.102 missed the backup unit because it listed instances by hand. The agent refuses a panel upgrade (applier_units_outdated) while a sandboxed unit lacks /var/lib/lesta/agent in ReadOnlyPaths, so do not rename that line without changing agentupgrade.outdatedApplierUnits.

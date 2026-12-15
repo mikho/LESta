@@ -2,6 +2,38 @@
 
 Notable changes for people who run LESta. The agent version is the one `lesta-agent version` prints. Older history is in the git log.
 
+## Agent 1.0.103 (2026-12-15)
+
+The five first fixes from the second and third passes of the December 2026 security audit, and dependency updates.
+
+### Upgrading
+
+1. Before you update: if any node reaches the panel under another name than the host in `APP_URL` (an IP address, an internal name), add it to the panel's `.env` as `TRUSTED_HOSTS=name1,name2`. The panel now refuses every other host name.
+2. Update the panel from git: `composer install --no-dev`, `npm ci`, `npm run build`, `php artisan optimize:clear`, restart `lesta-queue-worker`. No migration.
+3. On every node, rerun the agent-daemon installer from an updated checkout: `sh .install/services/agent-daemon/install.sh --apply --yes --node-uuid <uuid> --control-plane-url <url>`.
+4. On every node with Adminer or webmail, rerun their installers so their PHP pools get their own temp folder: `./.install/scripts/install-selected.sh --apply --yes --services adminer,webmail --mail-hostname <mail host>` (leave out the one the node does not have).
+5. On the panel, run `php artisan lesta:nodes:resync-web-domains`. It now sends every site's PHP pool again as well as its web server configuration.
+6. Add the catch-all `server` block to the panel's nginx configuration (Admin Guide, Chapter 9, "The panel's host name and proxies").
+7. If a separate reverse proxy sits in front of the panel, set `TRUSTED_PROXIES` to its address. The default is now empty.
+
+### Security
+
+- **Critical:** restoring or importing an account backup could write files outside the mail folder as root, owned by any user the archive named. An archive could create a link and then write through it. Every entry is now resolved inside its destination folder without passing through any link, the mail part restores no links, and everything in it is owned by the mail user whatever the archive says.
+- **Critical on Apache nodes:** a site's `.htaccess` could run code in another site's PHP pool, and in the panel's on a shared host. Three changes close it for tenant pools:
+  - `.htaccess` may no longer use `SetHandler`, `AddHandler`, `Action`, `ForceType` or other `FileInfo` directives outside a fixed list (Admin Guide, "Web server templates"). An `.htaccess` that uses one answers 500 until the line is removed.
+  - Apache no longer passes `PHP_VALUE` and `PHP_ADMIN_VALUE` to PHP, so a request cannot lift a pool's `open_basedir`.
+  - Every PHP site gets its own temp folder (`domains/<id>/tmp`) for uploads and temp files, and its PHP can no longer use the shared `/tmp`. An application with `/tmp` hard-coded must be changed. The Adminer and webmail pools get their own temp folders the same way.
+  - Still open: on an Apache node a rewrite rule can reach another pool's socket, and the pool then runs only its own site's files. The panel's default PHP pool has no such limit, so do not run the panel on a host where Apache serves customer sites.
+- **High:** an account could add a name another account already used: its web domain as a mail domain (and receive its mail on the node), or a name under it as a site, alias or DNS zone. A name, and every name under it, now belongs to the first account that holds it as a web domain, alias, mail domain or DNS zone. This does not prove who owns a domain outside the platform; that check is planned.
+- **High:** the panel built links, the password reset link included, from the request's `Host` header. It now answers only for the host in `APP_URL` and those in `TRUSTED_HOSTS`, and the nginx example has a catch-all server.
+- `127.0.0.1` and `::1` are no longer trusted proxies by default, and `X-Forwarded-Host` is never believed. On a shared host a customer's script could present any client address to the login throttle.
+- **High:** 1.0.102's new applier sandbox did not reach the backup instance, because the agent-daemon installer did not write that unit. It now writes every applier unit the node has. The agent refuses an upgrade from the panel (`applier_units_outdated`) while a sandboxed unit may still write the agent's folder.
+
+### Dependencies
+
+- `laravel/framework` 13.42.0 to 13.46.0, `web-auth/webauthn-lib` 5.3.17 to 5.3.19, `spomky-labs/pki-framework` 1.6.3 to 1.6.4, `spomky-labs/cbor-php` 3.4.2 to 3.5.0, Guzzle, `league/commonmark`, Carbon and the development tools, for published advisories. `npm audit` reports none.
+- One advisory remains: `lcobucci/jwt`, which `acmephp/core` 2.1.0 pins to an affected range. It concerns verifying a token someone else signed; the panel only signs its own ACME requests with it.
+
 ## Agent 1.0.102 (2026-12-14)
 
 Fixes from the December 2026 security audit.

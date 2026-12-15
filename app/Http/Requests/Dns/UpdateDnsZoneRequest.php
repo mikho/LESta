@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Dns;
 
 use App\Models\DnsZone;
+use App\Rules\UnclaimedDomainName;
 use App\Rules\ValidDomainName;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -31,7 +32,7 @@ class UpdateDnsZoneRequest extends FormRequest
         $dnsZone = $this->route('dnsZone');
 
         return [
-            'domain' => ['required', 'string', new ValidDomainName, Rule::unique('dns_zones', 'domain')->ignore($dnsZone->id)],
+            'domain' => ['required', 'string', new ValidDomainName, Rule::unique('dns_zones', 'domain')->ignore($dnsZone->id), new UnclaimedDomainName($dnsZone->account)],
             'ttl' => ['nullable', 'integer', 'min:60', 'max:604800'],
         ];
     }

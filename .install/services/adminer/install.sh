@@ -264,7 +264,7 @@ emit_dry_run_result_and_exit() {
     fi
     add_change "${ADMINER_CAPABILITY}" would_install "${DEPLOY_DIR}" "${DEPLOY_DIR} would be created (root:lesta-adminer, mode 0750); adminer.php and adminer-lesta-login.php would be checksum-verified against the manifest and copied in, mode 0640 root:lesta-adminer"
     add_change "${ADMINER_CAPABILITY}" would_write "${CONTROL_PLANE_URL_FILE}" "the control plane base URL would be parsed from ${DAEMON_CONFIG_PATH}'s own control_plane_url field and written here, mode 0644 root:lesta-adminer"
-    add_change "${ADMINER_CAPABILITY}" would_install "${ADMINER_POOL_CONF}" "a dedicated on-demand PHP ${ADMINER_PHP_VERSION}-FPM pool (pm.max_children=3) would be written, listening on ${ADMINER_SOCKET_PATH}, open_basedir restricted to ${DEPLOY_DIR}:/tmp; php${ADMINER_PHP_VERSION}-fpm would be reloaded"
+    add_change "${ADMINER_CAPABILITY}" would_install "${ADMINER_POOL_CONF}" "a dedicated on-demand PHP ${ADMINER_PHP_VERSION}-FPM pool (pm.max_children=3) would be written, listening on ${ADMINER_SOCKET_PATH}, open_basedir restricted to ${DEPLOY_DIR}, with its own temp folder; php${ADMINER_PHP_VERSION}-fpm would be reloaded"
     add_change "${ADMINER_CAPABILITY}" would_ensure "${ADMINER_STATE_ROOT}" "presence-marker directory would be created, mode 0750 root:lesta"
 
     emit_result_and_exit would_change "${EXIT_OK}"
@@ -550,6 +550,12 @@ TMPFILES
     systemd-tmpfiles --create /etc/tmpfiles.d/lesta-adminer.conf >/dev/null 2>&1 || true
     add_change "${ADMINER_CAPABILITY}" installed /etc/tmpfiles.d/lesta-adminer.conf "systemd-tmpfiles rule written so ${ADMINER_SOCKET_DIR} survives a reboot (/run is tmpfs)"
 
+    # The pool's own temp folder, never the shared /tmp: a pool runs any script inside its
+    # open_basedir for whoever reaches its socket, and every tenant can write to /tmp (audit
+    # 2026-12, C-02). Nothing in ${DEPLOY_DIR} is served as a file (www-data cannot read it).
+    install -d -m 0700 -o lesta-adminer -g lesta-adminer "${DEPLOY_DIR}/tmp" \
+        || fail_step "${EXIT_MUTATION_FAILURE}" mkdir_failed "${DEPLOY_DIR}/tmp" "failed to create ${DEPLOY_DIR}/tmp"
+
     cat > "${ADMINER_POOL_CONF}.tmp" <<POOLCONF
 ; Managed by LESta's own tools.adminer.v1 capability. Do not edit by hand --
 ; a future apply of .install/services/adminer/install.sh will overwrite it
@@ -576,7 +582,9 @@ pm.process_idle_timeout = 30s
 ; open_basedir is scoped to ${DEPLOY_DIR} only, never a tenant docroot:
 ; this is the real isolation boundary between Adminer's own PHP process
 ; and every tenant's own files on this node.
-php_admin_value[open_basedir] = ${DEPLOY_DIR}:/tmp
+php_admin_value[open_basedir] = ${DEPLOY_DIR}
+php_admin_value[sys_temp_dir] = ${DEPLOY_DIR}/tmp
+php_admin_value[upload_tmp_dir] = ${DEPLOY_DIR}/tmp
 php_admin_value[disable_functions] = exec,shell_exec,system,popen,proc_open,pcntl_exec,pcntl_fork,pcntl_signal
 
 ; Deliberately ON, unlike a tenant's own pool: adminer-lesta-login.php's
@@ -595,7 +603,7 @@ php_admin_flag[allow_url_fopen] = on
 POOLCONF
     mv -f "${ADMINER_POOL_CONF}.tmp" "${ADMINER_POOL_CONF}" \
         || fail_step "${EXIT_MUTATION_FAILURE}" write_failed "${ADMINER_POOL_CONF}" "failed to activate ${ADMINER_POOL_CONF}"
-    add_change "${ADMINER_CAPABILITY}" installed "${ADMINER_POOL_CONF}" "dedicated on-demand pool written: pm.max_children=3, idle timeout 30s, listen=${ADMINER_SOCKET_PATH}, open_basedir=${DEPLOY_DIR}:/tmp"
+    add_change "${ADMINER_CAPABILITY}" installed "${ADMINER_POOL_CONF}" "dedicated on-demand pool written: pm.max_children=3, idle timeout 30s, listen=${ADMINER_SOCKET_PATH}, open_basedir=${DEPLOY_DIR}, temp folder ${DEPLOY_DIR}/tmp"
 
     if ! "/usr/sbin/php-fpm${ADMINER_PHP_VERSION}" -t >/dev/null 2>&1; then
         fail_step "${EXIT_HEALTH_FAILURE}" pool_config_invalid "${ADMINER_POOL_CONF}" "php-fpm${ADMINER_PHP_VERSION} -t rejected the rendered pool config"

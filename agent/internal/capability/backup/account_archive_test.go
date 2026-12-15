@@ -100,7 +100,6 @@ func TestAccountArchiveRoundTripsFilesMailAndDatabases(t *testing.T) {
 
 			return nil
 		},
-		Chown: func(string, int, int) error { return nil },
 	})
 	if err != nil {
 		t.Fatalf("restoreAccountArchive: %v", err)
@@ -339,6 +338,70 @@ func TestRestoreReplacesAPlantedLinkInsteadOfWritingThroughIt(t *testing.T) {
 
 	if len(got.Skipped) == 0 {
 		t.Errorf("the entry blocked by a planted folder link must be reported")
+	}
+}
+
+// Audit 2026-12, C-01: a link made by one entry was followed by a later one,
+// so "d/esc/..." landed two levels above the part's folder.
+func TestRestoreDoesNotFollowALinkAnEarlierEntryMade(t *testing.T) {
+	key := testKey(t)
+	id := "11111111-1111-1111-1111-111111111111"
+
+	for _, part := range []string{partFiles, partMail} {
+		parent := t.TempDir()
+		dest := filepath.Join(parent, "a", "b")
+		victim := filepath.Join(parent, "victim", "public")
+
+		for _, dir := range []string{dest, victim} {
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		prefix := part + "/" + id + "/"
+		shell := prefix + "d/esc/victim/public/shell.php"
+
+		sealed := hostileArchive(t, key, []tar.Header{
+			{Name: prefix + "d", Typeflag: tar.TypeDir, Mode: 0o755},
+			{Name: prefix + "x", Typeflag: tar.TypeDir, Mode: 0o755},
+			{Name: prefix + "x/up", Typeflag: tar.TypeSymlink, Linkname: ".."},
+			{Name: prefix + "x/up/d/esc", Typeflag: tar.TypeSymlink, Linkname: "../../.."},
+			{Name: shell, Uid: 4242, Gid: 4242},
+			{Name: prefix + "x/inside/file.txt"},
+		}, map[string]string{shell: "<?php", prefix + "x/inside/file.txt": "x"})
+
+		me := owner{uint32(os.Getuid()), uint32(os.Getgid())}
+
+		got, err := restoreAccountArchive(bytes.NewReader(sealed), key, restoreTarget{
+			Parts:     map[string]bool{part: true},
+			DocRoots:  map[string]string{id: dest},
+			MailDirs:  map[string]string{id: dest},
+			MailOwner: &me,
+		})
+		if err != nil {
+			t.Fatalf("%s: %v", part, err)
+		}
+
+		if entries, _ := os.ReadDir(victim); len(entries) != 0 {
+			t.Fatalf("%s: a restore wrote outside its folder through a link from the same archive", part)
+		}
+
+		if info, err := os.Lstat(filepath.Join(dest, "d", "esc")); err == nil && info.Mode()&os.ModeSymlink != 0 {
+			t.Errorf("%s: the second link was created through the first", part)
+		}
+
+		_, linkErr := os.Lstat(filepath.Join(dest, "x", "up"))
+		if part == partMail && linkErr == nil {
+			t.Errorf("the mail part must not restore links")
+		}
+
+		if readFile(t, filepath.Join(dest, "x", "inside", "file.txt")) != "x" {
+			t.Errorf("%s: a normal file must still restore, with the configured owner and not the archive's: %v", part, got.Skipped)
+		}
+
+		if len(got.Skipped) == 0 {
+			t.Errorf("%s: the refused entries must be reported", part)
+		}
 	}
 }
 

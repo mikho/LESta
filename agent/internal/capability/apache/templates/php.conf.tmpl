@@ -13,8 +13,15 @@
         Require all granted
         Options SymLinksIfOwnerMatch
         # .htaccess keeps rewrites, auth and indexes, but cannot turn FollowSymLinks back on: Apache
-        # runs as www-data, which can read the panel.
-        AllowOverride AuthConfig FileInfo Indexes Limit Options=Indexes,MultiViews,SymLinksIfOwnerMatch
+        # runs as www-data, which can read the panel. FileInfo is replaced by a list without
+        # SetHandler, AddHandler, Action and the ProxyFCGI directives, which name another pool's socket.
+        AllowOverride AuthConfig Indexes Limit Options=Indexes,MultiViews,SymLinksIfOwnerMatch
+        AllowOverrideList RewriteEngine RewriteBase RewriteCond RewriteRule RewriteOptions Redirect RedirectMatch RedirectPermanent RedirectTemp ErrorDocument Header RequestHeader AddType AddCharset AddDefaultCharset AddEncoding AddLanguage DefaultLanguage FileETag AddOutputFilterByType SetEnv SetEnvIf SetEnvIfNoCase BrowserMatch BrowserMatchNoCase UnsetEnv
+        # A rewrite flag can still set an environment variable or a handler. PHP-FPM takes its
+        # settings from these two, so they never reach a pool: with them a request could lift the
+        # pool's open_basedir, which is what keeps a pool to its own site's files.
+        ProxyFCGISetEnvIf "true" !PHP_VALUE
+        ProxyFCGISetEnvIf "true" !PHP_ADMIN_VALUE
         DirectoryIndex index.php index.html index.htm
     </Directory>
     <FilesMatch "\.php$">
@@ -38,8 +45,15 @@
         Require all granted
         Options SymLinksIfOwnerMatch
         # .htaccess keeps rewrites, auth and indexes, but cannot turn FollowSymLinks back on: Apache
-        # runs as www-data, which can read the panel.
-        AllowOverride AuthConfig FileInfo Indexes Limit Options=Indexes,MultiViews,SymLinksIfOwnerMatch
+        # runs as www-data, which can read the panel. FileInfo is replaced by a list without
+        # SetHandler, AddHandler, Action and the ProxyFCGI directives, which name another pool's socket.
+        AllowOverride AuthConfig Indexes Limit Options=Indexes,MultiViews,SymLinksIfOwnerMatch
+        AllowOverrideList RewriteEngine RewriteBase RewriteCond RewriteRule RewriteOptions Redirect RedirectMatch RedirectPermanent RedirectTemp ErrorDocument Header RequestHeader AddType AddCharset AddDefaultCharset AddEncoding AddLanguage DefaultLanguage FileETag AddOutputFilterByType SetEnv SetEnvIf SetEnvIfNoCase BrowserMatch BrowserMatchNoCase UnsetEnv
+        # A rewrite flag can still set an environment variable or a handler. PHP-FPM takes its
+        # settings from these two, so they never reach a pool: with them a request could lift the
+        # pool's open_basedir, which is what keeps a pool to its own site's files.
+        ProxyFCGISetEnvIf "true" !PHP_VALUE
+        ProxyFCGISetEnvIf "true" !PHP_ADMIN_VALUE
         DirectoryIndex index.php index.html index.htm
     </Directory>
     <FilesMatch "\.php$">

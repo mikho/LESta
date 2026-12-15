@@ -118,3 +118,27 @@ test('lesta:nodes:resync-web-domains renders every web domain again and nothing 
 
     $this->artisan('lesta:nodes:resync-web-domains', ['--node' => ['00000000-0000-4000-8000-000000000000']])->assertFailed();
 });
+
+test('a resync sends a PHP site\'s pool again too, and none for a site without PHP', function () {
+    $node = Node::factory()->create();
+    $node->completeEnrollment('1', '1.0.103');
+    NodeCapability::factory()->for($node)->create(['capability' => 'web.nginx.v1']);
+    NodeCapability::factory()->for($node)->create(['capability' => 'web.php-fpm.v1']);
+
+    $withPhp = WebDomain::factory()->for($node)->create(['php_version' => '8.4']);
+    $withoutPhp = WebDomain::factory()->for($node)->create(['php_version' => null]);
+
+    foreach ([$withPhp, $withoutPhp] as $webDomain) {
+        AccountNodeIdentity::factory()->for($webDomain->account)->for($node)->create(['system_username' => 'lesta-t'.$webDomain->account_id]);
+    }
+
+    $this->artisan('lesta:nodes:resync-web-domains')->assertSuccessful();
+
+    $pools = fn (WebDomain $webDomain) => ProvisioningOperation::where('provisionable_id', $webDomain->id)
+        ->where('provisionable_type', $webDomain->getMorphClass())
+        ->where('capability', 'web.php-fpm.v1')
+        ->where('operation', 'update')
+        ->count();
+
+    expect($pools($withPhp))->toBe(1)->and($pools($withoutPhp))->toBe(0);
+});

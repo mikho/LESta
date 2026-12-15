@@ -304,7 +304,7 @@ emit_dry_run_result_and_exit() {
     add_change "${WEBMAIL_CAPABILITY}" would_install "${PLUGIN_DEST_DIR}" "lesta_autologin.php checksum-verified and copied in; control-plane-url.txt parsed from ${DAEMON_CONFIG_PATH}"
     add_change "${WEBMAIL_CAPABILITY}" would_write "${ROUNDCUBE_CONFIG}" "config.inc.php for imap_host ssl://${MAIL_HOSTNAME}:993, smtp_host tls://${MAIL_HOSTNAME}:587, mode 0640 root:lesta-webmail"
     add_change "${WEBMAIL_CAPABILITY}" would_ensure "${ROUNDCUBE_DB}" "SQLite schema created or upgraded by Roundcube's own bin/initdb.sh --update, run as lesta-webmail"
-    add_change "${WEBMAIL_CAPABILITY}" would_install "${WEBMAIL_POOL_CONF}" "a dedicated on-demand PHP ${WEBMAIL_PHP_VERSION}-FPM pool (pm.max_children=4, idle timeout 30s) would be written, listening on ${WEBMAIL_SOCKET_PATH}, open_basedir ${DEPLOY_DIR}:${WEBMAIL_STATE_ROOT}:/tmp; php${WEBMAIL_PHP_VERSION}-fpm would be reloaded"
+    add_change "${WEBMAIL_CAPABILITY}" would_install "${WEBMAIL_POOL_CONF}" "a dedicated on-demand PHP ${WEBMAIL_PHP_VERSION}-FPM pool (pm.max_children=4, idle timeout 30s) would be written, listening on ${WEBMAIL_SOCKET_PATH}, open_basedir ${DEPLOY_DIR}:${WEBMAIL_STATE_ROOT}, with its own temp folder; php${WEBMAIL_PHP_VERSION}-fpm would be reloaded"
 
     emit_result_and_exit would_change "${EXIT_OK}"
 }
@@ -846,6 +846,12 @@ TMPFILES
     systemd-tmpfiles --create /etc/tmpfiles.d/lesta-webmail.conf >/dev/null 2>&1 || true
     add_change "${WEBMAIL_CAPABILITY}" installed /etc/tmpfiles.d/lesta-webmail.conf "systemd-tmpfiles rule written so ${WEBMAIL_SOCKET_DIR} survives a reboot (/run is tmpfs)"
 
+    # The pool's own temp folder, never the shared /tmp: a pool runs any script inside its
+    # open_basedir for whoever reaches its socket, and every tenant can write to /tmp (audit
+    # 2026-12, C-02).
+    install -d -m 0700 -o lesta-webmail -g lesta-webmail "${WEBMAIL_STATE_ROOT}/tmp" \
+        || fail_step "${EXIT_MUTATION_FAILURE}" mkdir_failed "${WEBMAIL_STATE_ROOT}/tmp" "failed to create ${WEBMAIL_STATE_ROOT}/tmp"
+
     cat > "${WEBMAIL_POOL_CONF}.tmp" <<POOLCONF
 ; Managed by LESta's own mail.webmail.v1 capability. Do not edit by hand --
 ; a future apply of .install/services/webmail/install.sh will overwrite it
@@ -868,10 +874,12 @@ pm.process_idle_timeout = 30s
 
 ; Defense in depth, never the primary boundary (that is this pool's own
 ; dedicated lesta-webmail OS uid/gid). open_basedir covers only Roundcube's
-; own deploy directory, its own state root (roundcube.db) and /tmp
-; (uploads), never a tenant docroot or any mailbox's own files: Roundcube
+; own deploy directory and its own state root (roundcube.db, and tmp for
+; uploads), never a tenant docroot or any mailbox's own files: Roundcube
 ; reaches mail only over IMAP/SMTP, as the logged-in mailbox.
-php_admin_value[open_basedir] = ${DEPLOY_DIR}:${WEBMAIL_STATE_ROOT}:/tmp
+php_admin_value[open_basedir] = ${DEPLOY_DIR}:${WEBMAIL_STATE_ROOT}
+php_admin_value[sys_temp_dir] = ${WEBMAIL_STATE_ROOT}/tmp
+php_admin_value[upload_tmp_dir] = ${WEBMAIL_STATE_ROOT}/tmp
 php_admin_value[disable_functions] = exec,shell_exec,system,popen,proc_open,pcntl_exec,pcntl_fork,pcntl_signal
 
 ; Deliberately ON, unlike a tenant's own pool: lesta_autologin.php's own
@@ -893,7 +901,7 @@ php_admin_value[post_max_size] = 25M
 POOLCONF
     mv -f "${WEBMAIL_POOL_CONF}.tmp" "${WEBMAIL_POOL_CONF}" \
         || fail_step "${EXIT_MUTATION_FAILURE}" write_failed "${WEBMAIL_POOL_CONF}" "failed to activate ${WEBMAIL_POOL_CONF}"
-    add_change "${WEBMAIL_CAPABILITY}" installed "${WEBMAIL_POOL_CONF}" "dedicated on-demand pool written: pm.max_children=4, idle timeout 30s, listen=${WEBMAIL_SOCKET_PATH}, open_basedir=${DEPLOY_DIR}:${WEBMAIL_STATE_ROOT}:/tmp"
+    add_change "${WEBMAIL_CAPABILITY}" installed "${WEBMAIL_POOL_CONF}" "dedicated on-demand pool written: pm.max_children=4, idle timeout 30s, listen=${WEBMAIL_SOCKET_PATH}, open_basedir=${DEPLOY_DIR}:${WEBMAIL_STATE_ROOT}, temp folder ${WEBMAIL_STATE_ROOT}/tmp"
 
     if ! "/usr/sbin/php-fpm${WEBMAIL_PHP_VERSION}" -t >/dev/null 2>&1; then
         fail_step "${EXIT_HEALTH_FAILURE}" pool_config_invalid "${WEBMAIL_POOL_CONF}" "php-fpm${WEBMAIL_PHP_VERSION} -t rejected the rendered pool config"

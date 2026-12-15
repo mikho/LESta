@@ -261,3 +261,128 @@ func TestPhpDomainRefusesSymlinksToFilesTheTenantDoesNotOwn(t *testing.T) {
 		t.Logf("with .htaccess: %d", status)
 	}
 }
+
+// startTaggedPhpFpm is a second pool: it answers with its tag and the two
+// variables PHP-FPM takes settings from.
+func startTaggedPhpFpm(t *testing.T, tag, resourceID string) string {
+	t.Helper()
+
+	dir, err := os.MkdirTemp("", "fcgi")
+	if err != nil {
+		t.Fatalf("creating socket dir: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+
+	socketPath := filepath.Join(dir, resourceID+".sock")
+
+	listener, err := net.Listen("unix", socketPath)
+	if err != nil {
+		t.Fatalf("listening on %s: %v", socketPath, err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+
+	// The test apache may run as another user than the test.
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Chmod(socketPath, 0o666); err != nil {
+		t.Fatal(err)
+	}
+
+	go func() {
+		_ = fcgi.Serve(listener, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			env := fcgi.ProcessEnv(r)
+			fmt.Fprintf(w, "%s script=%s admin=[%s] value=[%s]", tag, env["SCRIPT_FILENAME"], env["PHP_ADMIN_VALUE"], env["PHP_VALUE"])
+		}))
+	}()
+
+	return socketPath
+}
+
+// TestHtaccessCannotReachAnotherPoolOrChangeAPoolsSettings proves, against a real apache2, what
+// keeps a tenant's .htaccess from running code in another PHP pool (audit 2026-12, C-02). The
+// directives that only exist to name a handler are refused. AddType and the rewrite flags H and P
+// can still send a request to another pool's socket (applications need both directives), so the
+// boundary is the pool's open_basedir: PHP_VALUE and PHP_ADMIN_VALUE, which could lift it, reach
+// no pool whatever .htaccess sets.
+func TestHtaccessCannotReachAnotherPoolOrChangeAPoolsSettings(t *testing.T) {
+	d := newDisposableApache(t)
+	resourceID := newTestUUID()
+	own := startTaggedPhpFpm(t, "OWN-POOL", resourceID)
+	other := startTaggedPhpFpm(t, "OTHER-POOL", newTestUUID())
+
+	cfg := d.Config
+	cfg.AccountsRoot = t.TempDir()
+	cfg.EnsureDocroot = func(username, resourceID string) error {
+		return os.MkdirAll(filepath.Join(cfg.AccountsRoot, username, "domains", resourceID, "public"), 0o755)
+	}
+
+	domain := "htaccess.contract.test"
+	created, err := apache.New(cfg).Apply(context.Background(), newOp(protocol.OperationCreate, resourceID, newTestUUID(), 1, phpPayload(domain, own)))
+	requireApplied(t, "create", created, err)
+
+	docroot := filepath.Join(cfg.AccountsRoot, "lesta-t1", "domains", resourceID, "public")
+
+	for name, content := range map[string]string{"x.txt": "plain", "a.php": "<?php", "index.php": "<?php"} {
+		if err := os.WriteFile(filepath.Join(docroot, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	htaccess := func(content string) {
+		t.Helper()
+
+		if err := os.WriteFile(filepath.Join(docroot, ".htaccess"), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	otherHandler := `"proxy:unix:` + other + `|fcgi://localhost"`
+
+	for name, content := range map[string]string{
+		"SetHandler":        "<Files \"x.txt\">\nSetHandler " + otherHandler + "\n</Files>\n",
+		"SetHandler php":    "<Files \"a.php\">\nSetHandler " + otherHandler + "\n</Files>\n",
+		"AddHandler":        "AddHandler " + otherHandler + " .txt\n",
+		"ForceType":         "ForceType " + otherHandler + "\n",
+		"Action":            "Action lesta-probe /a.php\nAddHandler lesta-probe .txt\n",
+		"ProxyFCGISetEnvIf": "ProxyFCGISetEnvIf \"true\" PHP_ADMIN_VALUE \"open_basedir=/\"\n",
+	} {
+		htaccess(content)
+
+		for _, path := range []string{"/x.txt", "/a.php"} {
+			if status, body := getPath(t, d.Port, domain, path); strings.Contains(body, "OTHER-POOL") || strings.Contains(body, "open_basedir") {
+				t.Errorf("%s in .htaccess reached past the site's own pool for %s: %d %q", name, path, status, body)
+			}
+		}
+	}
+
+	// What applications ship still works: a front controller rewrite, a type, a header.
+	htaccess("RewriteEngine On\nRewriteCond %{REQUEST_FILENAME} !-f\nRewriteRule . /index.php [L]\nAddType font/woff2 .woff2\n")
+
+	if status, body := getPath(t, d.Port, domain, "/pretty/url"); status != http.StatusOK || !strings.Contains(body, "OWN-POOL") || !strings.Contains(body, filepath.Join(docroot, "index.php")+" ") {
+		t.Fatalf("an ordinary front controller .htaccess stopped working: %d %q", status, body)
+	}
+
+	// A rewrite can still set variables and a handler; the settings variables must not arrive.
+	inject := "RewriteEngine On\n"
+
+	for name, rule := range map[string]string{
+		"own pool":     "RewriteRule ^ - [E=PHP_ADMIN_VALUE:open_basedir=/,E=PHP_VALUE:auto_prepend_file=/tmp/x]\n",
+		"handler flag": "RewriteRule ^ - [E=PHP_ADMIN_VALUE:open_basedir=/,H=proxy:unix:" + other + "|fcgi://localhost]\n",
+		"proxy flag":   "RewriteRule ^(.*)$ \"unix:" + other + "|fcgi://localhost/tmp/x.php\" [P,E=PHP_ADMIN_VALUE:open_basedir=/]\n",
+	} {
+		htaccess(inject + rule)
+
+		status, body := getPath(t, d.Port, domain, "/a.php")
+		t.Logf("%s: %d %q", name, status, body)
+
+		if strings.Contains(body, "open_basedir") || strings.Contains(body, "auto_prepend_file") {
+			t.Errorf("%s: a PHP setting from .htaccess reached a pool: %d %q", name, status, body)
+		}
+
+		if name == "own pool" && !strings.Contains(body, "OWN-POOL") {
+			t.Errorf("the site's own pool must still answer: %d %q", status, body)
+		}
+	}
+}

@@ -616,23 +616,15 @@ bootstrap_applier_tenant() {
     log_info "bootstrap_applier_tenant complete"
 }
 
-# The default instance belongs to the service installers (nginx, apache, bind9, mail, mariadb,
-# php-fpm), which add its drop-ins. When one of them has set it up, this installer writes its base
-# unit again too, so one run of it brings every instance's sandbox up to date with the binary.
-bootstrap_applier_default() {
-    applier_select_instance ""
-
-    if [ ! -f "${APPLIER_UNIT_PATH}" ]; then
-        log_info "bootstrap_applier_default: no default applier instance on this node yet"
-
-        return 0
-    fi
-
-    log_info "bootstrap_applier_default: refreshing the default applier instance"
-    applier_install_unit
-    applier_start
-    add_change "${AGENT_DAEMON_CAPABILITY}" installed "${APPLIER_UNIT_PATH}" "default applier instance refreshed and restarted"
-    log_info "bootstrap_applier_default complete"
+# The other instances belong to other installers: the default one to the service installers (nginx,
+# apache, bind9, mail, mariadb, php-fpm), which add its drop-ins, and backup to the backups
+# installer. This installer writes the base unit of every one the node has again, so one run of it
+# brings every instance's sandbox up to date with the binary (the agent refuses an upgrade beside
+# a unit that is not).
+bootstrap_applier_refresh() {
+    log_info "bootstrap_applier_refresh: refreshing the applier instances other installers set up"
+    applier_refresh_units identity tenant maintenance
+    log_info "bootstrap_applier_refresh complete"
 }
 
 bootstrap_sftp_prerequisite() {
@@ -814,7 +806,7 @@ main() {
     bootstrap_applier_identity
     bootstrap_applier_tenant
     bootstrap_applier_maintenance
-    bootstrap_applier_default
+    bootstrap_applier_refresh
 
     checkpoint_remove
     release_write "${RELEASE_ID}" "${MANIFEST_DIGEST}"

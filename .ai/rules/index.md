@@ -1,13 +1,15 @@
 # Project Rules Index
 
-Before planning or editing, find the row whose globs match the file's path and read that rule file.
+Before planning or editing, check every row for a glob matching the file's path and read every matching rule file. A file may match multiple rows.
 
 | Applies to | Rule file |
 | --- | --- |
+| bootstrap/** | .ai/rules/bootstrap.md |
 | tests/Browser/** | .ai/rules/browser.md |
 | agent/internal/capability/** | .ai/rules/capability.md |
 | agent/internal/catalog/** | .ai/rules/catalog.md |
 | agent/internal/daemon/** | .ai/rules/daemon.md |
 | resources/js/** | .ai/rules/js.md |
 | agent/cmd/lesta-agent/** | .ai/rules/lesta-agent.md |
+| app/Http/Requests/** | .ai/rules/requests.md |
 | .install/services/** | .ai/rules/services.md |

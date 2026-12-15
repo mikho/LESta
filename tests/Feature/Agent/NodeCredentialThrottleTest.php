@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Node;
+use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Support\Facades\RateLimiter;
 
 beforeEach(function () {
@@ -38,10 +39,18 @@ test('a node with a valid credential is not counted as a failure', function () {
 });
 
 test('forwarded client addresses are believed only from the proxies named for it', function () {
+    // No proxy is named by default, not even the local machine.
+    $this->get(route('login'), ['X-Forwarded-For' => '198.51.100.9']);
+    expect(request()->ip())->toBe('127.0.0.1');
+
+    TrustProxies::at(['127.0.0.1']);
+
     $this->get(route('login'), ['X-Forwarded-For' => '198.51.100.9']);
     expect(request()->ip())->toBe('198.51.100.9');
 
     // A machine on the private network that is not the proxy cannot claim another address.
     $this->withServerVariables(['REMOTE_ADDR' => '10.1.2.3'])->get(route('login'), ['X-Forwarded-For' => '198.51.100.9']);
     expect(request()->ip())->toBe('10.1.2.3');
+
+    TrustProxies::at(config('app.trusted_proxies'));
 });

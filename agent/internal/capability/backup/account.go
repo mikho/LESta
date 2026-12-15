@@ -374,7 +374,6 @@ func applyAccountRestore(ctx context.Context, cfg Config, req accountRequest, ar
 		MailDirs:  map[string]string{},
 		Databases: map[string]bool{},
 		AsAccount: asAccount(uid, gid),
-		Chown:     func(path string, uid, gid int) error { return os.Lchown(path, uid, gid) },
 	}
 
 	for _, part := range req.Account.Parts {
@@ -385,7 +384,10 @@ func applyAccountRestore(ctx context.Context, cfg Config, req accountRequest, ar
 		target.DocRoots[id] = cfg.docroot(req.Account.Username, id)
 	}
 
-	if cfg.VMailRoot != "" {
+	if info, err := os.Stat(cfg.VMailRoot); cfg.VMailRoot != "" && err == nil {
+		mailOwner := dirOwner(info)
+		target.MailOwner = &mailOwner
+
 		for _, d := range req.Account.MailDomains {
 			target.MailDirs[d] = filepath.Join(cfg.VMailRoot, d)
 		}

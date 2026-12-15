@@ -288,6 +288,10 @@ func (c *AgentUpgradeCapability) apply(ctx context.Context, op protocol.Operatio
 		return c.reject(op, "not_newer", fmt.Sprintf("version %s is not newer than the running %s; downgrades are refused", p.Version, c.cfg.CurrentVersion))
 	}
 
+	if stale := outdatedApplierUnits(c.cfg.UnitDir); len(stale) > 0 {
+		return c.reject(op, "applier_units_outdated", fmt.Sprintf("%s on this node still may write the upgrade marker; run the agent-daemon installer on the node once, then upgrade again", strings.Join(stale, ", ")))
+	}
+
 	pinned, err := c.cfg.LoadKeys(c.cfg.KeysPath)
 	if err != nil {
 		return c.reject(op, "release_keys_missing", err.Error())
@@ -351,6 +355,44 @@ func (c *AgentUpgradeCapability) apply(ctx context.Context, op protocol.Operatio
 }
 
 // compareVersions compares two X.Y.Z versions numerically; an unparseable one sorts lowest.
+// outdatedApplierUnits names the sandboxed applier units in unitDir whose sandbox does not keep
+// the agent's folder (the binary, the upgrade marker and its confirmation) read-only. Such a unit
+// was written by an installer older than 1.0.102; an upgrade is not armed beside one, since a bug
+// in that instance could forge the marker and have the rollback timer put an old binary back.
+// The maintenance instance has no file-system sandbox by design and writes the marker itself.
+func outdatedApplierUnits(unitDir string) []string {
+	units, _ := filepath.Glob(filepath.Join(unitDir, "lesta-applier*.service"))
+
+	var stale []string
+
+	for _, unit := range units {
+		if filepath.Base(unit) == "lesta-applier-maintenance.service" {
+			continue
+		}
+
+		content, err := os.ReadFile(unit)
+		if err != nil {
+			stale = append(stale, filepath.Base(unit))
+
+			continue
+		}
+
+		protected := false
+
+		for _, line := range strings.Split(string(content), "\n") {
+			if strings.HasPrefix(line, "ReadOnlyPaths=") && strings.Contains(line+" ", "/var/lib/lesta/agent ") {
+				protected = true
+			}
+		}
+
+		if !protected {
+			stale = append(stale, filepath.Base(unit))
+		}
+	}
+
+	return stale
+}
+
 func compareVersions(a, b string) int {
 	pa, pb := parseVersion(a), parseVersion(b)
 

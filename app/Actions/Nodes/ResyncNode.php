@@ -7,6 +7,7 @@ use App\Actions\Provisioning\ResolvesCronCapableNode;
 use App\Actions\Provisioning\ResolvesDnsCapableNode;
 use App\Actions\Provisioning\ResolvesMailCapableNode;
 use App\Actions\Provisioning\ResolvesWebCapableNode;
+use App\Enums\NodeCapabilityType;
 use App\Enums\ProvisioningVerb;
 use App\Models\AuditEvent;
 use App\Models\MailAccount;
@@ -85,6 +86,19 @@ class ResyncNode
                             $capability,
                             ProvisioningVerb::Update,
                             $webDomain->toProvisioningPayload($capability),
+                            $correlationId,
+                            $webDomain->desired_state_version,
+                        );
+                    }
+
+                    // The PHP pool is a resource of its own on the node, rendered from its own
+                    // template (the pool's open_basedir and temp folder), so it is sent again too.
+                    if ($webDomain->php_version !== null && $node->hasCapability(NodeCapabilityType::WebPhpFpm)) {
+                        app(RecordsProvisioningOperation::class)->record(
+                            $webDomain,
+                            NodeCapabilityType::WebPhpFpm->value,
+                            ProvisioningVerb::Update,
+                            $webDomain->toPhpFpmProvisioningPayload(),
                             $correlationId,
                             $webDomain->desired_state_version,
                         );

@@ -116,7 +116,7 @@ const (
 	// .install/services/node-health/manifest.json; not derived from git
 	// describe or similar, matching this project's own preference for
 	// explicit, reviewable literals over build-time magic.
-	agentVersion = "1.0.102"
+	agentVersion = "1.0.103"
 )
 
 func main() {

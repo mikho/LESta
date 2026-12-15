@@ -348,6 +348,16 @@ add rather than an automatic change to files it does not own:
          return 301 https://\$host:8443\$request_uri;
      }
 
+     # Every other host name on this port is refused, during the TLS handshake or, with the
+     # right name there and another Host header, without an answer. The panel builds the links
+     # it mails from the host it is asked for, and refuses other hosts itself as well.
+     server {
+         listen 8443 ssl default_server;
+         server_name _;
+         ssl_reject_handshake on;
+         return 444;
+     }
+
      server {
          listen 8443 ssl;
          server_name your-lesta-domain.example;
