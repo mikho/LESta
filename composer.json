@@ -117,6 +117,11 @@
         "optimize-autoloader": true,
         "preferred-install": "dist",
         "sort-packages": true,
+        "audit": {
+            "ignore": {
+                "PKSA-gxrx-sxdy-684f": "lcobucci/jwt ECDSA verify(): acmephp/core 2.1.0 pins ^3.3|^4.0 and uses the HMAC signer only; no fixed 4.x exists. Remove when acmephp/core allows a fixed version."
+            }
+        },
         "allow-plugins": {
             "pestphp/pest-plugin": true,
             "php-http/discovery": true
