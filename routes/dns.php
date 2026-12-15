@@ -7,9 +7,9 @@ use Illuminate\Support\Facades\Route;
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('dns', [DnsZoneController::class, 'index'])->name('dns.index');
     Route::get('dns/create', [DnsZoneController::class, 'create'])->name('dns.create');
-    Route::post('dns', [DnsZoneController::class, 'store'])->name('dns.store');
+    Route::post('dns', [DnsZoneController::class, 'store'])->middleware('domain-claims')->name('dns.store');
     Route::get('dns/{dnsZone}/edit', [DnsZoneController::class, 'edit'])->name('dns.edit');
-    Route::put('dns/{dnsZone}', [DnsZoneController::class, 'update'])->name('dns.update');
+    Route::put('dns/{dnsZone}', [DnsZoneController::class, 'update'])->middleware('domain-claims')->name('dns.update');
     Route::delete('dns/{dnsZone}', [DnsZoneController::class, 'destroy'])->name('dns.destroy');
     Route::post('dns/{dnsZone}/suspend', [DnsZoneController::class, 'suspend'])->name('dns.suspend');
     Route::post('dns/{dnsZone}/unsuspend', [DnsZoneController::class, 'unsuspend'])->name('dns.unsuspend');

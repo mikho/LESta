@@ -6,10 +6,12 @@ use App\Actions\IpRules\RerenderAccountWebDomains;
 use App\Concerns\ResolvesCurrentAccount;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\IpRules\StoreIpRuleRequest;
+use App\Models\Account;
 use App\Models\AccountIpRule;
 use App\Models\AuditEvent;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -52,17 +54,22 @@ class IpRuleController extends Controller
 
         Gate::authorize('create', [AccountIpRule::class, $account]);
 
-        if ($account->ipRules()->count() >= AccountIpRule::MAX_PER_ACCOUNT) {
-            throw ValidationException::withMessages(['cidr' => __('An account can have at most :limit IP rules.', ['limit' => AccountIpRule::MAX_PER_ACCOUNT])]);
-        }
-
         $data = $request->validated();
 
-        if ($account->ipRules()->where('action', $data['action'])->where('cidr', $data['cidr'])->exists()) {
-            throw ValidationException::withMessages(['cidr' => __('That rule already exists.')]);
-        }
+        // The account's row is locked so two requests cannot both pass the limit.
+        $rule = DB::transaction(function () use ($account, $data): AccountIpRule {
+            Account::query()->whereKey($account->id)->lockForUpdate()->first();
 
-        $rule = $account->ipRules()->create($data);
+            if ($account->ipRules()->count() >= AccountIpRule::MAX_PER_ACCOUNT) {
+                throw ValidationException::withMessages(['cidr' => __('An account can have at most :limit IP rules.', ['limit' => AccountIpRule::MAX_PER_ACCOUNT])]);
+            }
+
+            if ($account->ipRules()->where('action', $data['action'])->where('cidr', $data['cidr'])->exists()) {
+                throw ValidationException::withMessages(['cidr' => __('That rule already exists.')]);
+            }
+
+            return $account->ipRules()->create($data);
+        });
 
         $this->audit($request, $rule, 'ip_rule.created');
         app(RerenderAccountWebDomains::class)->handle($account);

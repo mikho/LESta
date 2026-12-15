@@ -16,6 +16,7 @@ Schedule::command('backups:prune-expired-downloads')->everyFifteenMinutes()->wit
 Schedule::command('backups:create-scheduled')->daily()->withoutOverlapping(720);
 Schedule::command('account-backups:run-scheduled')->hourly()->withoutOverlapping(60);
 Schedule::command('account-backups:prune-downloads')->everyFifteenMinutes()->withoutOverlapping(5);
+Schedule::command('mail:verify-domains')->everyFiveMinutes()->withoutOverlapping(5);
 Schedule::command('mail:rotate-dkim-selectors')->daily()->withoutOverlapping(720);
 Schedule::command('mail:promote-pending-dkim-selectors')->hourly()->withoutOverlapping(60);
 Schedule::command('mail:retire-old-dkim-selectors')->hourly()->withoutOverlapping(60);

@@ -156,6 +156,17 @@ export default function Index({
                     header: 'Mailboxes',
                     cell: (mailDomain) => mailDomain.accounts_count ?? 0,
                 },
+                {
+                    header: 'Proof of control',
+                    cell: (mailDomain) =>
+                        mailDomain.verified ? (
+                            'Verified'
+                        ) : (
+                            <span className="text-amber-700 dark:text-amber-400">
+                                Waiting for DNS record
+                            </span>
+                        ),
+                },
             ]}
             moreActions={(mailDomain) => [
                 mailDomain.suspended_at

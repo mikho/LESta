@@ -10,9 +10,9 @@ use Illuminate\Support\Facades\Route;
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('domains', [WebDomainController::class, 'index'])->name('domains.index');
     Route::get('domains/create', [WebDomainController::class, 'create'])->name('domains.create');
-    Route::post('domains', [WebDomainController::class, 'store'])->name('domains.store');
+    Route::post('domains', [WebDomainController::class, 'store'])->middleware('domain-claims')->name('domains.store');
     Route::get('domains/{webDomain}/edit', [WebDomainController::class, 'edit'])->name('domains.edit');
-    Route::put('domains/{webDomain}', [WebDomainController::class, 'update'])->name('domains.update');
+    Route::put('domains/{webDomain}', [WebDomainController::class, 'update'])->middleware('domain-claims')->name('domains.update');
     Route::put('domains/{webDomain}/ssh-key', [WebDomainController::class, 'updateSshKey'])->name('domains.update-ssh-key');
     Route::delete('domains/{webDomain}', [WebDomainController::class, 'destroy'])->name('domains.destroy');
     Route::post('domains/{webDomain}/redirects', [WebDomainRedirectController::class, 'store'])->name('domains.redirects.store');

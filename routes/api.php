@@ -40,8 +40,8 @@ Route::prefix('api/v1')->name('api.v1.')->middleware([AuthenticateApiToken::clas
         });
 
         Route::middleware('api.ability:web:write')->group(function () {
-            Route::post('web-domains', [WebDomainController::class, 'store'])->middleware('api.idempotent')->name('web-domains.store');
-            Route::patch('web-domains/{webDomain}', [WebDomainController::class, 'update'])->name('web-domains.update');
+            Route::post('web-domains', [WebDomainController::class, 'store'])->middleware(['api.idempotent', 'domain-claims'])->name('web-domains.store');
+            Route::patch('web-domains/{webDomain}', [WebDomainController::class, 'update'])->middleware('domain-claims')->name('web-domains.update');
             Route::delete('web-domains/{webDomain}', [WebDomainController::class, 'destroy'])->name('web-domains.destroy');
             Route::post('web-domains/{webDomain}/suspend', [WebDomainController::class, 'suspend'])->middleware('api.idempotent')->name('web-domains.suspend');
             Route::post('web-domains/{webDomain}/unsuspend', [WebDomainController::class, 'unsuspend'])->middleware('api.idempotent')->name('web-domains.unsuspend');
@@ -55,8 +55,8 @@ Route::prefix('api/v1')->name('api.v1.')->middleware([AuthenticateApiToken::clas
         });
 
         Route::middleware('api.ability:dns:write')->group(function () {
-            Route::post('dns-zones', [DnsZoneController::class, 'store'])->middleware('api.idempotent')->name('dns-zones.store');
-            Route::patch('dns-zones/{dnsZone}', [DnsZoneController::class, 'update'])->name('dns-zones.update');
+            Route::post('dns-zones', [DnsZoneController::class, 'store'])->middleware(['api.idempotent', 'domain-claims'])->name('dns-zones.store');
+            Route::patch('dns-zones/{dnsZone}', [DnsZoneController::class, 'update'])->middleware('domain-claims')->name('dns-zones.update');
             Route::delete('dns-zones/{dnsZone}', [DnsZoneController::class, 'destroy'])->name('dns-zones.destroy');
             Route::post('dns-zones/{dnsZone}/suspend', [DnsZoneController::class, 'suspend'])->middleware('api.idempotent')->name('dns-zones.suspend');
             Route::post('dns-zones/{dnsZone}/unsuspend', [DnsZoneController::class, 'unsuspend'])->middleware('api.idempotent')->name('dns-zones.unsuspend');
@@ -75,7 +75,7 @@ Route::prefix('api/v1')->name('api.v1.')->middleware([AuthenticateApiToken::clas
         });
 
         Route::middleware('api.ability:mail:write')->group(function () {
-            Route::post('mail-domains', [MailDomainController::class, 'store'])->middleware('api.idempotent')->name('mail-domains.store');
+            Route::post('mail-domains', [MailDomainController::class, 'store'])->middleware(['api.idempotent', 'domain-claims'])->name('mail-domains.store');
             Route::patch('mail-domains/{mailDomain}', [MailDomainController::class, 'update'])->name('mail-domains.update');
             Route::delete('mail-domains/{mailDomain}', [MailDomainController::class, 'destroy'])->name('mail-domains.destroy');
             Route::post('mail-domains/{mailDomain}/suspend', [MailDomainController::class, 'suspend'])->middleware('api.idempotent')->name('mail-domains.suspend');

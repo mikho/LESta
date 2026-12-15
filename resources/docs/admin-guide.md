@@ -79,6 +79,17 @@ Next to each member, with the `memberships.impersonate` permission: **Impersonat
 
 ---
 
+### Domain names and proof of control
+
+A domain name, and every name under it, belongs to the first account that adds it as a website, an alias, a mail domain or a DNS zone. That stops one customer from taking another's name, but it does not show who controls the domain outside the platform. For mail the panel asks for proof, because a wrong claim would receive other people's messages: mail from any site on the same node to that domain stays on the node.
+
+- A new mail domain waits as **Waiting for DNS record**. The node gets it as suspended, so it is in no mail config file. The customer adds the TXT record the domain's page shows (`_lesta-verify.<domain>`), and `mail:verify-domains` (every five minutes, in the schedule) switches the domain on when it finds the record. It stops looking after 30 days (`DOMAIN_VERIFICATION_CHECK_DAYS`); the customer's **Check now** button still works.
+- The record is read through a public resolver over HTTPS (`DOMAIN_VERIFICATION_RESOLVER`, Cloudflare's by default), never the host's own resolver: a node's name server answers for any zone a customer adds, so its answer proves nothing. The panel host needs outbound HTTPS to that address. Point it at your own public resolver if you do not want to send domain names to a third party; it must speak the JSON form of DNS over HTTPS.
+- No record is asked for when the account's website for the name, or for a parent of it, holds a Let's Encrypt certificate: the certificate authority reached this platform under that name. Holding the name in the panel alone is not proof. The platform's own account is never asked.
+- To approve a domain by hand, for a customer who cannot add the record: `sudo -u lesta-panel php artisan mail:verify-domains --approve=<domain>`. The audit log records it as `mail_domain.verified` with the method (`dns` or `manual`).
+- Mail domains that existed before this version are marked verified from their creation date. Look through the mail list once for names that are not your customers'.
+- `RESERVED_DOMAIN_NAMES` lists public suffixes nobody may add (`co.uk`, `com.au` and the like), so that one account cannot hold a suffix and block every name under it. Setting it replaces the built-in list; add the suffixes your customers register under.
+
 ## Chapter 4: Reseller management
 
 A reseller is not a separate object — it's an ordinary account that other accounts point at. Any user with an `owner` membership on the reseller account automatically gets full access to every account it manages, exactly as if they were a direct owner (no separate setup per managed account).
@@ -394,4 +405,3 @@ Set them, then run `php artisan config:cache`. The page texts are drafts: have t
 3. The API covers reading and changing every account resource and the platform administration in the API Guide's Chapter 5; adding and enrolling nodes, whole-node restores and members stay in the panel. The two permissions added with the audit log and webhooks (`audit_events.view_any`, `webhooks.manage`) are given to the full administrator role automatically; a custom role needs them ticked.
 4. Agent upgrades run one node at a time; there is no "upgrade all nodes" button and no per-node history page beyond the recent operations list. Nodes on agent 1.0.100 or older need one installer run from an updated checkout before the panel can upgrade them, and a release has to be signed offline before the panel offers it.
 5. If you ever need an admin with narrower platform permissions than "everything" but don't want to build a custom role by hand through the UI, there's no bulk/preset option — every custom role starts from an empty permission set.
-6. A domain name belongs to the first account that adds it. The panel does not yet ask for proof (a DNS record) that the account controls the domain outside the platform, so a customer can still add a domain nobody here holds, such as a large mail provider's, as a mail domain; mail from sites on the same node to that domain then stays on the node. Remove such a domain when you see one.

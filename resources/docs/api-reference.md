@@ -2567,6 +2567,8 @@ All the fields of [Suspension](/docs/api-reference/chapter-14#suspension), and:
 | `dkim_enabled` | boolean | yes |  |
 | `dkim_selector` | string | yes |  |
 | `catchall_email` | string or null | yes |  |
+| `verified` | boolean | yes | Whether the account has shown it controls the name. Mail for the domain is off until then. |
+| `verification_record` | object or null | yes | The DNS record that proves control, for a domain that is not verified yet; null once it is. The panel looks for it every five minutes. |
 | `accounts_count` | integer | yes | How many mailboxes the domain has. |
 | `provisioning` | [Provisioning](/docs/api-reference/chapter-14#provisioning) | yes |  |
 | `created_at` | string or null (date-time) | yes |  |

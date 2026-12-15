@@ -12,8 +12,9 @@ The rest of the December 2026 security audit, package by package.
 2. Give the panel its own user and PHP pool, once, as root from the panel's checkout: `sudo .install/scripts/install-panel-user.sh --apply --nginx-vhost <the panel's nginx server file>`. It creates the user `lesta-panel`, gives it `.env` and `storage/`, writes the pool on `/run/php/lesta-panel.sock`, points the nginx file at it, moves the queue worker and the scheduler's crontab line to the new user, runs `install-signer.sh` again and disables the PHP version's stock `www` pool when nothing uses it. Without `--nginx-vhost` it prints the `fastcgi_pass` line to change by hand. Take a snapshot or an escrow file first.
 3. From now on run artisan as the new user: `sudo -u lesta-panel php artisan ...`.
 4. `install-signer.sh --apply` installs the new signer (it is run by step 2; run it yourself if you skip step 2).
-5. Run the migrations: `sudo -u lesta-panel php artisan migrate --force` (invitations, pending email addresses, the two-factor grace date).
+5. Run the migrations: `sudo -u lesta-panel php artisan migrate --force` (invitations, pending email addresses, the two-factor grace date, mail domain verification). Mail domains that exist already stay on and are marked verified; look through them once.
 6. Tell your staff: two-factor authentication becomes mandatory for platform users 7 days after the migration (`AUTH_STAFF_TWO_FACTOR_GRACE_DAYS`).
+7. The panel host needs outbound HTTPS to the resolver in `DOMAIN_VERIFICATION_RESOLVER` (Cloudflare's DNS over HTTPS by default), to check mail domains' TXT records.
 
 ### Security
 
@@ -38,6 +39,13 @@ The rest of the December 2026 security audit, package by package.
 - Deleting an account in the panel asks for its name and your password
 - Limits: the two-factor challenge also has an hourly limit (20), sign-in also has a limit per address across clients (60 an hour), password confirmation is limited to 6 a minute and lasts 15 minutes (was 3 hours), the passkey limit is keyed on the client address
 - A password reset removes the user's API tokens; a password change cancels a pending reset link
+
+### Domain control
+
+- **A new mail domain needs proof of control.** It waits, off on the node, until the TXT record its page shows (`_lesta-verify.<domain>`) is found through a public resolver; the scheduler looks every five minutes for 30 days and the page has a **Check now** button. No record is asked for when the account's website for the name, or a parent of it, holds a Let's Encrypt certificate. `php artisan mail:verify-domains --approve=<domain>` approves by hand. Before, any customer could add a domain nobody here held, such as a large mail provider's, and receive the mail other sites on the node sent to it. The API's mail domain has `verified` and `verification_record`
+- Public suffixes (`co.uk`, `com.au` and others, `RESERVED_DOMAIN_NAMES`) cannot be added as a web domain, mail domain or DNS zone. Before, the account that added one blocked every name under it
+- Requests that claim a domain name run one at a time, so two accounts cannot take the same name in two tables at the same moment
+- The limits on redirects per domain, IP rules per account and mailing lists per domain lock the parent row, so parallel requests cannot pass them
 
 ### Fixes
 

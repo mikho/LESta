@@ -555,6 +555,44 @@ export default function Edit({
                     </Button>
                 </div>
 
+                {mailDomain.verification_record && (
+                    <section
+                        aria-labelledby="verification-heading"
+                        className="space-y-3 rounded-xl border border-amber-500/50 p-4"
+                    >
+                        <Heading
+                            variant="small"
+                            id="verification-heading"
+                            title="Show that this domain is yours"
+                            description="Mail for this domain stays off until this DNS record is found. Add it where the domain's DNS is managed. The panel looks for it every five minutes."
+                        />
+                        <dl className="grid gap-2 text-sm sm:grid-cols-[6rem_1fr]">
+                            <dt className="text-muted-foreground">Type</dt>
+                            <dd className="font-mono">TXT</dd>
+                            <dt className="text-muted-foreground">Name</dt>
+                            <dd className="font-mono break-all">
+                                {mailDomain.verification_record.name}
+                            </dd>
+                            <dt className="text-muted-foreground">Value</dt>
+                            <dd className="font-mono break-all">
+                                {mailDomain.verification_record.value}
+                            </dd>
+                        </dl>
+                        <Form {...MailDomainController.verify.form(mailDomain)}>
+                            {({ processing }) => (
+                                <Button
+                                    type="submit"
+                                    variant="outline"
+                                    size="sm"
+                                    disabled={processing}
+                                >
+                                    Check now
+                                </Button>
+                            )}
+                        </Form>
+                    </section>
+                )}
+
                 <ProvisioningPanel
                     status={mailDomain.provisioning_status}
                     reason={mailDomain.provisioning_error}

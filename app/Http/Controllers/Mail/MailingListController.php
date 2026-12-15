@@ -52,13 +52,18 @@ class MailingListController extends Controller
 
         $data = $request->validate($this->settingsRules() + ['local_part' => ['required', 'string', 'max:64', 'regex:'.MailingList::LOCAL_PART_PATTERN]], $this->messages());
 
-        if ($mailDomain->mailingLists()->count() >= MailingList::MAX_PER_DOMAIN) {
-            throw ValidationException::withMessages(['local_part' => __('A domain can have at most :limit mailing lists.', ['limit' => MailingList::MAX_PER_DOMAIN])]);
-        }
+        // The domain's row is locked so two requests cannot both pass the limit.
+        $list = DB::transaction(function () use ($mailDomain, $data): MailingList {
+            MailDomain::query()->whereKey($mailDomain->id)->lockForUpdate()->first();
 
-        $this->assertNameIsFree($mailDomain, $data['local_part']);
+            if ($mailDomain->mailingLists()->count() >= MailingList::MAX_PER_DOMAIN) {
+                throw ValidationException::withMessages(['local_part' => __('A domain can have at most :limit mailing lists.', ['limit' => MailingList::MAX_PER_DOMAIN])]);
+            }
 
-        $list = $mailDomain->mailingLists()->create($this->attributes($data) + ['local_part' => $data['local_part']]);
+            $this->assertNameIsFree($mailDomain, $data['local_part']);
+
+            return $mailDomain->mailingLists()->create($this->attributes($data) + ['local_part' => $data['local_part']]);
+        });
 
         app(SyncMailDomainLists::class)->handle($request->user(), $mailDomain, $list, 'mailing_list.created');
 

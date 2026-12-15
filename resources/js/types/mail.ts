@@ -28,6 +28,10 @@ export type MailDomain = {
     dkim_selector?: string;
     dkim_selector_activated_at?: string | null;
     catchall_email?: string | null;
+    /** False until the account has shown it controls the name; mail is off until then. */
+    verified: boolean;
+    /** The TXT record to add, on the edit page of an unverified domain. */
+    verification_record?: { name: string; value: string } | null;
     suspended_at: string | null;
     suspension_source: SuspensionSource | null;
     provisioning_status: ProvisioningStatus | null;

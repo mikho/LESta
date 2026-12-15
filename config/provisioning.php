@@ -103,4 +103,39 @@ return [
 
     'stale_after_minutes' => (int) env('PROVISIONING_STALE_AFTER_MINUTES', 5),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Mail Domain Verification
+    |--------------------------------------------------------------------------
+    |
+    | A mail domain is active on its node only after the account has shown it
+    | controls the name: a TXT record the panel reads through this public
+    | resolver (DNS over HTTPS, JSON form), never the host's own resolver. The
+    | scheduler stops checking a domain after check_days; the owner's "Check
+    | now" button still works.
+    |
+    */
+
+    'domain_verification' => [
+        'resolver' => env('DOMAIN_VERIFICATION_RESOLVER', 'https://cloudflare-dns.com/dns-query'),
+        'check_days' => (int) env('DOMAIN_VERIFICATION_CHECK_DAYS', 30),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Reserved Domain Names
+    |--------------------------------------------------------------------------
+    |
+    | Names no customer may add as a web domain, mail domain or DNS zone: the
+    | two-label public suffixes customers here register under. Without them
+    | one account adding "co.uk" would block every other name under it.
+    | Comma-separated in RESERVED_DOMAIN_NAMES, which replaces the list.
+    |
+    */
+
+    'reserved_domain_names' => array_values(array_filter(array_map(
+        fn (string $name): string => strtolower(trim($name, " .\t")),
+        explode(',', (string) env('RESERVED_DOMAIN_NAMES', 'co.uk,org.uk,me.uk,ltd.uk,plc.uk,net.uk,ac.uk,gov.uk,com.au,net.au,org.au,co.nz,net.nz,org.nz,co.za,com.br,com.mx,com.ar,com.tr,com.cn,com.hk,com.sg,com.tw,co.jp,ne.jp,or.jp,co.kr,co.in,net.in,org.in,co.il,com.pl,com.ua,co.at,or.at,com.es,com.pt')),
+    ))),
+
 ];

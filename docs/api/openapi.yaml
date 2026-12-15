@@ -4746,7 +4746,7 @@ components:
       allOf:
         - $ref: '#/components/schemas/Suspension'
         - type: object
-          required: [id, domain, antivirus_enabled, antispam_enabled, antivirus_available, antispam_available, dkim_enabled, dkim_selector, catchall_email, accounts_count, provisioning, created_at]
+          required: [id, domain, antivirus_enabled, antispam_enabled, antivirus_available, antispam_available, dkim_enabled, dkim_selector, catchall_email, verified, verification_record, accounts_count, provisioning, created_at]
           properties:
             id:
               type: string
@@ -4774,6 +4774,20 @@ components:
               type: string
             catchall_email:
               type: [string, 'null']
+            verified:
+              type: boolean
+              description: Whether the account has shown it controls the name. Mail for the domain is off until then.
+            verification_record:
+              type: [object, 'null']
+              description: The DNS record that proves control, for a domain that is not verified yet; null once it is. The panel looks for it every five minutes.
+              properties:
+                type:
+                  type: string
+                  description: Always TXT.
+                name:
+                  type: string
+                value:
+                  type: string
             accounts_count:
               type: integer
               description: How many mailboxes the domain has.

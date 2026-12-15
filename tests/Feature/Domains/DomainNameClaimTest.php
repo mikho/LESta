@@ -94,3 +94,21 @@ test('a web domain or zone cannot be renamed onto another account\'s name', func
     expect($webDomain->refresh()->domain)->toBe('mine.example')
         ->and($dnsZone->refresh()->domain)->toBe('mine.example');
 });
+
+test('a public suffix is nobody\'s to claim', function (string $route, string $field) {
+    [, $newcomer] = holderAndNewcomer();
+
+    $this->actingAs($newcomer)->post(route($route), [$field => 'co.uk'])->assertSessionHasErrors($field);
+})->with([
+    'web domain' => ['domains.store', 'domain'],
+    'mail domain' => ['mail.store', 'domain'],
+    'DNS zone' => ['dns.store', 'domain'],
+]);
+
+test('a name under a public suffix is still free', function () {
+    [, $newcomer] = holderAndNewcomer();
+
+    $this->actingAs($newcomer)->post(route('mail.store'), ['domain' => 'shop.co.uk'])->assertSessionHasNoErrors();
+
+    expect(MailDomain::query()->where('domain', 'shop.co.uk')->exists())->toBeTrue();
+});

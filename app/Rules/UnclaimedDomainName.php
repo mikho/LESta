@@ -18,7 +18,8 @@ use Illuminate\Contracts\Validation\ValidationRule;
  * the account that holds it, or a parent of it, in any of the four.
  *
  * This says nothing about who controls the domain outside the platform: the first account to add a
- * name holds it here.
+ * name holds it here. Mail, where a wrong claim receives other people's messages, asks for proof on
+ * top (App\Actions\Mail\VerifyMailDomain). A public suffix from config is nobody's to claim.
  */
 class UnclaimedDomainName implements ValidationRule
 {
@@ -37,6 +38,12 @@ class UnclaimedDomainName implements ValidationRule
         $names = self::nameAndParents(WebDomain::normalizeDomain($value));
         $accountId = $this->account->id;
 
+        if (in_array($names[0], (array) config('provisioning.reserved_domain_names'), true)) {
+            $fail(__(':value is a public suffix, not a domain of its own.', ['value' => $names[0]]));
+
+            return;
+        }
+
         $claimed = WebDomain::query()->whereIn('domain', $names)->where('account_id', '!=', $accountId)->exists()
             || WebDomainAlias::query()->whereIn('alias', $names)->whereHas('webDomain', fn ($query) => $query->where('account_id', '!=', $accountId))->exists()
             || MailDomain::query()->whereIn('domain', $names)->where('account_id', '!=', $accountId)->exists()
@@ -53,7 +60,7 @@ class UnclaimedDomainName implements ValidationRule
      *
      * @return list<string>
      */
-    private static function nameAndParents(string $name): array
+    public static function nameAndParents(string $name): array
     {
         $labels = explode('.', $name);
         $names = [];

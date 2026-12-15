@@ -11,6 +11,7 @@ use App\Http\Middleware\LimitsImpersonation;
 use App\Http\Middleware\RequireApiAbility;
 use App\Http\Middleware\RequireApiPermission;
 use App\Http\Middleware\SecurityHeaders;
+use App\Http\Middleware\SerializesDomainClaims;
 use App\Http\Middleware\ThrottlePasswordConfirmation;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -44,7 +45,7 @@ return Application::configure(basePath: dirname(__DIR__))
         apiPrefix: '',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        $middleware->alias(['api.ability' => RequireApiAbility::class, 'api.idempotent' => HandleApiIdempotencyKey::class, 'api.permission' => RequireApiPermission::class]);
+        $middleware->alias(['api.ability' => RequireApiAbility::class, 'api.idempotent' => HandleApiIdempotencyKey::class, 'api.permission' => RequireApiPermission::class, 'domain-claims' => SerializesDomainClaims::class]);
 
         // The API token is checked first: the "api" rate limiter counts per token, and a caller
         // without a valid token gets 401 before any account in the path is looked up. The ability

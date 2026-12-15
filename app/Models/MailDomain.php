@@ -6,7 +6,9 @@ use App\Concerns\HasDesiredState;
 use App\Concerns\HasUuid;
 use App\Concerns\Suspendable;
 use App\Enums\NodeCapabilityType;
+use App\Enums\SslMode;
 use App\Enums\SuspensionSource;
+use App\Rules\UnclaimedDomainName;
 use Database\Factories\MailDomainFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -44,6 +46,8 @@ use RuntimeException;
  * @property string|null $dkim_retiring_selector
  * @property Carbon|null $dkim_retiring_selector_demoted_at
  * @property string|null $catchall_email
+ * @property string|null $verification_token
+ * @property Carbon|null $verified_at
  * @property int $desired_state_version
  * @property Carbon|null $suspended_at
  * @property SuspensionSource|null $suspension_source
@@ -70,6 +74,7 @@ class MailDomain extends Model
             'dkim_selector_activated_at' => 'datetime',
             'dkim_pending_selector_published_at' => 'datetime',
             'dkim_retiring_selector_demoted_at' => 'datetime',
+            'verified_at' => 'datetime',
             'suspended_at' => 'datetime',
             'suspension_source' => SuspensionSource::class,
         ];
@@ -96,6 +101,48 @@ class MailDomain extends Model
         $converted = idn_to_ascii($trimmed, IDNA_DEFAULT, INTL_IDNA_VARIANT_UTS46);
 
         return $converted === false ? $trimmed : $converted;
+    }
+
+    /**
+     * Whether the account has shown it controls the name. An unverified domain is stored and can
+     * be filled with mailboxes, but its node keeps it out of every mail config file.
+     */
+    public function isVerified(): bool
+    {
+        return $this->verified_at !== null;
+    }
+
+    /**
+     * The TXT record that proves control, read by App\Actions\Mail\VerifyMailDomain.
+     */
+    public function verificationRecordName(): string
+    {
+        return '_lesta-verify.'.$this->domain;
+    }
+
+    public function verificationRecordValue(): string
+    {
+        return 'lesta-verify='.$this->verification_token;
+    }
+
+    /**
+     * Whether an account needs no TXT record for a name: the platform's own account, or an account
+     * whose web domain of that name (or a parent of it) holds a Let's Encrypt certificate, which
+     * the certificate authority issued only after reaching this platform under the name. Holding
+     * the name in a table here is not proof: the first account to type a name in holds it.
+     */
+    public static function accountProvesControl(Account $account, string $domain): bool
+    {
+        if ($account->is_platform) {
+            return true;
+        }
+
+        return WebDomain::query()
+            ->where('account_id', $account->id)
+            ->whereIn('domain', UnclaimedDomainName::nameAndParents($domain))
+            ->where('ssl_mode', SslMode::LetsEncrypt)
+            ->whereNotNull('certificate_issued_at')
+            ->exists();
     }
 
     /**
@@ -255,7 +302,8 @@ class MailDomain extends Model
                 'reply_to_list' => $list->reply_to_list,
                 'members' => array_values($list->members->sortBy('id')->pluck('email')->all()),
             ])->all()),
-            'suspended' => $this->isSuspended(),
+            // An unverified domain goes to the node as suspended: absent from every mail config file.
+            'suspended' => $this->isSuspended() || ! $this->isVerified(),
         ];
     }
 }

@@ -11,5 +11,7 @@ Before planning or editing, check every row for a glob matching the file's path 
 | agent/internal/daemon/** | .ai/rules/daemon.md |
 | resources/js/** | .ai/rules/js.md |
 | agent/cmd/lesta-agent/** | .ai/rules/lesta-agent.md |
+| app/Actions/Mail/** | .ai/rules/mail.md |
 | app/Http/Requests/** | .ai/rules/requests.md |
+| routes/** | .ai/rules/routes.md |
 | .install/services/** | .ai/rules/services.md |

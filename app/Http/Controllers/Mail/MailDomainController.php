@@ -7,6 +7,7 @@ use App\Actions\Mail\DeleteMailDomain;
 use App\Actions\Mail\SuspendMailDomain;
 use App\Actions\Mail\UnsuspendMailDomain;
 use App\Actions\Mail\UpdateMailDomain;
+use App\Actions\Mail\VerifyMailDomain;
 use App\Concerns\ListsCustomerResources;
 use App\Concerns\PresentsProvisioningStatus;
 use App\Concerns\ResolvesCurrentAccount;
@@ -153,6 +154,22 @@ class MailDomainController extends Controller
     }
 
     /**
+     * Look for the domain's proof-of-control TXT record now, without waiting for the scheduler.
+     */
+    public function verify(Request $request, MailDomain $mailDomain): RedirectResponse
+    {
+        Gate::authorize('update', $mailDomain);
+
+        $verified = app(VerifyMailDomain::class)->check($mailDomain);
+
+        Inertia::flash('toast', $verified
+            ? ['type' => 'success', 'message' => __('Domain verified. Mail is being switched on.')]
+            : ['type' => 'error', 'message' => __('The TXT record was not found yet. A new record can take a while to show.')]);
+
+        return back();
+    }
+
+    /**
      * Suspend the given mail domain.
      */
     public function suspend(Request $request, MailDomain $mailDomain): RedirectResponse
@@ -204,6 +221,7 @@ class MailDomainController extends Controller
             'antivirus_available' => $mailDomain->scannerAvailable(NodeCapabilityType::MailAntivirus),
             'antispam_available' => $mailDomain->scannerAvailable(NodeCapabilityType::MailAntispam),
             'dkim_enabled' => $mailDomain->dkim_enabled,
+            'verified' => $mailDomain->isVerified(),
             ...$mailDomain->suspensionProps(),
             ...$this->provisioningProps($mailDomain->latestProvisioningOperation),
             'accounts_count' => $mailDomain->accounts_count,
@@ -228,6 +246,8 @@ class MailDomainController extends Controller
             'dkim_selector' => $mailDomain->dkim_selector,
             'dkim_selector_activated_at' => $mailDomain->dkim_selector_activated_at?->toIso8601String(),
             'catchall_email' => $mailDomain->catchall_email,
+            'verified' => $mailDomain->isVerified(),
+            'verification_record' => $mailDomain->isVerified() ? null : ['name' => $mailDomain->verificationRecordName(), 'value' => $mailDomain->verificationRecordValue()],
             ...$mailDomain->suspensionProps(),
             ...$this->provisioningProps($mailDomain->latestProvisioningOperation),
             'accounts' => $mailDomain->accounts->map(fn (MailAccount $account): array => $this->presentAccount($account))->all(),

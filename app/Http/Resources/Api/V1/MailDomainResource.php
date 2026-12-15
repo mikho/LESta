@@ -27,6 +27,8 @@ class MailDomainResource extends ApiResource
             'dkim_enabled' => $this->dkim_enabled,
             'dkim_selector' => $this->dkim_selector,
             'catchall_email' => $this->catchall_email,
+            'verified' => $this->isVerified(),
+            'verification_record' => $this->isVerified() ? null : ['type' => 'TXT', 'name' => $this->verificationRecordName(), 'value' => $this->verificationRecordValue()],
             'accounts_count' => $this->whenCounted('accounts'),
             ...$this->suspension($this->suspended_at, $this->suspension_source),
             'provisioning' => $this->provisioning($this->latestProvisioningOperation),

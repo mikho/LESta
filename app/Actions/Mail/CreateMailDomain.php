@@ -32,10 +32,12 @@ class CreateMailDomain
 
             $dkimEnabled = $data['dkim_enabled'] ?? false;
 
+            $domain = MailDomain::normalizeDomain($data['domain']);
+
             $mailDomain = MailDomain::query()->create([
                 'account_id' => $account->id,
                 'node_id' => $node->id,
-                'domain' => MailDomain::normalizeDomain($data['domain']),
+                'domain' => $domain,
                 'antivirus_enabled' => $data['antivirus_enabled'] ?? true,
                 'antispam_enabled' => $data['antispam_enabled'] ?? true,
                 'dkim_enabled' => $dkimEnabled,
@@ -43,6 +45,12 @@ class CreateMailDomain
                 'dkim_selector_activated_at' => $dkimEnabled ? now() : null,
                 'desired_state_version' => 1,
             ]);
+
+            // Without proof of control the domain waits: the node gets it as suspended until the
+            // TXT record is found (VerifyMailDomain).
+            $mailDomain->forceFill(MailDomain::accountProvesControl($account, $domain)
+                ? ['verified_at' => now()]
+                : ['verification_token' => Str::lower(Str::random(40))])->save();
 
             $correlationId = (string) Str::uuid();
 

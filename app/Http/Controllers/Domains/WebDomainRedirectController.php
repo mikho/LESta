@@ -10,6 +10,7 @@ use App\Models\WebDomain;
 use App\Models\WebDomainRedirect;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -25,15 +26,20 @@ class WebDomainRedirectController extends Controller
 
         $data = $request->validated();
 
-        if ($webDomain->redirects()->count() >= WebDomainRedirect::MAX_PER_DOMAIN) {
-            throw ValidationException::withMessages(['source' => __('A domain can have at most :limit redirects.', ['limit' => WebDomainRedirect::MAX_PER_DOMAIN])]);
-        }
+        // The domain's row is locked so two requests cannot both pass the limit.
+        $redirect = DB::transaction(function () use ($webDomain, $data): WebDomainRedirect {
+            WebDomain::query()->whereKey($webDomain->id)->lockForUpdate()->first();
 
-        if ($webDomain->redirects()->where('source', $data['source'])->exists()) {
-            throw ValidationException::withMessages(['source' => __('That path already has a redirect.')]);
-        }
+            if ($webDomain->redirects()->count() >= WebDomainRedirect::MAX_PER_DOMAIN) {
+                throw ValidationException::withMessages(['source' => __('A domain can have at most :limit redirects.', ['limit' => WebDomainRedirect::MAX_PER_DOMAIN])]);
+            }
 
-        $redirect = $webDomain->redirects()->create($data);
+            if ($webDomain->redirects()->where('source', $data['source'])->exists()) {
+                throw ValidationException::withMessages(['source' => __('That path already has a redirect.')]);
+            }
+
+            return $webDomain->redirects()->create($data);
+        });
 
         $this->audit($request, $redirect, 'web_domain.redirect_created');
         app(RerenderWebDomain::class)->handle($webDomain);

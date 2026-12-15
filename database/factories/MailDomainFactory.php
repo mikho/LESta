@@ -34,10 +34,20 @@ class MailDomainFactory extends Factory
             'dkim_retiring_selector' => null,
             'dkim_retiring_selector_demoted_at' => null,
             'catchall_email' => null,
+            'verification_token' => null,
+            'verified_at' => now(),
             'desired_state_version' => 1,
             'suspended_at' => null,
             'suspension_source' => null,
         ];
+    }
+
+    public function unverified(): static
+    {
+        return $this->state(fn (): array => [
+            'verification_token' => 'testtoken0123456789',
+            'verified_at' => null,
+        ]);
     }
 
     public function suspended(): static
