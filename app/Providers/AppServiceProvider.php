@@ -100,6 +100,23 @@ class AppServiceProvider extends ServiceProvider
             ];
         });
 
+        // Every change a signed-in user makes in the panel (the web middleware group carries
+        // this): 240 a minute a user. Reads are not counted, and a route with a throttle of its
+        // own keeps only that one.
+        RateLimiter::for('panel-writes', function (Request $request) {
+            if ($request->user() === null || $request->isMethodSafe()) {
+                return Limit::none();
+            }
+
+            foreach ($request->route()?->gatherMiddleware() ?? [] as $middleware) {
+                if (is_string($middleware) && str_starts_with($middleware, 'throttle:') && $middleware !== 'throttle:panel-writes') {
+                    return Limit::none();
+                }
+            }
+
+            return Limit::perMinute(240)->by('panel-writes:'.$request->user()->id);
+        });
+
         RateLimiter::for('agent-enroll', function (Request $request) {
             return Limit::perMinute(5)->by($request->ip());
         });

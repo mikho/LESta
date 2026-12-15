@@ -218,10 +218,10 @@ class Node extends Model implements ProviderAdminManaged
 
     public function hasCapability(NodeCapabilityType $type): bool
     {
-        return $this->capabilities()
-            ->where('capability', $type->value)
-            ->whereNull('suspended_at')
-            ->exists();
+        // Read from the loaded relation: asked several times a request, one query in all.
+        return $this->capabilities->contains(
+            fn (NodeCapability $capability): bool => $capability->capability === $type->value && $capability->suspended_at === null,
+        );
     }
 
     /**

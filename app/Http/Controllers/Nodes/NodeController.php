@@ -37,6 +37,7 @@ use App\Models\NodeServiceAction;
 use App\Models\ProvisioningOperation;
 use App\Models\TenantDatabase;
 use App\Models\WebDomain;
+use Closure;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -475,18 +476,24 @@ class NodeController extends Controller
         }, $removal->installed($node));
     }
 
+    /** @var array<string, int> */
+    private array $dependentCounts = [];
+
     /**
      * What on this node stops working while $unit is down, as a short sentence, or null.
      */
     private function serviceDependents(Node $node, string $unit): ?string
     {
+        // Counted once a page view each: nginx and apache2, or exim4 and dovecot, ask for the same figure.
+        $counted = fn (string $key, Closure $count): int => $this->dependentCounts[$node->id.':'.$key] ??= $count();
+
         $count = match (true) {
-            $unit === 'nginx', $unit === 'apache2' => [WebDomain::query()->where('node_id', $node->id)->count(), 'web domain', 'web domains'],
-            (bool) preg_match('/^php([0-9.]+)-fpm$/', $unit, $m) => [WebDomain::query()->where('node_id', $node->id)->where('php_version', $m[1])->count(), 'web domain using PHP '.$m[1], 'web domains using PHP '.$m[1]],
-            $unit === 'named' => [DnsZone::query()->where('node_id', $node->id)->count(), 'DNS zone', 'DNS zones'],
-            $unit === 'mariadb@tenant' => [TenantDatabase::query()->where('node_id', $node->id)->count(), 'database', 'databases'],
-            $unit === 'cron' => [CronJob::query()->where('node_id', $node->id)->count(), 'cron job', 'cron jobs'],
-            $unit === 'exim4', $unit === 'dovecot' => [MailDomain::query()->where('node_id', $node->id)->count(), 'mail domain', 'mail domains'],
+            $unit === 'nginx', $unit === 'apache2' => [$counted('web', fn (): int => WebDomain::query()->where('node_id', $node->id)->count()), 'web domain', 'web domains'],
+            (bool) preg_match('/^php([0-9.]+)-fpm$/', $unit, $m) => [$counted('php'.$m[1], fn (): int => WebDomain::query()->where('node_id', $node->id)->where('php_version', $m[1])->count()), 'web domain using PHP '.$m[1], 'web domains using PHP '.$m[1]],
+            $unit === 'named' => [$counted('dns', fn (): int => DnsZone::query()->where('node_id', $node->id)->count()), 'DNS zone', 'DNS zones'],
+            $unit === 'mariadb@tenant' => [$counted('db', fn (): int => TenantDatabase::query()->where('node_id', $node->id)->count()), 'database', 'databases'],
+            $unit === 'cron' => [$counted('cron', fn (): int => CronJob::query()->where('node_id', $node->id)->count()), 'cron job', 'cron jobs'],
+            $unit === 'exim4', $unit === 'dovecot' => [$counted('mail', fn (): int => MailDomain::query()->where('node_id', $node->id)->count()), 'mail domain', 'mail domains'],
             default => null,
         };
 

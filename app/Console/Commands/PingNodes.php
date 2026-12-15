@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\Node;
 use Illuminate\Console\Command;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Process\Pool;
 use Illuminate\Support\Facades\Process;
 
@@ -31,33 +32,32 @@ class PingNodes extends Command
 
     public function handle(): int
     {
-        $nodes = Node::query()->get(['id', 'hostname']);
+        // Twenty at a time: one process a node, never one for every node at once.
+        Node::query()->select(['id', 'hostname'])->chunkById(20, function (Collection $nodes): void {
+            $results = Process::pool(function (Pool $pool) use ($nodes): void {
+                foreach ($nodes as $node) {
+                    // Ended by timeout(1) after 8 seconds: a name that does not resolve can hang
+                    // past ping's own -W, and the process timeout would fail the whole run.
+                    $pool->as((string) $node->id)->timeout(15)->command(['timeout', '8', 'ping', '-n', '-c', '1', '-W', '2', $node->hostname]);
+                }
+            })->start()->wait();
 
-        if ($nodes->isEmpty()) {
-            return self::SUCCESS;
-        }
+            $byNode = $results->collect();
 
-        $results = Process::pool(function (Pool $pool) use ($nodes): void {
             foreach ($nodes as $node) {
-                $pool->as((string) $node->id)->timeout(10)->command(['ping', '-n', '-c', '1', '-W', '2', $node->hostname]);
+                $result = $byNode->get((string) $node->id);
+                $milliseconds = $result === null ? null : self::roundTrip($result->output());
+                $answered = $result !== null && $result->successful() && $milliseconds !== null;
+
+                $node->forceFill([
+                    'ping_ok' => $answered,
+                    'ping_ms' => $answered ? $milliseconds : null,
+                    'pinged_at' => now(),
+                ])->saveQuietly();
+
+                $this->line(sprintf('%s: %s', $node->hostname, $answered ? "{$milliseconds} ms" : 'no reply'));
             }
-        })->start()->wait();
-
-        $byNode = $results->collect();
-
-        foreach ($nodes as $node) {
-            $result = $byNode->get((string) $node->id);
-            $milliseconds = $result === null ? null : self::roundTrip($result->output());
-            $answered = $result !== null && $result->successful() && $milliseconds !== null;
-
-            $node->forceFill([
-                'ping_ok' => $answered,
-                'ping_ms' => $answered ? $milliseconds : null,
-                'pinged_at' => now(),
-            ])->saveQuietly();
-
-            $this->line(sprintf('%s: %s', $node->hostname, $answered ? "{$milliseconds} ms" : 'no reply'));
-        }
+        });
 
         return self::SUCCESS;
     }

@@ -4,7 +4,7 @@ import Heading from '@/components/heading';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { apiGet, apiPost } from '@/lib/api';
+import { apiPollUntil, apiPost } from '@/lib/api';
 import { formatBytes } from '@/lib/format';
 
 type Counted = { name: string; count: number };
@@ -44,19 +44,10 @@ const TERMINAL_STATUSES = new Set([
     'degraded',
 ]);
 
-async function waitForOperation<T>(
-    statusUrl: string,
-): Promise<OperationStatus<T>> {
-    for (;;) {
-        const result = await apiGet<OperationStatus<T>>(statusUrl);
-
-        if (TERMINAL_STATUSES.has(result.status)) {
-            return result;
-        }
-
-        await new Promise((resolve) => setTimeout(resolve, 750));
-    }
-}
+const waitForOperation = <T,>(statusUrl: string): Promise<OperationStatus<T>> =>
+    apiPollUntil<OperationStatus<T>>(statusUrl, (result) =>
+        TERMINAL_STATUSES.has(result.status),
+    );
 
 /** A horizontal bar whose width is the share of the largest value, with the number beside it. */
 function Bars({

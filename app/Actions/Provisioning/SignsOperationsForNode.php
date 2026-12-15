@@ -46,6 +46,7 @@ class SignsOperationsForNode
         $signed = [];
         $unsigned = [];
         $reachable = true;
+        $answered = false;
 
         foreach ($operations as $operation) {
             // Past its deadline an operation is about to be failed; a node must not start it now.
@@ -88,6 +89,7 @@ class SignsOperationsForNode
             try {
                 $handout = $this->signer->sign($operation, $node);
             } catch (OperationSignRefusedException $refused) {
+                $answered = true;
                 $this->reject($operation, $refused);
 
                 continue;
@@ -97,6 +99,8 @@ class SignsOperationsForNode
 
                 continue;
             }
+
+            $answered = true;
 
             OperationHandout::create([
                 'operation_id' => $handout['operation_id'],
@@ -108,10 +112,12 @@ class SignsOperationsForNode
             $signed[] = ['signed' => $handout['signed'], 'key_id' => $handout['key_id'], 'signature' => $handout['signature']];
         }
 
-        if ($reachable) {
-            Cache::forget(self::UNREACHABLE_CACHE_KEY);
-        } else {
+        // Only an answer from the signer clears the mark: an idle poll that asked it nothing says
+        // nothing about it, and would otherwise write the cache table every two seconds.
+        if (! $reachable) {
             Cache::put(self::UNREACHABLE_CACHE_KEY, now()->toIso8601String(), now()->addMinutes(10));
+        } elseif ($answered) {
+            Cache::forget(self::UNREACHABLE_CACHE_KEY);
         }
 
         return ['signed' => $signed, 'unsigned' => $unsigned];

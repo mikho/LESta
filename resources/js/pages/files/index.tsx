@@ -12,7 +12,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { apiDelete, apiGet, apiPost, apiPut } from '@/lib/api';
+import { apiDelete, apiPollUntil, apiPost, apiPut } from '@/lib/api';
 
 type Entry = {
     name: string;
@@ -61,17 +61,10 @@ function decodeBase64(base64: string): string {
     return new TextDecoder().decode(bytes);
 }
 
-async function waitForOperation(statusUrl: string): Promise<OperationStatus> {
-    for (;;) {
-        const result = await apiGet<OperationStatus>(statusUrl);
-
-        if (TERMINAL_STATUSES.has(result.status)) {
-            return result;
-        }
-
-        await new Promise((resolve) => setTimeout(resolve, 750));
-    }
-}
+const waitForOperation = (statusUrl: string): Promise<OperationStatus> =>
+    apiPollUntil<OperationStatus>(statusUrl, (result) =>
+        TERMINAL_STATUSES.has(result.status),
+    );
 
 export default function Index({
     webDomain,

@@ -53,7 +53,8 @@ class AuditLogController extends Controller
             ->when($filters['via'] === 'panel', fn (Builder $query) => $query->whereNull('api_token_id')->whereNotNull('actor_id'))
             ->when($filters['via'] === 'system', fn (Builder $query) => $query->whereNull('actor_id'))
             ->orderByDesc('id')
-            ->paginate(self::PAGE_SIZE)
+            // Not counted: the table is large and a count of it would run on every page.
+            ->simplePaginate(self::PAGE_SIZE)
             ->withQueryString();
 
         $tokenNames = ApiToken::query()->whereIn('id', $events->getCollection()->pluck('api_token_id')->filter()->unique())->pluck('name', 'id');

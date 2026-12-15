@@ -70,3 +70,35 @@ export async function apiGet<T>(url: string): Promise<T> {
 
     return payload as T;
 }
+
+/**
+ * Asks statusUrl every 750 ms until done(result) is true. Gives up after two minutes, and as soon
+ * as the browser has left the page that asked, so a page nobody is looking at makes no requests.
+ */
+export async function apiPollUntil<T>(
+    statusUrl: string,
+    done: (result: T) => boolean,
+): Promise<T> {
+    const page = window.location.pathname;
+    const deadline = Date.now() + 120_000;
+
+    for (;;) {
+        const result = await apiGet<T>(statusUrl);
+
+        if (done(result)) {
+            return result;
+        }
+
+        if (window.location.pathname !== page) {
+            throw new Error('The page was left before the server answered.');
+        }
+
+        if (Date.now() > deadline) {
+            throw new Error(
+                'The server did not answer in two minutes. Try again.',
+            );
+        }
+
+        await new Promise((resolve) => setTimeout(resolve, 750));
+    }
+}

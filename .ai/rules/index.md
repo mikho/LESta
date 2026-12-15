@@ -9,6 +9,7 @@ Before planning or editing, check every row for a glob matching the file's path 
 | tests/Browser/** | .ai/rules/browser.md |
 | agent/internal/capability/** | .ai/rules/capability.md |
 | agent/internal/catalog/** | .ai/rules/catalog.md |
+| app/Http/Controllers/** | .ai/rules/controllers.md |
 | agent/internal/daemon/** | .ai/rules/daemon.md |
 | resources/js/** | .ai/rules/js.md |
 | agent/cmd/lesta-agent/** | .ai/rules/lesta-agent.md |

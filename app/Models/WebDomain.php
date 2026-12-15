@@ -100,6 +100,11 @@ class WebDomain extends Model
     {
         $trimmed = mb_strtolower(trim($domain));
 
+        // idn_to_ascii throws on an empty name; a form sent without one must reach validation.
+        if ($trimmed === '') {
+            return '';
+        }
+
         $converted = idn_to_ascii($trimmed, IDNA_DEFAULT, INTL_IDNA_VARIANT_UTS46);
 
         return $converted === false ? $trimmed : $converted;

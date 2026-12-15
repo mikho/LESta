@@ -19,7 +19,7 @@ type AuditEntry = {
 };
 
 type Props = {
-    events: Paginated<AuditEntry>;
+    events: Omit<Paginated<AuditEntry>, 'total' | 'last_page'>;
     filters: { account: string; action: string; via: string };
     accounts: { public_id: string; name: string }[] | null;
     viewingAll: boolean;
@@ -223,9 +223,7 @@ export default function AuditLogIndex({
                     </table>
                 </div>
 
-                <div className="flex items-center justify-between text-sm text-muted-foreground">
-                    <span>{events.total} total</span>
-
+                <div className="flex items-center justify-end text-sm text-muted-foreground">
                     <Pager
                         items={events}
                         label="Audit log"

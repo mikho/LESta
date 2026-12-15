@@ -12,7 +12,7 @@ The rest of the December 2026 security audit, package by package.
 2. Give the panel its own user and PHP pool, once, as root from the panel's checkout: `sudo .install/scripts/install-panel-user.sh --apply --nginx-vhost <the panel's nginx server file>`. It creates the user `lesta-panel`, gives it `.env` and `storage/`, writes the pool on `/run/php/lesta-panel.sock`, points the nginx file at it, moves the queue worker and the scheduler's crontab line to the new user, runs `install-signer.sh` again and disables the PHP version's stock `www` pool when nothing uses it. Without `--nginx-vhost` it prints the `fastcgi_pass` line to change by hand. Take a snapshot or an escrow file first.
 3. From now on run artisan as the new user: `sudo -u lesta-panel php artisan ...`.
 4. `install-signer.sh --apply` installs the new signer (it is run by step 2; run it yourself if you skip step 2).
-5. Run the migrations: `sudo -u lesta-panel php artisan migrate --force` (invitations, pending email addresses, the two-factor grace date, mail domain verification). Mail domains that exist already stay on and are marked verified; look through them once. The migration that encrypts read-back data re-writes every operation row that has data; on a large panel it takes a while.
+5. Run the migrations: `sudo -u lesta-panel php artisan migrate --force` (invitations, pending email addresses, the two-factor grace date, mail domain verification, four indexes). Mail domains that exist already stay on and are marked verified; look through them once. The migration that encrypts read-back data re-writes every operation row that has data; on a large panel it takes a while.
 6. Tell your staff: two-factor authentication becomes mandatory for platform users 7 days after the migration (`AUTH_STAFF_TWO_FACTOR_GRACE_DAYS`).
 7. The panel host needs outbound HTTPS to the resolver in `DOMAIN_VERIFICATION_RESOLVER` (Cloudflare's DNS over HTTPS by default), to check mail domains' TXT records.
 8. Optional, recommended: give certificate orders their own queue worker. Create `lesta-queue-slow.service` (a copy of `lesta-queue-worker.service` with `queue:work --queue=slow --sleep=5 --timeout=600`), start it, then set `ACME_QUEUE=slow`. The admin guide has the steps. Without it everything works as before.
@@ -68,8 +68,19 @@ The rest of the December 2026 security audit, package by package.
 - An operation's result and everything that follows from it (the backup row, the DKIM record, the webhook event) are stored in one transaction, so a crash between them cannot leave an operation finished and its resource pending
 - With real nodes, new resources are placed only on a node with a recent heartbeat
 
+### Performance and limits
+
+- A page that polls while a change is applied (the dashboard, a domain's page) now runs the queries of the polled part only. Before, every 3-second poll also ran the sidebar, the permission checks and every other part of the page. The numbers are kept as test limits: 15 queries for a dashboard poll, 7 for a domain poll
+- A heartbeat writes the node row once and its capabilities once (before: up to five writes of the node and one a capability). The node credential lookup has an index, and an idle file-manager poll no longer writes the cache table every two seconds
+- The audit log shows Newer and Older without counting the whole table, so it no longer shows a total
+- `nodes:ping` pings 20 nodes at a time
+- **A signed-in user can make 240 changes a minute in the panel.** Reads are not counted and a route with its own limit keeps that one. Over the limit the panel answers 429 until the minute has passed
+- The file manager and the log page stop asking the server about an operation after two minutes, or as soon as you leave the page. Before, they asked every 750 ms for as long as the operation was unfinished
+- The pages receive only the user's name, address and avatar, not the whole user row
+
 ### Fixes
 
+- Adding a web domain with an empty name shows a form error, not a 500 page
 - A scheduler lock left by a killed run expires after 5 minutes for the per-minute commands (60 for hourly, 720 for daily), not after 24 hours
 - Adding a cron job, DNS zone, mail domain, database or web domain when no server can take it shows a form error, not a 500 page
 - `lesta:nodes:resync-web-domains` warns for a node whose agent is older than 1.0.103, which renders its own older templates

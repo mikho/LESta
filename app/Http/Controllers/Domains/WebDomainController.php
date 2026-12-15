@@ -21,6 +21,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Domains\StoreWebDomainRequest;
 use App\Http\Requests\Domains\UpdateSshPublicKeyRequest;
 use App\Http\Requests\Domains\UpdateWebDomainRequest;
+use App\Models\AccountNodeIdentity;
 use App\Models\DnsZone;
 use App\Models\MailDomain;
 use App\Models\Node;
@@ -150,35 +151,38 @@ class WebDomainController extends Controller
     {
         Gate::authorize('update', $webDomain);
 
-        $webDomain->load(['aliases', 'latestProvisioningOperation', 'node']);
-
         // Backfills the identity for a web domain created before this feature existed -- safe
-        // and idempotent to call on every edit view, matching CreateWebDomain's own call site.
-        $identity = app(EnsuresAccountNodeIdentity::class)->handle($webDomain->account, $webDomain->node);
+        // and idempotent to call on every full page view, matching CreateWebDomain's own call site.
+        $resolved = null;
+        $identity = function () use (&$resolved, $webDomain): AccountNodeIdentity {
+            return $resolved ??= app(EnsuresAccountNodeIdentity::class)->handle($webDomain->account, $webDomain->node);
+        };
 
+        // Every prop is a closure: the page polls 'webDomain' alone while a change is being
+        // applied, and that reload must not run the queries of the others.
         return Inertia::render('domains/edit', [
-            'webDomain' => $this->present($webDomain),
-            'redirects' => $webDomain->redirects()->orderBy('id')->get()->map(fn (WebDomainRedirect $redirect): array => [
+            'webDomain' => fn (): array => $this->present($webDomain->load(['aliases', 'latestProvisioningOperation', 'node'])),
+            'redirects' => fn (): array => $webDomain->redirects()->orderBy('id')->get()->map(fn (WebDomainRedirect $redirect): array => [
                 'uuid' => $redirect->uuid,
                 'source' => $redirect->source,
                 'target' => $redirect->target,
                 'status' => $redirect->status,
                 'prefix' => $redirect->prefix,
             ])->all(),
-            'protectedDirs' => $webDomain->protectedDirs()->with('users')->orderBy('id')->get()->map(fn (WebDomainProtectedDir $directory): array => [
+            'protectedDirs' => fn (): array => $webDomain->protectedDirs()->with('users')->orderBy('id')->get()->map(fn (WebDomainProtectedDir $directory): array => [
                 'uuid' => $directory->uuid,
                 'path' => $directory->path,
                 'realm' => $directory->realm,
                 'users' => $directory->users->sortBy('id')->map(fn (WebDomainProtectedDirUser $user): array => ['uuid' => $user->uuid, 'username' => $user->username])->values()->all(),
             ])->all(),
-            'sftp' => [
-                'identityUuid' => $identity->uuid,
-                'username' => $identity->system_username,
-                'hasSshPublicKey' => $identity->ssh_public_key !== null,
+            'sftp' => fn (): array => [
+                'identityUuid' => $identity()->uuid,
+                'username' => $identity()->system_username,
+                'hasSshPublicKey' => $identity()->ssh_public_key !== null,
             ],
             // The same domain's DNS zone and mail domain in this account, if it has them, so the
             // page can show how the pieces of one domain fit together and link between them.
-            'connected' => [
+            'connected' => fn (): array => [
                 'dns_zone' => DnsZone::query()->where('account_id', $webDomain->account_id)
                     ->where('domain', WebDomain::normalizeDomain($webDomain->domain))->value('uuid'),
                 'mail_domain' => MailDomain::query()->where('account_id', $webDomain->account_id)

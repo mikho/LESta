@@ -421,6 +421,12 @@ On a rebuilt control-plane host, after `install-cp.sh` and before `install-signe
 
 ---
 
+### Limits on changes in the panel
+
+A signed-in user can make 240 changes a minute in the panel (every request that is not a read). Reads are not counted. A route with a limit of its own (sign-in, invitations, passkeys, backup uploads, a mail domain's Check now) keeps only that one. Over the limit the panel answers 429 until the minute has passed; the count is kept per user in the cache.
+
+The audit log lists its pages with Newer and Older and does not count the table, so it shows no total.
+
 ## Chapter 10: Legal pages and cookie consent
 
 The panel serves public `/privacy`, `/terms` and `/cookies` pages, linked from every footer. They show your business details from the `.env` file, and print "not configured" for anything left empty:

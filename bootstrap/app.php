@@ -83,6 +83,8 @@ return Application::configure(basePath: dirname(__DIR__))
             LimitsImpersonation::class,
             ThrottlePasswordConfirmation::class,
             EnforcesStaffSignIn::class,
+            // The 'panel-writes' limiter in AppServiceProvider: changes only, a user at a time.
+            'throttle:panel-writes',
             // Not AddLinkHeadersForPreloadedAssets: its Link header repeats every preload tag the page
             // already has and made the response header larger than nginx's default FastCGI buffer
             // once the security headers and encrypted cookies were added (a 502 from nginx).

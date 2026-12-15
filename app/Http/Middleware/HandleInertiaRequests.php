@@ -42,8 +42,10 @@ class HandleInertiaRequests extends Middleware
             ...parent::share($request),
             'name' => config('app.name'),
             'legal' => config('legal'),
-            'auth' => [
-                'user' => $request->user(),
+            // Closures, so a partial reload (a page polling one prop) runs none of these queries.
+            'auth' => fn (): array => [
+                // Only the fields the pages read, never the whole model.
+                'user' => $this->user($request),
                 'is_provider_admin' => $request->user()?->isProviderAdmin() ?? false,
                 // A user with no platform role can still be a delegated admin of one or more
                 // nodes (see App\Models\NodeAdminGrant); the sidebar's own Nodes section stays
@@ -74,8 +76,31 @@ class HandleInertiaRequests extends Middleware
                 'can_view_audit_log' => $request->user() !== null && ($request->user()->hasPermission('audit_events.view_any') || $request->user()->memberships()->whereNotNull('account_id')->exists()),
             ],
             // The small account overview in the sidebar, on every page.
-            'sidebarAccount' => $this->sidebarAccount($request),
+            'sidebarAccount' => fn (): ?array => $this->sidebarAccount($request),
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
+        ];
+    }
+
+    /**
+     * @return array{id: int, name: string, email: string, avatar: string|null, email_verified_at: string|null, pending_email: string|null, created_at: string|null, updated_at: string|null}|null
+     */
+    private function user(Request $request): ?array
+    {
+        $user = $request->user();
+
+        if ($user === null) {
+            return null;
+        }
+
+        return [
+            'id' => $user->id,
+            'name' => $user->name,
+            'email' => $user->email,
+            'avatar' => $user->getAttribute('avatar'),
+            'email_verified_at' => $user->email_verified_at?->toIso8601String(),
+            'pending_email' => $user->pending_email,
+            'created_at' => $user->created_at?->toIso8601String(),
+            'updated_at' => $user->updated_at?->toIso8601String(),
         ];
     }
 

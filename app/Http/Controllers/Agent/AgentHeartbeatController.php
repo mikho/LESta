@@ -11,6 +11,7 @@ use App\Enums\ProvisioningStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Agent\StoreHeartbeatRequest;
 use App\Models\Node;
+use App\Models\NodeCapability;
 use App\Models\ProvisioningOperation;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Carbon;
@@ -55,28 +56,32 @@ class AgentHeartbeatController extends Controller
                 'last_seen_at' => $timestamp,
                 'protocol_version' => $validated['protocol_version'],
                 'agent_version' => $validated['agent_version'],
-            ])->save();
+            ]);
 
             // An older agent sends no service states; keep the last ones it never replaced.
             if (array_key_exists('services', $validated)) {
                 $node->forceFill(['service_states' => array_map(
                     fn (array $service): array => ['name' => $service['name'], 'state' => $service['state']],
                     $validated['services'] ?? [],
-                )])->save();
+                )]);
             }
 
             if (array_key_exists('php_versions', $validated)) {
-                $node->forceFill(['php_versions' => array_values($validated['php_versions'] ?? [])])->save();
+                $node->forceFill(['php_versions' => array_values($validated['php_versions'] ?? [])]);
             }
 
             // Only an agent that reads /proc sends this; an older one leaves the last figures.
             if (is_array($validated['resources'] ?? null)) {
-                $node->forceFill(['resources' => $validated['resources']])->save();
+                $node->forceFill(['resources' => $validated['resources']]);
             }
 
+            // Fills the inventory and saves; the save after it is the one write of the node row
+            // when the heartbeat carries no inventory, and no query when it did.
             app(RecordNodeInventory::class)->handle($node, $validated);
+            $node->save();
 
             $reportedHealth = array_column($validated['capabilities'] ?? [], 'health_state', 'capability');
+            $seen = [];
 
             foreach ($node->capabilities as $capability) {
                 $type = NodeCapabilityType::tryFrom($capability->capability);
@@ -88,10 +93,13 @@ class AgentHeartbeatController extends Controller
                 if (array_key_exists($capability->capability, $reportedHealth)) {
                     // Present and every service behind it up is running; present with a service
                     // down is stopped (the agent reports "unhealthy").
-                    $capability->forceFill([
-                        'last_seen_at' => now(),
-                        'status' => $reportedHealth[$capability->capability] === 'healthy' ? NodeCapabilityStatus::Running : NodeCapabilityStatus::Stopped,
-                    ])->save();
+                    $status = $reportedHealth[$capability->capability] === 'healthy' ? NodeCapabilityStatus::Running : NodeCapabilityStatus::Stopped;
+
+                    if ($capability->status !== $status) {
+                        $capability->forceFill(['status' => $status])->save();
+                    }
+
+                    $seen[] = $capability->id;
 
                     continue;
                 }
@@ -99,6 +107,11 @@ class AgentHeartbeatController extends Controller
                 if ($capability->status === NodeCapabilityStatus::Running) {
                     $capability->forceFill(['status' => NodeCapabilityStatus::Stopped])->save();
                 }
+            }
+
+            // One write for every capability this heartbeat reported, not one a capability.
+            if ($seen !== []) {
+                NodeCapability::query()->whereKey($seen)->update(['last_seen_at' => now()]);
             }
         });
 

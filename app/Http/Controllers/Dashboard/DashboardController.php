@@ -30,15 +30,19 @@ class DashboardController extends Controller
     {
         $account = $this->resolveAccount($request->user());
 
-        // Counted once, for both the summary and the package limits.
-        $account?->loadCount(['webDomains', 'dnsZones', 'mailDomains', 'tenantDatabases', 'cronJobs']);
+        // Counted once, for the summary and the package limits, and only when one of them is asked for.
+        $counted = fn (): Account => array_key_exists('web_domains_count', $account->getAttributes())
+            ? $account
+            : $account->loadCount(['webDomains', 'dnsZones', 'mailDomains', 'tenantDatabases', 'cronJobs']);
 
+        // Every prop is a closure: the page polls 'health' and 'account', or 'nodeStatus', and a
+        // poll must not run the queries of the props it did not ask for.
         return Inertia::render('dashboard', [
-            'account' => $account === null ? null : $this->presentAccount($account),
-            'overview' => $account === null ? null : $this->presentOverview($account, $request->user()),
-            'usage' => $account === null ? null : $this->presentUsage($account),
-            'health' => $account === null ? null : $this->presentHealth($account),
-            'nodeStatus' => $this->presentNodeStatus($request->user()),
+            'account' => fn (): ?array => $account === null ? null : $this->presentAccount($counted()),
+            'overview' => fn (): ?array => $account === null ? null : $this->presentOverview($account, $request->user()),
+            'usage' => fn (): ?array => $account === null ? null : $this->presentUsage($counted()),
+            'health' => fn (): ?array => $account === null ? null : $this->presentHealth($account),
+            'nodeStatus' => fn (): ?array => $this->presentNodeStatus($request->user()),
         ]);
     }
 
