@@ -83,7 +83,7 @@ class RecordsAccountBackupResult implements OperationCompletionHandler
     {
         $backup->imports()->each(function (AccountBackupImport $import): void {
             if ($import->path !== null) {
-                Storage::disk('local')->delete($import->path);
+                Storage::disk(config('filesystems.panel'))->delete($import->path);
             }
 
             $import->delete();
@@ -125,7 +125,7 @@ class RecordsAccountBackupResult implements OperationCompletionHandler
 
         $backup->downloads()->where('status', 'pending')->each(function (AccountBackupDownload $download) use ($operation, $succeeded): void {
             if ($download->path !== null) {
-                Storage::disk('local')->delete($download->path);
+                Storage::disk(config('filesystems.panel'))->delete($download->path);
             }
 
             $download->forceFill([

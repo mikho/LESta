@@ -86,7 +86,8 @@ return [
             'url' => env('LOG_SLACK_WEBHOOK_URL'),
             'username' => env('LOG_SLACK_USERNAME', env('APP_NAME', 'Laravel')),
             'emoji' => env('LOG_SLACK_EMOJI', ':boom:'),
-            'level' => env('LOG_LEVEL', 'critical'),
+            // Its own level: LOG_LEVEL is what the files keep, this is what someone is told about.
+            'level' => env('LOG_ALERT_LEVEL', 'error'),
             'replace_placeholders' => true,
         ],
 

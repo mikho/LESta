@@ -45,10 +45,24 @@ test('strict transport security is sent only over https', function () {
     $this->get(route('login'), ['X-Forwarded-Proto' => 'https'])->assertHeaderMissing('Strict-Transport-Security');
 
     // nginx hands the request over by FastCGI with the HTTPS flag set.
-    $this->get('https://localhost/login')->assertHeader('Strict-Transport-Security', 'max-age=31536000');
+    $this->get('https://localhost/login')->assertHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
 
     // Behind a TLS-terminating proxy the app was told to trust, the forwarded protocol marks it secure.
     TrustProxies::at(['127.0.0.1']);
-    $this->get(route('login'), ['X-Forwarded-Proto' => 'https'])->assertHeader('Strict-Transport-Security', 'max-age=31536000');
+    $this->get(route('login'), ['X-Forwarded-Proto' => 'https'])->assertHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     TrustProxies::at(config('app.trusted_proxies'));
 });
+
+test('the headers are also on an API answer, the health address and a page that does not exist', function (string $path) {
+    $this->get($path)
+        ->assertHeader('X-Content-Type-Options', 'nosniff')
+        ->assertHeader('X-Frame-Options', 'DENY');
+})->with(['/api/v1/accounts', '/up', '/no-such-page']);
+
+test('an appearance cookie with anything but a known value is ignored', function (string $cookie, string $shown) {
+    $this->withUnencryptedCookie('appearance', $cookie)->get(route('login'))
+        ->assertSee("const appearance = '".$shown."';", false);
+})->with([
+    'a known value' => ['dark', 'dark'],
+    'script text' => ["';alert(1);//", 'system'],
+]);

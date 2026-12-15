@@ -37,7 +37,7 @@ class IssueNodeEnrollmentToken extends Command
         // Action, since it always has a real authenticated provider admin as its actor.
         $token = $node->issueEnrollmentToken();
 
-        $this->info("Enrollment token for node {$node->uuid} (valid 30 minutes): {$token}");
+        $this->info("Enrollment token for node {$node->uuid} (valid ".config('lifetimes.enrollment_token_minutes')." minutes): {$token}");
         $this->warn('This token is shown only once and is not recoverable; issue a new one if it is lost.');
 
         return self::SUCCESS;

@@ -4,11 +4,13 @@ namespace App\Providers;
 
 use Carbon\CarbonImmutable;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Foundation\Events\DiagnosingHealth;
 use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Events\RouteMatched;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\URL;
@@ -37,6 +39,33 @@ class AppServiceProvider extends ServiceProvider
         $this->throttlePasswordResetRoutes();
 
         TrustProxies::at(config('app.trusted_proxies'));
+
+        Event::listen(DiagnosingHealth::class, $this->checkHealth(...));
+    }
+
+    /**
+     * What /up answers for: the database is reachable and, when operations are signed by
+     * lesta-signer, its socket is there. A failure makes /up answer 500; the reason is logged.
+     */
+    protected function checkHealth(): void
+    {
+        DB::select('select 1');
+
+        $signer = config('provisioning.signer');
+
+        if ($signer['driver'] !== 'socket') {
+            return;
+        }
+
+        // A connection, not a look at the file: the pool's open_basedir hides the socket's folder
+        // from file functions, and a socket nobody listens on is no better than none.
+        $connection = @stream_socket_client('unix://'.$signer['socket'], $errorCode, $errorMessage, 2);
+
+        if ($connection === false) {
+            throw new RuntimeException('The operation signer does not answer on its socket.');
+        }
+
+        fclose($connection);
     }
 
     /**

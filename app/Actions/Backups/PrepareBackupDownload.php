@@ -60,7 +60,7 @@ class PrepareBackupDownload
 
             // A copy left from an earlier request goes; the node sends a fresh one to a new one-time address.
             if ($backup->download_path !== null) {
-                Storage::disk('local')->delete($backup->download_path);
+                Storage::disk(config('filesystems.panel'))->delete($backup->download_path);
             }
 
             $token = bin2hex(random_bytes(32));

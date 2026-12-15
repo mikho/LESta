@@ -44,10 +44,10 @@ class AccountBackupDownloadController extends Controller
     {
         Gate::authorize('download', $backup);
 
-        abort_unless($download->account_backup_id === $backup->id && $download->isReady() && $download->path !== null && Storage::disk('local')->exists($download->path), 404);
+        abort_unless($download->account_backup_id === $backup->id && $download->isReady() && $download->path !== null && Storage::disk(config('filesystems.panel'))->exists($download->path), 404);
 
         $name = Str::slug($backup->account->name).'-backup-'.($backup->completed_at ?? $backup->created_at)?->format('Y-m-d-Hi').'.tar.gz';
 
-        return Storage::disk('local')->download($download->path, $name, ['Content-Type' => 'application/gzip']);
+        return Storage::disk(config('filesystems.panel'))->download($download->path, $name, ['Content-Type' => 'application/gzip']);
     }
 }

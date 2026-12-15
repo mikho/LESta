@@ -67,7 +67,7 @@ class PreparesBackupDownload implements OperationCompletionHandler
         }
 
         $path = 'backup-downloads/'.$backup->uuid.'.tar.gz';
-        Storage::disk('local')->put($path, $plaintext);
+        Storage::disk(config('filesystems.panel'))->put($path, $plaintext);
 
         $backup->forceFill([
             'download_path' => $path,

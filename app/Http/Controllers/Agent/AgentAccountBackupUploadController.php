@@ -49,7 +49,7 @@ class AgentAccountBackupUploadController extends Controller
             }
 
             $path = $download->path ?? 'account-backup-downloads/'.$download->uuid.'.tar.gz';
-            $disk = Storage::disk('local');
+            $disk = Storage::disk(config('filesystems.panel'));
 
             $received = $disk->exists($path) ? $disk->size($path) : 0;
 
@@ -87,7 +87,7 @@ class AgentAccountBackupUploadController extends Controller
 
     private function fail(AccountBackupDownload $download, string $path, string $message): void
     {
-        Storage::disk('local')->delete($path);
+        Storage::disk(config('filesystems.panel'))->delete($path);
         $download->forceFill(['status' => 'failed', 'error_message' => $message, 'path' => null, 'size_bytes' => 0])->save();
     }
 }

@@ -50,6 +50,8 @@ class RunScheduledAccountBackups extends Command
                     } catch (ValidationException $e) {
                         $notes[] = __('Skipped on :node: :reason', ['node' => $node->name, 'reason' => collect($e->errors())->flatten()->first()]);
                     } catch (Throwable $e) {
+                        // The customer gets one sentence; the reason goes to the log.
+                        report($e);
                         $notes[] = __('Skipped on :node: backups are not available.', ['node' => $node->name]);
                     }
                 }

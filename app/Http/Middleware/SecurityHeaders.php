@@ -26,7 +26,9 @@ class SecurityHeaders
     {
         // Under the Vite dev server the page loads scripts from another origin and injects its own
         // client, which a strict policy would block; only the other headers apply there.
-        $nonce = Vite::isRunningHot() ? null : Vite::useCspNonce();
+        // In production the policy is always sent: a public/hot file left behind by a deploy must not
+        // switch it off.
+        $nonce = Vite::isRunningHot() && ! app()->isProduction() ? null : Vite::useCspNonce();
 
         $response = $next($request);
 
@@ -50,7 +52,7 @@ class SecurityHeaders
         }
 
         if ($request->isSecure()) {
-            $response->headers->set('Strict-Transport-Security', 'max-age=31536000');
+            $response->headers->set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
         }
 
         return $response;

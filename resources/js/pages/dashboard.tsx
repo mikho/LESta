@@ -67,6 +67,14 @@ type Health = {
     applying: number;
 };
 
+type Beat = { at: string | null; ok: boolean };
+
+type PanelStatus = {
+    scheduler: Beat;
+    workers: (Beat & { queue: string })[];
+    failed_jobs: number;
+};
+
 type NodeStatus = {
     id: number;
     uuid: string;
@@ -315,6 +323,57 @@ function GetStarted() {
                 ))}
             </ol>
         </section>
+    );
+}
+
+/**
+ * The panel's own background work: the scheduler, each queue's worker and the failed jobs. A dot is
+ * red when nothing was heard for five minutes.
+ */
+function PanelStatusPanel({ panelStatus }: { panelStatus: PanelStatus }) {
+    const beats = [
+        { label: 'Scheduler', ...panelStatus.scheduler },
+        ...panelStatus.workers.map((worker) => ({
+            label:
+                worker.queue === 'default'
+                    ? 'Queue worker'
+                    : `Queue worker (${worker.queue})`,
+            at: worker.at,
+            ok: worker.ok,
+        })),
+    ];
+
+    return (
+        <ul className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
+            {beats.map((beat) => (
+                <li key={beat.label} className="flex items-center gap-2">
+                    <span
+                        aria-hidden
+                        className={`size-2 rounded-full ${beat.ok ? 'bg-emerald-500' : 'bg-red-500'}`}
+                    />
+                    <span>{beat.label}</span>
+                    <span className="text-muted-foreground">
+                        {beat.at === null
+                            ? 'never ran'
+                            : beat.ok
+                              ? 'running'
+                              : `stopped, last ran ${formatRelative(beat.at)}`}
+                    </span>
+                </li>
+            ))}
+            <li className="flex items-center gap-2">
+                <span
+                    aria-hidden
+                    className={`size-2 rounded-full ${panelStatus.failed_jobs === 0 ? 'bg-emerald-500' : 'bg-amber-500'}`}
+                />
+                <span>Failed jobs</span>
+                <span className="text-muted-foreground">
+                    {panelStatus.failed_jobs === 0
+                        ? 'none'
+                        : `${panelStatus.failed_jobs} (php artisan queue:failed)`}
+                </span>
+            </li>
+        </ul>
     );
 }
 
@@ -624,18 +683,20 @@ export default function Dashboard({
     usage,
     health,
     nodeStatus,
+    panelStatus,
 }: {
     account: DashboardAccount | null;
     overview: Overview | null;
     usage: Usage | null;
     health: Health | null;
     nodeStatus: NodeStatus[] | null;
+    panelStatus: PanelStatus | null;
 }) {
     usePollWhile((health?.applying ?? 0) > 0, ['health', 'account']);
 
     const { start, stop } = usePoll(
         30000,
-        { only: ['nodeStatus'] },
+        { only: ['nodeStatus', 'panelStatus'] },
         { autoStart: false },
     );
     const showNodes = nodeStatus !== null;
@@ -663,6 +724,13 @@ export default function Dashboard({
                             : 'The platform at a glance'
                     }
                 />
+
+                {panelStatus && (
+                    <section className="space-y-3 rounded-xl border border-sidebar-border/70 p-4 dark:border-sidebar-border">
+                        <h2 className="text-sm font-semibold">Panel status</h2>
+                        <PanelStatusPanel panelStatus={panelStatus} />
+                    </section>
+                )}
 
                 {nodeStatus && (
                     <section className="space-y-3 rounded-xl border border-sidebar-border/70 p-4 dark:border-sidebar-border">

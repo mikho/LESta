@@ -18,20 +18,35 @@ class WebhookTarget
     ];
 
     /**
+     * IPv6 ranges that carry an IPv4 address inside, so a private IPv4 address can hide in them,
+     * and the ranges the filter flags do not cover.
+     */
+    private const array BLOCKED_V6 = [
+        '64:ff9b::/96',   // NAT64
+        '64:ff9b:1::/48', // NAT64, local use
+        '2002::/16',      // 6to4
+        '2001:db8::/32',  // documentation
+        'ff00::/8',       // multicast
+    ];
+
+    /**
      * Null when $url may be used, otherwise why not.
      */
-    public function problem(string $url): ?string
+    public function problem(string $url, bool $anyPort = false): ?string
     {
-        return $this->check($url)['problem'];
+        return $this->check($url, $anyPort)['problem'];
     }
 
     /**
      * Resolves $url's host once and checks every address. The send must be pinned to the address
      * returned here, never to a second lookup: that one could answer differently (DNS rebinding).
      *
+     * Only port 443 is accepted unless $anyPort is set (a storage service may listen elsewhere; a
+     * webhook that could name any port would be a port scanner).
+     *
      * @return array{address: string|null, problem: string|null} an address to pin, or why there is none
      */
-    public function check(string $url): array
+    public function check(string $url, bool $anyPort = false): array
     {
         $parts = parse_url($url);
 
@@ -41,6 +56,10 @@ class WebhookTarget
 
         if (isset($parts['user']) || isset($parts['pass'])) {
             return ['address' => null, 'problem' => __('The address may not contain a user name or password.')];
+        }
+
+        if (! $anyPort && ($parts['port'] ?? 443) !== 443) {
+            return ['address' => null, 'problem' => __('The address must use port 443.')];
         }
 
         $addresses = $this->addresses($parts['host']);
@@ -100,9 +119,18 @@ class WebhookTarget
             return true;
         }
 
-        // IPv6: multicast (ff00::/8) and the documentation range are not covered by the flags.
-        $lower = strtolower($address);
+        $packed = inet_pton($address);
 
-        return ! str_starts_with($lower, 'ff') && ! str_starts_with($lower, '2001:db8');
+        foreach (self::BLOCKED_V6 as $range) {
+            [$network, $bits] = explode('/', $range);
+            $bytes = intdiv((int) $bits, 8);
+
+            // Every range above ends on a whole byte.
+            if (strncmp($packed, (string) inet_pton($network), $bytes) === 0) {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

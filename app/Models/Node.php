@@ -111,7 +111,7 @@ class Node extends Model implements ProviderAdminManaged
     }
 
     /**
-     * Issue a fresh, one-time enrollment token for this node, valid for 30 minutes. The raw
+     * Issue a fresh, one-time enrollment token for this node, valid for lifetimes.enrollment_token_minutes (30 by default). The raw
      * token is returned once and never stored; only its sha256 hash is persisted, matching
      * node_credential_hash's own hashing convention below.
      *
@@ -133,7 +133,7 @@ class Node extends Model implements ProviderAdminManaged
 
         $this->forceFill([
             'enrollment_token_hash' => hash('sha256', $token),
-            'enrollment_token_expires_at' => now()->addMinutes(30),
+            'enrollment_token_expires_at' => now()->addMinutes(config('lifetimes.enrollment_token_minutes')),
             'enrollment_status' => $this->enrollment_status === NodeEnrollmentStatus::Enrolled
                 ? NodeEnrollmentStatus::Revoked
                 : NodeEnrollmentStatus::Pending,

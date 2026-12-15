@@ -6,6 +6,7 @@ use App\Concerns\ResolvesCurrentAccount;
 use App\Http\Controllers\Controller;
 use App\Models\AccountBackup;
 use App\Models\AccountBackupDestination;
+use App\Services\Webhooks\WebhookTarget;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -41,6 +42,17 @@ class AccountBackupDestinationController extends Controller
 
                     if ($parts === false || ($parts['scheme'] ?? '') !== 'https' || ($parts['host'] ?? '') === '' || isset($parts['user']) || isset($parts['query']) || isset($parts['fragment']) || ! in_array($parts['path'] ?? '', ['', '/'], true)) {
                         $fail(__('Use an https address of the storage service, such as https://s3.eu-west-1.amazonaws.com.'));
+                    }
+
+                    if (config('provisioning.backup_storage_allows_private_addresses')) {
+                        return;
+                    }
+
+                    // The node refuses a private address when it connects; this says so when the form is saved.
+                    $problem = app(WebhookTarget::class)->problem((string) $value, anyPort: true);
+
+                    if ($problem !== null) {
+                        $fail(str_replace('webhooks go', 'backup copies go', $problem));
                     }
                 },
             ],

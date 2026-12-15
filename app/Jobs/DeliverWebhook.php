@@ -10,6 +10,7 @@ use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 /**
@@ -106,7 +107,11 @@ class DeliverWebhook implements ShouldQueue
                 ->withBody($body, 'application/json')
                 ->post($url);
         } catch (ConnectionException $e) {
-            return [null, Str::limit($e->getMessage(), 480)];
+            // The reason (refused, timed out, a certificate name) would tell the owner what listens
+            // where; they get one sentence, the log gets the rest.
+            Log::info('A webhook could not be delivered.', ['delivery' => $delivery->uuid, 'error' => Str::limit($e->getMessage(), 480)]);
+
+            return [null, 'The receiver could not be reached.'];
         }
 
         return $response->successful()

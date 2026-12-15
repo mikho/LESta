@@ -169,7 +169,7 @@ class BackupController extends Controller
             || $backup->download_ready_at === null
             || $backup->download_expires_at === null
             || $backup->download_expires_at->isPast()
-            || ! Storage::disk('local')->exists($backup->download_path);
+            || ! Storage::disk(config('filesystems.panel'))->exists($backup->download_path);
 
         if ($notReady) {
             Inertia::flash('toast', ['type' => 'error', 'message' => __('This download is not ready yet or has expired. Prepare it again.')]);
@@ -177,7 +177,7 @@ class BackupController extends Controller
             return back();
         }
 
-        $path = Storage::disk('local')->path($backup->download_path);
+        $path = Storage::disk(config('filesystems.panel'))->path($backup->download_path);
         $downloadName = ($backup->label ?? $backup->uuid).'.tar.gz';
 
         $backup->forceFill([

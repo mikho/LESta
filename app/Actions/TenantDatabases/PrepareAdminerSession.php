@@ -52,7 +52,7 @@ class PrepareAdminerSession
             AdminerAccessToken::create([
                 'token_hash' => hash('sha256', $raw),
                 'tenant_database_id' => $tenantDatabase->id,
-                'expires_at' => now()->addSeconds(60),
+                'expires_at' => now()->addSeconds(config('lifetimes.handoff_seconds')),
             ]);
 
             AuditEvent::record($tenantDatabase, 'tenant_database.adminer_session_prepared', $actor, $correlationId);

@@ -53,7 +53,7 @@ class ConfirmsWithPasskey
             array_shift($pending);
         }
 
-        $pending[$key] = ['challenge' => $challenge['challenge'], 'expires' => now()->addMinutes(2)->getTimestamp()];
+        $pending[$key] = ['challenge' => $challenge['challenge'], 'expires' => now()->addMinutes(config('lifetimes.passkey_challenge_minutes'))->getTimestamp()];
         Session::put(self::SESSION_KEY, $pending);
 
         AuditEvent::record($audited, 'passkey_confirmation.requested', $user);

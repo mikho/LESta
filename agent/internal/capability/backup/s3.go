@@ -170,11 +170,39 @@ func signV4(req *http.Request, signedHeaders []string, payloadHash, accessKey, s
 	req.Header.Set("Authorization", "AWS4-HMAC-SHA256 Credential="+accessKey+"/"+scope+", SignedHeaders="+strings.Join(names, ";")+", Signature="+signature)
 }
 
+// notPublic are ranges the net.IP checks below do not cover: shared and reserved IPv4 ranges, and
+// the IPv6 ranges that carry an IPv4 address inside (NAT64, 6to4), in which a private IPv4 address
+// could hide. The panel's check (WebhookTarget) refuses the same ones.
+var notPublic = func() []*net.IPNet {
+	var nets []*net.IPNet
+
+	for _, cidr := range []string{"100.64.0.0/10", "192.0.0.0/24", "198.18.0.0/15", "240.0.0.0/4", "64:ff9b::/96", "64:ff9b:1::/48", "2002::/16", "2001:db8::/32"} {
+		_, network, err := net.ParseCIDR(cidr)
+		if err != nil {
+			panic(err)
+		}
+
+		nets = append(nets, network)
+	}
+
+	return nets
+}()
+
 // isPublicIP reports whether ip is an address a node should send a tenant's
-// storage request to: not loopback, private, link-local, unspecified or
-// multicast.
+// storage request to: not loopback, private, link-local, unspecified,
+// multicast or in one of the notPublic ranges.
 func isPublicIP(ip net.IP) bool {
-	return !(ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() || ip.IsInterfaceLocalMulticast())
+	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() || ip.IsInterfaceLocalMulticast() {
+		return false
+	}
+
+	for _, network := range notPublic {
+		if network.Contains(ip) {
+			return false
+		}
+	}
+
+	return true
 }
 
 // storageClient is the HTTP client for a copy: no redirects (a storage endpoint

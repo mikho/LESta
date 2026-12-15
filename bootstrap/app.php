@@ -73,10 +73,12 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->encryptCookies(except: ['appearance', 'sidebar_state']);
 
+        // On every response, also the API's, /up and an error page (audit 2026-12, L-23).
+        $middleware->append(SecurityHeaders::class);
+
         // A changed password invalidates every other session of that user.
         $middleware->web(append: [
             AuthenticateSession::class,
-            SecurityHeaders::class,
             HandleAppearance::class,
             HandleInertiaRequests::class,
             BlocksSuspendedAccountWrites::class,

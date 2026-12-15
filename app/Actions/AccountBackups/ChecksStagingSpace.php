@@ -17,7 +17,7 @@ class ChecksStagingSpace
 
     public function hasRoomFor(int $bytes): bool
     {
-        $free = @disk_free_space(Storage::disk('local')->path(''));
+        $free = @disk_free_space(Storage::disk(config('filesystems.panel'))->path(''));
 
         return $free === false || $free >= $bytes + self::MARGIN_BYTES;
     }

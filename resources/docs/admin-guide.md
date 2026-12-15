@@ -230,7 +230,7 @@ A failed probe (a unit still starting, say) is sent again, up to three probes, w
 
 **Upgrading to agent 1.0.104**: update the panel, then give it its own user and PHP pool, once (Chapter 9, "The panel's own user"). Nodes need nothing for this version's panel changes. Run the migrations (`sudo -u lesta-panel php artisan migrate --force`). Platform users without two-factor authentication get 7 days from the migration to turn it on.
 
-**Upgrading to agent 1.0.105**: run `install-signer.sh --apply` on the panel host. On every node run the installer of each service it has and the agent-daemon installer again, once, then `sudo .install/scripts/check-applier-units.sh`: this version hides systemd from the sandboxed applier instances and adds `lesta-service-helper.service`, and only an installer run writes that into the units. An upgrade from the panel alone leaves the old sandbox in place.
+**Upgrading to agent 1.0.105**: update the panel and run `install-signer.sh --apply` on the panel host. Change `LOG_STACK=single` to `LOG_STACK=daily` in `.env`. Webhooks to another port than 443 stop being delivered. On every node run the installer of each service it has and the agent-daemon installer again, once, then `sudo .install/scripts/check-applier-units.sh`: this version hides systemd from the sandboxed applier instances and adds `lesta-service-helper.service`, and only an installer run writes that into the units. An upgrade from the panel alone leaves the old sandbox in place.
 
 Nodes on agent 1.0.100 or older verify upgrades with the browser-held upgrade key that 1.0.101 removed, so the panel cannot upgrade them. Run an installer on them once from an updated checkout (Installation Guide, Chapter 3). That installs 1.0.101, pins the release keys and removes `/etc/lesta/agent/upgrade-public-key`. A node installed from a checkout whose `.install/pins/release-keys` is empty pins nothing and refuses upgrades from the panel until it is run again from a checkout that lists a key.
 
@@ -434,6 +434,20 @@ On a rebuilt control-plane host, after `install-cp.sh` and before `install-signe
 4. Restore the control-plane database, clear the config, restart the worker and php-fpm, and delete `/root/escrow`.
 
 ---
+
+### Logs, alerts and health
+
+The panel logs to `storage/logs/laravel-<date>.log`, one file a day, and removes files older than `LOG_DAILY_DAYS` (14). `LOG_LEVEL` decides what is kept (`warning` in production). To be told about errors when they happen, name a second channel: `LOG_STACK=daily,slack`, `LOG_SLACK_WEBHOOK_URL=<address>` (any service that accepts Slack's incoming-webhook format) and `LOG_ALERT_LEVEL` (default `error`).
+
+The dashboard of a provider admin has a **Panel status** line: the scheduler, each queue worker and the number of failed jobs. A red dot means nothing was heard for five minutes: check the crontab line of `lesta-panel` (scheduler) or `systemctl status lesta-queue-worker` (and `lesta-queue-slow`). List failed jobs with `sudo -u lesta-panel php artisan queue:failed` and run one again with `queue:retry <id>`.
+
+`https://<panel>/up` answers 200 when the database answers and lesta-signer accepts a connection, 500 otherwise. Use it for outside monitoring. It does not see a stopped worker or scheduler; the dashboard does.
+
+How long short-lived things stay valid is in `config/lifetimes.php`: `LIFETIME_ENROLLMENT_TOKEN_MINUTES` (30), `LIFETIME_IMPERSONATION_MINUTES` (60), `LIFETIME_PASSKEY_CHALLENGE_MINUTES` (2) and `LIFETIME_HANDOFF_SECONDS` (60).
+
+### Storage for backup copies on a private address
+
+A customer's own storage for backup copies must be on a public address: the form refuses a private one and the node refuses to connect to one. To use a storage service inside your own network, create the file `/etc/lesta/backup-allow-private-storage` on the nodes and set `BACKUP_STORAGE_ALLOWS_PRIVATE_ADDRESSES=true` in the panel's `.env`. Every customer can then name an internal address, so do this only where customers are trusted.
 
 ### Limits on changes in the panel
 

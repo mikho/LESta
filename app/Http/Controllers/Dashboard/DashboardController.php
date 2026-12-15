@@ -11,6 +11,7 @@ use App\Models\Node;
 use App\Models\PackageLimit;
 use App\Models\UsageSnapshot;
 use App\Models\User;
+use App\Services\PanelStatus;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Inertia\Inertia;
@@ -43,6 +44,8 @@ class DashboardController extends Controller
             'usage' => fn (): ?array => $account === null ? null : $this->presentUsage($counted()),
             'health' => fn (): ?array => $account === null ? null : $this->presentHealth($account),
             'nodeStatus' => fn (): ?array => $this->presentNodeStatus($request->user()),
+            // The panel's own background work, for those who run the platform.
+            'panelStatus' => fn (): ?array => $request->user()->hasPermission('nodes.view_any') ? app(PanelStatus::class)->present() : null,
         ]);
     }
 

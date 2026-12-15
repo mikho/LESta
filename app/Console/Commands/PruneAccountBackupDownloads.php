@@ -23,7 +23,7 @@ class PruneAccountBackupDownloads extends Command
 
         AccountBackupDownload::query()->where('expires_at', '<=', now())->each(function (AccountBackupDownload $download) use (&$removed): void {
             if ($download->path !== null) {
-                Storage::disk('local')->delete($download->path);
+                Storage::disk(config('filesystems.panel'))->delete($download->path);
             }
 
             $download->delete();
@@ -33,7 +33,7 @@ class PruneAccountBackupDownloads extends Command
         // An uploaded backup the node never fetched, or an upload that was abandoned.
         AccountBackupImport::query()->where('expires_at', '<=', now())->each(function (AccountBackupImport $import) use (&$removed): void {
             if ($import->path !== null) {
-                Storage::disk('local')->delete($import->path);
+                Storage::disk(config('filesystems.panel'))->delete($import->path);
             }
 
             $import->delete();
@@ -42,16 +42,16 @@ class PruneAccountBackupDownloads extends Command
 
         $stagedPaths = AccountBackupImport::query()->whereNotNull('path')->pluck('path')->all();
 
-        foreach (Storage::disk('local')->files('account-backup-imports') as $file) {
-            if (! in_array($file, $stagedPaths, true) && Storage::disk('local')->lastModified($file) < now()->subHours(3)->getTimestamp()) {
-                Storage::disk('local')->delete($file);
+        foreach (Storage::disk(config('filesystems.panel'))->files('account-backup-imports') as $file) {
+            if (! in_array($file, $stagedPaths, true) && Storage::disk(config('filesystems.panel'))->lastModified($file) < now()->subHours(3)->getTimestamp()) {
+                Storage::disk(config('filesystems.panel'))->delete($file);
                 $removed++;
             }
         }
 
         // A file no row refers to (left by a crash, say) is removed once it is a few hours old.
         $referenced = AccountBackupDownload::query()->whereNotNull('path')->pluck('path')->all();
-        $disk = Storage::disk('local');
+        $disk = Storage::disk(config('filesystems.panel'));
 
         foreach ($disk->files('account-backup-downloads') as $file) {
             if (! in_array($file, $referenced, true) && $disk->lastModified($file) < now()->subHours(3)->getTimestamp()) {

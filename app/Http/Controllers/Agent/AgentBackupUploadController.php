@@ -49,7 +49,7 @@ class AgentBackupUploadController extends Controller
             }
 
             $path = $backup->download_path ?? 'backup-downloads/'.$backup->uuid.'.tar.gz';
-            $disk = Storage::disk('local');
+            $disk = Storage::disk(config('filesystems.panel'));
 
             $received = $disk->exists($path) ? $disk->size($path) : 0;
 
@@ -91,7 +91,7 @@ class AgentBackupUploadController extends Controller
 
     private function discard(Backup $backup, string $path): void
     {
-        Storage::disk('local')->delete($path);
+        Storage::disk(config('filesystems.panel'))->delete($path);
 
         $backup->forceFill([
             'download_path' => null,

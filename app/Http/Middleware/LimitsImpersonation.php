@@ -13,12 +13,10 @@ use Symfony\Component\HttpFoundation\Response;
  * take over the customer's sign-in: everything that changes how the account signs in or reaches
  * the panel from outside (email, password, two-factor, passkeys, API tokens, webhooks, deleting
  * the profile, inviting members, webmail, Adminer, backup downloads, the data export) is refused,
- * and the impersonation ends on its own after MAXIMUM_MINUTES.
+ * and the impersonation ends on its own after lifetimes.impersonation_minutes.
  */
 class LimitsImpersonation
 {
-    private const int MAXIMUM_MINUTES = 60;
-
     private const array REFUSED_ROUTES = [
         'profile.update', 'profile.email.confirm', 'profile.destroy', 'security.edit', 'user-password.update', 'sessions.destroy-others',
         'password.confirm', 'password.confirm.store',
@@ -42,10 +40,10 @@ class LimitsImpersonation
 
         $startedAt = $request->session()->get('impersonation_started_at');
 
-        if (! is_int($startedAt) || now()->getTimestamp() - $startedAt > self::MAXIMUM_MINUTES * 60) {
+        if (! is_int($startedAt) || now()->getTimestamp() - $startedAt > config('lifetimes.impersonation_minutes') * 60) {
             app(StopImpersonation::class)->handle($request);
 
-            Inertia::flash('toast', ['type' => 'info', 'message' => __('Signing in as the customer ended after :minutes minutes.', ['minutes' => self::MAXIMUM_MINUTES])]);
+            Inertia::flash('toast', ['type' => 'info', 'message' => __('Signing in as the customer ended after :minutes minutes.', ['minutes' => config('lifetimes.impersonation_minutes')])]);
 
             return to_route('accounts.index');
         }

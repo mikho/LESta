@@ -253,10 +253,13 @@ secure_env_file() {
 
 configure_env_file() {
     if [ ! -f "${ENV_FILE}" ]; then
-        [ -f ".env.example" ] || fail_mutation ".env.example not found -- cannot create ${ENV_FILE}"
-        (umask 077 && cp ".env.example" "${ENV_FILE}") || fail_mutation "failed to create ${ENV_FILE}"
+        # The production template; .env.example is the development file.
+        env_template=".env.production.example"
+        [ -f "${env_template}" ] || env_template=".env.example"
+        [ -f "${env_template}" ] || fail_mutation "${env_template} not found -- cannot create ${ENV_FILE}"
+        (umask 077 && cp "${env_template}" "${ENV_FILE}") || fail_mutation "failed to create ${ENV_FILE}"
         restrict_env_mode "${ENV_FILE}"
-        printf 'install-cp.sh: created %s from .env.example\n' "${ENV_FILE}"
+        printf 'install-cp.sh: created %s from %s\n' "${ENV_FILE}" "${env_template}"
     fi
 
     app_url=$(ask "Application URL (APP_URL)" "$(current_env_value APP_URL http://localhost)")
@@ -267,6 +270,11 @@ configure_env_file() {
     # encrypted at rest, and logs at warning so request data and debug detail are not kept.
     set_env_value SESSION_ENCRYPT "true"
     set_env_value LOG_LEVEL "warning"
+    # One log file a day with old ones removed, in place of one file that grows for ever. A stack
+    # the administrator chose (daily,slack) is left alone.
+    if [ "$(current_env_value LOG_STACK single)" = "single" ]; then
+        set_env_value LOG_STACK "daily"
+    fi
     # config/provisioning.php's own default ("fake", never touches a real
     # node, always reports success) is correct for automated tests, never
     # for a real deployment -- found the hard way deploying to a real node

@@ -91,6 +91,7 @@ func TestOnlyPublicAddressesAreAllowedAsAStorageTarget(t *testing.T) {
 		"8.8.8.8": true, "93.184.216.34": true, "2606:4700:4700::1111": true,
 		"127.0.0.1": false, "10.0.0.5": false, "192.168.1.1": false, "172.16.0.1": false,
 		"169.254.169.254": false, "::1": false, "fe80::1": false, "fd00::1": false, "0.0.0.0": false, "224.0.0.1": false,
+		"100.64.0.1": false, "198.18.0.1": false, "64:ff9b::a00:5": false, "64:ff9b:1::1": false, "2002:a00:5::1": false, "::ffff:10.0.0.5": false,
 	} {
 		if got := isPublicIP(net.ParseIP(ip)); got != want {
 			t.Errorf("%s: isPublicIP = %v, want %v", ip, got, want)

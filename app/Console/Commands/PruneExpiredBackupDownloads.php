@@ -38,7 +38,7 @@ class PruneExpiredBackupDownloads extends Command
 
         foreach ($expired as $backup) {
             if ($backup->download_path !== null) {
-                Storage::disk('local')->delete($backup->download_path);
+                Storage::disk(config('filesystems.panel'))->delete($backup->download_path);
             }
 
             $backup->forceFill([

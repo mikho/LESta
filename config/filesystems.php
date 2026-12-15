@@ -28,6 +28,21 @@ return [
     |
     */
 
+    /*
+    |--------------------------------------------------------------------------
+    | The Panel's Disk
+    |--------------------------------------------------------------------------
+    |
+    | Where the panel keeps backup uploads from nodes, imports and prepared
+    | downloads: every such read and write names this disk. With one panel
+    | host it is the local disk. A second host needs a disk both reach (a
+    | shared mount named here as another "local" driver disk); the few places
+    | that need a real path (free space, sending a file) expect that driver.
+    |
+    */
+
+    'panel' => env('PANEL_DISK', 'local'),
+
     'disks' => [
 
         'local' => [

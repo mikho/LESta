@@ -51,7 +51,7 @@ class PrepareWebmailSession
             WebmailAccessToken::create([
                 'token_hash' => hash('sha256', $raw),
                 'mail_account_id' => $mailAccount->id,
-                'expires_at' => now()->addSeconds(60),
+                'expires_at' => now()->addSeconds(config('lifetimes.handoff_seconds')),
             ]);
 
             AuditEvent::record($mailAccount, 'mail_account.webmail_session_prepared', $actor);

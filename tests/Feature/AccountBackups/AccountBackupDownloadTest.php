@@ -17,6 +17,7 @@ use App\Models\ProvisioningOperation;
 use App\Models\User;
 use App\Models\WebDomain;
 use App\Services\Provisioning\ProvisioningResult;
+use App\Services\Webhooks\WebhookTarget;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
@@ -25,6 +26,15 @@ use Illuminate\Support\Str;
 beforeEach(function () {
     Queue::fake();
     Storage::fake('local');
+
+    // Host names resolve here without DNS: the storage service is public, minio.internal is not.
+    app()->instance(WebhookTarget::class, new class extends WebhookTarget
+    {
+        public function addresses(string $host): array
+        {
+            return filter_var($host, FILTER_VALIDATE_IP) !== false ? [$host] : (['s3.eu-west-1.amazonaws.com' => ['52.218.0.1'], 'minio.internal' => ['10.0.0.5']][$host] ?? []);
+        }
+    });
 });
 
 /**
@@ -272,6 +282,9 @@ test('unsafe storage settings are refused', function (array $override, string $f
     $this->actingAs($owner)->put(route('account-backups.destination'), destinationInput($override))->assertSessionHasErrors($field);
 })->with([
     'plain http' => [['endpoint' => 'http://s3.example.com'], 'endpoint'],
+    'a private address' => [['endpoint' => 'https://10.0.0.5:9000'], 'endpoint'],
+    'a name with a private address' => [['endpoint' => 'https://minio.internal'], 'endpoint'],
+    'a name that does not resolve' => [['endpoint' => 'https://nowhere.example.com'], 'endpoint'],
     'a path in the endpoint' => [['endpoint' => 'https://s3.example.com/admin'], 'endpoint'],
     'credentials in the endpoint' => [['endpoint' => 'https://user:pass@s3.example.com'], 'endpoint'],
     'a file address' => [['endpoint' => 'file:///etc/passwd'], 'endpoint'],
@@ -396,4 +409,21 @@ test('an upload that grows past the download limit fails the download and keeps 
 
     expect($download->refresh()->status)->toBe('failed')
         ->and(Storage::disk('local')->exists($path))->toBeFalse();
+});
+
+test('a private storage address is accepted when the provider allows it, on any port', function () {
+    [$account, , $owner] = accountWithCompletedBackup();
+    config(['provisioning.backup_storage_allows_private_addresses' => true]);
+
+    $this->actingAs($owner)->put(route('account-backups.destination'), destinationInput(['endpoint' => 'https://10.0.0.5:9000']))->assertSessionHasNoErrors();
+
+    expect($account->backupDestination()->first()->endpoint)->toBe('https://10.0.0.5:9000');
+});
+
+test('a public storage address may use another port than 443', function () {
+    [$account, , $owner] = accountWithCompletedBackup();
+
+    $this->actingAs($owner)->put(route('account-backups.destination'), destinationInput(['endpoint' => 'https://s3.eu-west-1.amazonaws.com:9000']))->assertSessionHasNoErrors();
+
+    expect($account->backupDestination()->first()->endpoint)->toBe('https://s3.eu-west-1.amazonaws.com:9000');
 });

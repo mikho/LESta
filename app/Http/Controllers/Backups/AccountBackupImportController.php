@@ -162,7 +162,7 @@ class AccountBackupImportController extends Controller
             }
 
             $path = $import->path ?? 'account-backup-imports/'.$import->uuid.'.tar.gz';
-            $disk = Storage::disk('local');
+            $disk = Storage::disk(config('filesystems.panel'));
             $received = $disk->exists($path) ? $disk->size($path) : 0;
 
             if ((int) $request->query('offset', -1) !== $received) {
@@ -223,7 +223,7 @@ class AccountBackupImportController extends Controller
     private function failUpload(AccountBackupImport $import, string $message): JsonResponse
     {
         if ($import->path !== null) {
-            Storage::disk('local')->delete($import->path);
+            Storage::disk(config('filesystems.panel'))->delete($import->path);
         }
 
         $import->delete();

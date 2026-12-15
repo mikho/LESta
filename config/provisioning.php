@@ -138,4 +138,19 @@ return [
         explode(',', (string) env('RESERVED_DOMAIN_NAMES', 'co.uk,org.uk,me.uk,ltd.uk,plc.uk,net.uk,ac.uk,gov.uk,com.au,net.au,org.au,co.nz,net.nz,org.nz,co.za,com.br,com.mx,com.ar,com.tr,com.cn,com.hk,com.sg,com.tw,co.jp,ne.jp,or.jp,co.kr,co.in,net.in,org.in,co.il,com.pl,com.ua,co.at,or.at,com.es,com.pt')),
     ))),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Backup Storage On A Private Address
+    |--------------------------------------------------------------------------
+    |
+    | An account's own storage for backup copies must be on a public address:
+    | the form refuses a private one and so does the node when it connects.
+    | Set this when your nodes allow it (the file
+    | /etc/lesta/backup-allow-private-storage on the node), for a storage
+    | service inside your own network; the form then accepts any address.
+    |
+    */
+
+    'backup_storage_allows_private_addresses' => (bool) env('BACKUP_STORAGE_ALLOWS_PRIVATE_ADDRESSES', false),
+
 ];

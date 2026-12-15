@@ -8,7 +8,7 @@ The agent's structure, from the December 2026 security audit.
 
 ### Upgrading
 
-1. Update the panel's checkout and run `install-signer.sh --apply` (the signer is rebuilt).
+1. Update the panel from git as usual (`composer install --no-dev`, `npm ci`, `npm run build`, `php artisan optimize:clear`, restart the queue workers) and run `install-signer.sh --apply` (the signer is rebuilt). No migration. The scheduler's crontab line must be in place: the dashboard now says so when it is not.
 2. On every node, as root from an updated checkout, run the installer of each service the node has and the agent-daemon installer, for example `./.install/scripts/install-selected.sh --apply --yes --web-server nginx --services nginx,php-fpm,bind9,mail,mariadb,cron,backups` and then `./.install/services/agent-daemon/install.sh --apply --yes --node-uuid <uuid> --control-plane-url <url>`. This is needed once: it writes the new sandbox into every applier unit and starts the new service helper.
 3. Run `sudo .install/scripts/check-applier-units.sh` on the node. It must say that every unit matches. A unit that still differs belongs to a service whose installer has not been run again.
 
@@ -24,6 +24,19 @@ An upgrade started from the panel installs agent 1.0.105 and works, but it does 
 ### Structure
 
 - **One list of capabilities.** Which applier instance runs a capability, whether it is long-running, its deadline and whether it uses the fast lane are in `agent/internal/registry`, written out as `docs/protocol/capabilities.json` (`lesta-agent capabilities`). Tests on both sides fail when the agent and the panel disagree, which is how the backups once failed.
+
+### Operations
+
+- **Log files by day.** New panels log to one file a day and keep 14 (`LOG_STACK=daily`, `LOG_DAILY_DAYS`). `install-cp.sh` changes `LOG_STACK=single` to `daily`; on an existing panel change the line in `.env` yourself. To be told about errors, add a second channel: `LOG_STACK=daily,slack` with `LOG_SLACK_WEBHOOK_URL` and, if you want, `LOG_ALERT_LEVEL` (default `error`).
+- **Panel status on the dashboard.** A provider admin sees whether the scheduler and each queue worker ran in the last five minutes, and how many jobs have failed.
+- **`/up` checks something.** It answers 500 when the database does not answer or lesta-signer does not accept a connection on its socket. Point your monitoring at it.
+- **A failed scheduled account backup is logged.** The customer still reads "backups are not available"; the reason is now in the log.
+- **Backup storage must be on a public address.** The form for an account's own storage refuses an address that is private, reserved or does not resolve, as the node already did when connecting. If your nodes allow private storage (`/etc/lesta/backup-allow-private-storage`), set `BACKUP_STORAGE_ALLOWS_PRIVATE_ADDRESSES=true` on the panel. The node and the panel now also refuse the NAT64 and 6to4 ranges, in which a private IPv4 address can hide.
+- **Webhooks go to port 443 only.** A webhook with another port is refused when it is saved, and one saved earlier stops being delivered: ask its owner to change the address. A receiver that cannot be reached is shown to the owner as "The receiver could not be reached"; the reason is in the panel's log.
+- **Security headers on every response**, also the API's, `/up` and error pages. `Strict-Transport-Security` now says `includeSubDomains`: host names below the panel's own must be served over HTTPS too. The content security policy is sent in production even when a `public/hot` file was left behind.
+- **A production `.env` template**, `.env.production.example`, which `install-cp.sh` copies for a new panel.
+- **Lifetimes in config** (`config/lifetimes.php`): the enrollment token (30 minutes), signing in as a customer (60 minutes), a passkey challenge (2 minutes) and the webmail and database hand-off (60 seconds), each with an environment variable.
+- **Ready for a second panel host, not there yet.** Every scheduled task runs on one server (`onOneServer`), and the panel's files go through one named disk (`PANEL_DISK`). The cache, the queue and the rate limits are still in the database.
 
 ## Agent 1.0.104 (2026-12-15)
 

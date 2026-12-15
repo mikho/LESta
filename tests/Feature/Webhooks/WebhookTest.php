@@ -19,6 +19,7 @@ use App\Models\Webhook;
 use App\Models\WebhookDelivery;
 use App\Services\Provisioning\ProvisioningResult;
 use App\Services\Webhooks\WebhookTarget;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request as SentRequest;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Http;
@@ -86,6 +87,18 @@ test('only public HTTPS addresses are accepted', function () {
 
     expect(Webhook::query()->count())->toBe(0);
 });
+
+test('another port than 443, and an IPv6 address that carries an IPv4 address, are refused', function (string $url) {
+    $membership = Membership::factory()->owner()->create();
+
+    $this->actingAs($membership->user)->withSession(confirmedPassword())
+        ->post(route('webhooks.store'), ['url' => $url, 'account' => $membership->account->public_id, 'events' => ['operation.finished']])
+        ->assertSessionHasErrors('url');
+})->with([
+    'port 8443' => 'https://hooks.example.com:8443/x',
+    'NAT64' => 'https://[64:ff9b::a00:5]/x',
+    '6to4' => 'https://[2002:a00:5::1]/x',
+]);
 
 test('platform-wide webhooks need webhooks.manage, and members cannot manage webhooks', function () {
     $owner = Membership::factory()->owner()->create();
@@ -178,6 +191,16 @@ test('a failing receiver is retried, then the delivery fails, and a webhook that
 
     expect($delivery->refresh()->status)->toBe('failed')
         ->and($webhook->refresh()->isDisabled())->toBeTrue();
+});
+
+test('a receiver that cannot be reached is recorded without the reason the connection gave', function () {
+    Http::fake(fn () => throw new ConnectionException('cURL error 7: Failed to connect to 93.184.215.14 port 443: Connection refused'));
+    $delivery = WebhookDelivery::factory()->for(Webhook::factory())->create();
+
+    (new DeliverWebhook($delivery->id))->handle(app(WebhookTarget::class));
+
+    expect($delivery->refresh()->error)->toBe('The receiver could not be reached.')
+        ->and($delivery->status)->toBe('pending');
 });
 
 test('the address is checked again when sending, and the sweep sends what is due', function () {

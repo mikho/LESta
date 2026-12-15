@@ -28,8 +28,8 @@ class AgentAccountBackupImportController extends Controller
             ->where('expires_at', '>', now())
             ->first();
 
-        abort_if($import === null || $import->path === null || ! Storage::disk('local')->exists($import->path), 404);
+        abort_if($import === null || $import->path === null || ! Storage::disk(config('filesystems.panel'))->exists($import->path), 404);
 
-        return Storage::disk('local')->response($import->path, null, ['Content-Type' => 'application/gzip']);
+        return Storage::disk(config('filesystems.panel'))->response($import->path, null, ['Content-Type' => 'application/gzip']);
     }
 }
