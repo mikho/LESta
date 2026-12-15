@@ -8,12 +8,13 @@
 # Split Plan"). A leaf installer whose capability has moved behind the applier calls, in order:
 #
 #   applier_install_unit                      once per node; idempotent
-#   applier_allow_paths <capability> <path>…  the directories that capability writes
-#   applier_allow_capabilities <capability> <CAP_…>…  any extra Linux capabilities it needs
-#   applier_allow_syscalls <capability> <@group>…  any extra system call groups it needs
-#   applier_allow_address_families <capability> <AF_…>…  any extra socket families it needs
-#   applier_allow_setid_modes <capability>  let it set setuid and setgid bits
+#   applier_apply_sandbox <capability>        the drop-ins lib/applier-sandbox.conf lists for it:
+#                                             writable paths, Linux capabilities, system call
+#                                             groups, socket families, setuid and setgid bits
 #   applier_start                             enable and (re)start the unit
+#
+# What an instance may do is written in lib/applier-sandbox.conf and nowhere else; the
+# applier_allow_* functions below are what applier_apply_sandbox calls, not for installers.
 #
 # and, after swapping in a new agent binary, agent_install_binary (lib/agent.sh) restarts every installed instance before any self-test, so
 # the self-test runs against the new applier.
@@ -47,12 +48,9 @@ applier_select_instance() {
 
 applier_select_instance ""
 
-applier_install_unit() {
-    # An earlier version listed the capabilities the daemon handed to the applier; every capability an
-    # instance hosts is applied there now, so the list is gone.
-    rm -f /etc/lesta/applier-capabilities
-
-    {
+# applier_render_unit: the selected instance's base unit on standard output. Changes nothing, so
+# check-applier-units.sh can compare a node's unit with it.
+applier_render_unit() {
         printf '[Unit]\nDescription=LESta privileged applier %s (applies node configuration for the agent daemon)\n' "${APPLIER_UNIT_NAME}"
         printf 'After=local-fs.target\nBefore=lesta-agent-daemon.service\n\n'
         printf '[Service]\nType=simple\n'
@@ -120,7 +118,14 @@ CapabilityBoundingSet=CAP_CHOWN CAP_FOWNER CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH 
 WantedBy=multi-user.target
 UNIT
         fi
-    } > "${APPLIER_UNIT_PATH}.tmp"
+}
+
+applier_install_unit() {
+    # An earlier version listed the capabilities the daemon handed to the applier; every capability an
+    # instance hosts is applied there now, so the list is gone.
+    rm -f /etc/lesta/applier-capabilities
+
+    applier_render_unit > "${APPLIER_UNIT_PATH}.tmp"
     chmod 0644 "${APPLIER_UNIT_PATH}.tmp"
     chown root:root "${APPLIER_UNIT_PATH}.tmp"
     mv -f "${APPLIER_UNIT_PATH}.tmp" "${APPLIER_UNIT_PATH}" \
@@ -253,6 +258,50 @@ applier_allow_setid_modes() {
         || fail_step "${EXIT_MUTATION_FAILURE}" write_failed "${APPLIER_DROPIN_DIR}/${capability}-setid.conf" "failed to write the applier setid drop-in for ${capability}"
 }
 
+# The one list of what each instance may do beyond the base unit (see the file's own header).
+APPLIER_SANDBOX_MANIFEST="${APPLIER_SANDBOX_MANIFEST:-${INSTALL_ROOT:-}/lib/applier-sandbox.conf}"
+
+# applier_instance_unsandboxed <instance>: true when the manifest marks it unsandboxed.
+applier_instance_unsandboxed() {
+    grep -Eq "^${1}[[:space:]]+[^[:space:]]+[[:space:]]+unsandboxed[[:space:]]*\$" "${APPLIER_SANDBOX_MANIFEST}"
+}
+
+# applier_apply_sandbox <drop-in>
+# Writes the drop-ins the manifest lists for <drop-in> in the selected instance. An installer calls
+# this in place of applier_allow_* with paths of its own, so a node's sandbox and the manifest
+# cannot drift apart.
+applier_apply_sandbox() {
+    local dropin="$1" found=0 instance name setting values
+
+    [ -r "${APPLIER_SANDBOX_MANIFEST}" ] \
+        || fail_step "${EXIT_VERIFICATION_FAILURE}" applier_manifest_missing "${APPLIER_SANDBOX_MANIFEST}" "the applier sandbox manifest is not readable"
+
+    while read -r instance name setting values; do
+        if [ "${instance}" != "${APPLIER_STATE_NAME}" ] || [ "${name}" != "${dropin}" ]; then
+            continue
+        fi
+
+        found=1
+
+        # shellcheck disable=SC2086 # one word per value
+        case "${setting}" in
+            paths) applier_allow_paths "${dropin}" ${values} ;;
+            protect) applier_protect_paths "${dropin}" ${values} ;;
+            capabilities) applier_allow_capabilities "${dropin}" ${values} ;;
+            syscalls) applier_allow_syscalls "${dropin}" ${values} ;;
+            families) applier_allow_address_families "${dropin}" ${values} ;;
+            setid) applier_allow_setid_modes "${dropin}" ;;
+            unsandboxed) ;;
+            *) fail_step "${EXIT_VERIFICATION_FAILURE}" applier_manifest_invalid "${APPLIER_SANDBOX_MANIFEST}" "unknown setting ${setting} for ${instance} ${dropin}" ;;
+        esac
+    done <<MANIFEST
+$(grep -Ev '^[[:space:]]*(#|$)' "${APPLIER_SANDBOX_MANIFEST}")
+MANIFEST
+
+    [ "${found}" -eq 1 ] \
+        || fail_step "${EXIT_VERIFICATION_FAILURE}" applier_manifest_invalid "${APPLIER_SANDBOX_MANIFEST}" "the manifest has no line for instance ${APPLIER_STATE_NAME}, drop-in ${dropin}"
+}
+
 # applier_start enables the unit and restarts it so it runs the binary and drop-ins now on disk.
 applier_start() {
     # A failure here is a failed health check of the agent binary just installed (the applier is
@@ -299,7 +348,7 @@ applier_refresh_units() {
 
         applier_select_instance "${name}"
 
-        if [ "${name}" = "maintenance" ]; then
+        if applier_instance_unsandboxed "${name:-default}"; then
             APPLIER_UNSANDBOXED=1
         fi
 
@@ -341,10 +390,7 @@ applier_setup_maintenance_instance() {
 applier_setup_tenant_instance() {
     applier_select_instance tenant
     applier_install_unit
-    applier_allow_paths tenant /var/lib/lesta /etc/cron.d
-    applier_allow_capabilities tenant CAP_SETUID CAP_SETGID
-    applier_allow_syscalls tenant @privileged
-    applier_allow_setid_modes tenant
+    applier_apply_sandbox tenant
     applier_start
     applier_select_instance ""
 }
@@ -355,10 +401,7 @@ applier_setup_tenant_instance() {
 applier_setup_backup_instance() {
     applier_select_instance backup
     applier_install_unit
-    applier_allow_paths backup /var/lib/lesta
-    applier_allow_capabilities backup CAP_SETUID CAP_SETGID
-    applier_allow_syscalls backup @privileged
-    applier_allow_setid_modes backup
+    applier_apply_sandbox backup
     applier_start
     applier_select_instance ""
 }

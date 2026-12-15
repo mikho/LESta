@@ -59,6 +59,19 @@ manifest_artifact_sha256() {
         | sed -n 's/.*"sha256"[[:space:]]*:[[:space:]]*"\([a-f0-9]*\)".*/\1/p'
 }
 
+# manifest_artifact_version <file> <artifact-name> -> the version recorded for that name in
+# artifacts[], or empty. Same single-line assumption as manifest_artifact_sha256.
+manifest_artifact_version() {
+    local file="$1" name="$2" line
+
+    line=$(grep -o '"artifacts"[[:space:]]*:[[:space:]]*\[.*\]' "${file}" || true)
+    [ -n "${line}" ] || return 0
+
+    printf '%s' "${line}" \
+        | grep -o "{[^}]*\"name\"[[:space:]]*:[[:space:]]*\"${name}\"[^}]*}" \
+        | sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([0-9.]*\)".*/\1/p'
+}
+
 # preflight_os_release_field <FIELD> -> the value of FIELD from
 # /etc/os-release, read by sourcing it in a subshell (its format is designed
 # to be sourced by a POSIX shell).

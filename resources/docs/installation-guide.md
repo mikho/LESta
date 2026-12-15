@@ -74,7 +74,7 @@ Do this in the LESta admin app first, before touching the server:
 
     The token goes in the environment, not on the command line, where any local user could read it while the installer runs. The control plane address must be https.
 
-    Every installer run also pins the agent release keys listed in `.install/pins/release-keys` to `/etc/lesta/applier/release-keys`. The node then accepts agent upgrades from the panel only when they are signed with one of those keys (Admin Guide, Chapter 5, "Upgrading the agent"). `--upgrade-public-key` from agents before 1.0.101 is gone, and a run removes the old `/etc/lesta/agent/upgrade-public-key`.
+    Every installer run also adds the agent release keys listed in `.install/pins/release-keys` to `/etc/lesta/applier/release-keys`, and keeps the keys the node pins already. A run from a checkout whose agent is older than the node's is refused: update the checkout first (`git pull`). `--allow-downgrade` installs the older agent and pins exactly the checkout's keys. The node then accepts agent upgrades from the panel only when they are signed with one of those keys (Admin Guide, Chapter 5, "Upgrading the agent"). `--upgrade-public-key` from agents before 1.0.101 is gone, and a run removes the old `/etc/lesta/agent/upgrade-public-key`.
 
     This exchanges the token for a long-lived credential (written to `/etc/lesta/agent/node-credential`, root-only), pins the operation signer's public keys in `/etc/lesta/agent/operation-keys`, and starts the `lesta-agent-daemon` systemd service, which heartbeats the node's liveness, capabilities and service states back to LESta from here on.
 

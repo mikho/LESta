@@ -826,7 +826,7 @@ bootstrap_node_health() {
     # The root applier applies this capability (see lib/applier.sh): installed and started before
     # the self-test, so the self-test runs through the same path the daemon uses.
     applier_install_unit
-    applier_allow_paths "${DNS_BIND9_CAPABILITY}" "${BIND9_LIVE_DIR}" /var/lib/lesta/bind
+    applier_apply_sandbox "${DNS_BIND9_CAPABILITY}"
     applier_start
     add_change "${DNS_BIND9_CAPABILITY}" installed "${APPLIER_UNIT_PATH}" "root applier installed and started; ${DNS_BIND9_CAPABILITY} is applied by it"
 

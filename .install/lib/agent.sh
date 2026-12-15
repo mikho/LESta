@@ -53,13 +53,25 @@ agent_release_keys_valid() {
     [ "$(sort -u "${file}" | wc -l | tr -d ' ')" = "${lines}" ]
 }
 
+# agent_downgrade_allowed
+# True when the operator asked for it: --allow-downgrade on agent-daemon/install.sh or
+# install-selected.sh, which export LESTA_ALLOW_DOWNGRADE=1 for every installer they run.
+agent_downgrade_allowed() {
+    [ "${LESTA_ALLOW_DOWNGRADE:-0}" = "1" ]
+}
+
 # agent_pin_release_keys
 # Pins the release keys in this checkout's .install/pins/release-keys, so the first trust in an
 # agent release comes from git, not from the panel. A checkout whose file lists no key pins nothing
 # and leaves what the node has (a signed release may have rotated it since); the node then refuses
 # agent upgrades from the panel until a key is pinned. Also removes the browser-held upgrade key.
+#
+# The node's own keys are never dropped by a plain run: the checkout's keys are added to them. An
+# old checkout would otherwise put back a key a later release rotated away, or remove the new one.
+# A key leaves the node through a signed release that no longer lists it, or with
+# --allow-downgrade, which pins exactly the checkout's keys.
 agent_pin_release_keys() {
-    local source="${INSTALL_ROOT}/pins/release-keys"
+    local source="${INSTALL_ROOT}/pins/release-keys" wanted
 
     if [ -f "${AGENT_LEGACY_UPGRADE_KEY_PATH}" ]; then
         rm -f "${AGENT_LEGACY_UPGRADE_KEY_PATH}"
@@ -79,11 +91,60 @@ agent_pin_release_keys() {
     fi
 
     install -d -m 0700 -o root -g root /etc/lesta/applier || fail_step "${EXIT_MUTATION_FAILURE}" mkdir_failed /etc/lesta/applier "failed to create /etc/lesta/applier"
-    install -m 0644 -o root -g root "${source}" "${AGENT_RELEASE_KEYS_PATH}.tmp" \
+
+    wanted="${AGENT_RELEASE_KEYS_PATH}.tmp"
+
+    if [ -s "${AGENT_RELEASE_KEYS_PATH}" ] && ! agent_downgrade_allowed; then
+        # The node's keys first, then the checkout's that it does not have yet.
+        { cat "${AGENT_RELEASE_KEYS_PATH}"; grep -vxFf "${AGENT_RELEASE_KEYS_PATH}" "${source}" || true; } > "${wanted}" \
+            || fail_step "${EXIT_MUTATION_FAILURE}" write_failed "${AGENT_RELEASE_KEYS_PATH}" "failed to write the release keys"
+
+        if ! agent_release_keys_valid "${wanted}"; then
+            rm -f "${wanted}"
+            fail_step "${EXIT_VERIFICATION_FAILURE}" release_keys_conflict "${AGENT_RELEASE_KEYS_PATH}" "the node's release keys and this checkout's do not fit in one file of 4 keys; update the checkout, or pass --allow-downgrade to pin exactly this checkout's keys"
+        fi
+
+        if cmp -s "${wanted}" "${AGENT_RELEASE_KEYS_PATH}"; then
+            rm -f "${wanted}"
+            return 0
+        fi
+
+        chmod 0644 "${wanted}" || fail_step "${EXIT_MUTATION_FAILURE}" write_failed "${AGENT_RELEASE_KEYS_PATH}" "failed to set the mode of the release keys"
+        chown root:root "${wanted}" || fail_step "${EXIT_MUTATION_FAILURE}" write_failed "${AGENT_RELEASE_KEYS_PATH}" "failed to make the release keys root-owned"
+        mv -f "${wanted}" "${AGENT_RELEASE_KEYS_PATH}" \
+            || fail_step "${EXIT_MUTATION_FAILURE}" write_failed "${AGENT_RELEASE_KEYS_PATH}" "failed to move the release keys into place"
+        add_change node.health.v1 installed "${AGENT_RELEASE_KEYS_PATH}" "this checkout's release keys added to the ones the node pins; none removed"
+
+        return 0
+    fi
+
+    install -m 0644 -o root -g root "${source}" "${wanted}" \
         || fail_step "${EXIT_MUTATION_FAILURE}" write_failed "${AGENT_RELEASE_KEYS_PATH}" "failed to write the release keys"
-    mv -f "${AGENT_RELEASE_KEYS_PATH}.tmp" "${AGENT_RELEASE_KEYS_PATH}" \
+    mv -f "${wanted}" "${AGENT_RELEASE_KEYS_PATH}" \
         || fail_step "${EXIT_MUTATION_FAILURE}" write_failed "${AGENT_RELEASE_KEYS_PATH}" "failed to move the release keys into place"
     add_change node.health.v1 installed "${AGENT_RELEASE_KEYS_PATH}" "release keys for signed agent upgrades pinned from the checkout, mode 0644 root:root"
+}
+
+# agent_refuse_downgrade <node_health_manifest_file>
+# Fails when the installed agent reports a newer version than the one this checkout installs,
+# unless --allow-downgrade was given. An old checkout left on a node would otherwise put back an
+# agent with holes fixed since. A binary that reports no version (before 1.0.101) is never newer.
+agent_refuse_downgrade() {
+    local manifest="$1" installed target
+
+    installed=$("${AGENT_BINARY_DEST}" version 2>/dev/null | head -n 1 | tr -cd '0-9.')
+    target=$(manifest_artifact_version "${manifest}" "${AGENT_ARTIFACT_NAME}")
+
+    if [ -z "${installed}" ] || [ -z "${target}" ] || ! dpkg --compare-versions "${target}" lt "${installed}"; then
+        return 0
+    fi
+
+    if agent_downgrade_allowed; then
+        log_warn "agent_refuse_downgrade: replacing agent ${installed} with the older ${target}, as --allow-downgrade asks"
+        return 0
+    fi
+
+    fail_step "${EXIT_VERIFICATION_FAILURE}" agent_downgrade_refused "${AGENT_BINARY_DEST}" "this checkout installs agent ${target}, the node runs the newer ${installed}; update the checkout (git pull), or pass --allow-downgrade to go back on purpose"
 }
 
 # agent_install_binary <agent_binary_src> <node_health_manifest_file>
@@ -147,6 +208,8 @@ agent_install_binary() {
             agent_ensure_rollback_units
             return 0
         fi
+
+        agent_refuse_downgrade "${node_health_manifest}"
 
         generation_swap=1
 

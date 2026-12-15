@@ -204,7 +204,7 @@ The agent version the dashboard and the node page show is what the agent itself 
 A node never installs anything the panel alone asks for. Two signatures stand between the panel and the node:
 
 - **The operation** is signed by the operation signer only after you confirm it with a passkey (see "Passkey confirmation" above).
-- **The release** is signed with the offline release key. The node pins the release keys from the checkout it was installed from (`.install/pins/release-keys`, written to `/etc/lesta/applier/release-keys` by every installer run), so the first trust comes from git, not from the panel.
+- **The release** is signed with the offline release key. The node pins the release keys from the checkout it was installed from (`.install/pins/release-keys`, added to `/etc/lesta/applier/release-keys` by every installer run), so the first trust comes from git, not from the panel. An installer run never removes a key the node pins and never installs an older agent over a newer one: an old checkout left on a node cannot undo a key rotation or put back an agent with holes fixed since. `--allow-downgrade` (on `install-selected.sh` and the agent-daemon installer) does both on purpose: it pins exactly the checkout's keys and installs its agent.
 
 To upgrade, press **Upgrade agent**, check the version, commit and sha256 shown against the release you signed, press **Upgrade**, then confirm with your passkey. The node downloads the release's manifest, its signature and the binary from the panel host and refuses the upgrade when:
 
@@ -266,8 +266,18 @@ The release key is an Ed25519 key that never touches the panel host or CI. It is
 **A stolen release key:** a thief with the key can only sign a release that a node also has to be sent, and sending it needs the operation signer and a passkey confirmation. Still, treat it as urgent:
 
 1. Do the key ceremony for a new key and replace `.install/pins/release-keys` with only the new key.
-2. Run an installer on every node from that checkout. The new pins replace the old ones.
+2. Run the agent-daemon installer on every node from that checkout with `--allow-downgrade`. Without the flag the new key is added and the stolen one stays; with it the node pins exactly the checkout's keys.
 3. Review the signer's log for agent upgrades since the suspected time.
+
+### Checking a node's applier sandboxes
+
+What each root applier instance may write, and with which Linux capabilities and system calls, is listed in one file, `.install/lib/applier-sandbox.conf`. The installers read it and write the units from it. To see that a node's units are what the checkout describes, run as root on the node:
+
+```
+sudo .install/scripts/check-applier-units.sh
+```
+
+It changes nothing. It prints one line an instance and exits 1 when a unit or drop-in differs, is missing, or is not in the file. A node that differs was installed from another checkout or changed by hand: run the agent-daemon installer and the service's installer again. CI runs the same check after installing.
 
 ### Node admin delegation
 
@@ -408,7 +418,7 @@ Losing the panel's disk without these secrets means every backup is unreadable (
 sudo .install/scripts/escrow-panel-secrets.sh export --out /root/lesta-escrow.enc
 ```
 
-It holds the panel's `.env`, `/etc/lesta/mariadb-control-plane-app.env`, the signer's keys (`/etc/lesta-signer`) and its passkeys (`/var/lib/lesta-signer`), as a tar with checksums, encrypted with AES-256 under a key derived from your passphrase (PBKDF2, 600 000 rounds). It asks for the passphrase twice (or reads `--passphrase-file`), opens the file again to check it, and needs nothing but OpenSSL. Move the file off the host and keep the passphrase somewhere else. `escrow-panel-secrets.sh verify FILE` checks a kept file.
+It holds the panel's `.env`, `/etc/lesta/mariadb-control-plane-app.env`, the signer's keys (`/etc/lesta-signer`) and its passkeys (`/var/lib/lesta-signer`), as a tar with checksums, encrypted with AES-256 under a key derived from your passphrase (PBKDF2, 600 000 rounds), with an HMAC-SHA256 of the encrypted bytes in its header: a file changed after it was sealed is refused before anything is decrypted. The secrets go from tar to OpenSSL through a pipe and are never written anywhere in the clear; `verify` hashes them as they come out of the pipe. The script refuses to export without the panel's `.env`. It asks for the passphrase twice (or reads `--passphrase-file`), opens the file again to check it, and needs nothing but OpenSSL. A file sealed before 2026-12-15 has no header; it still opens, with a warning, and you should export a new one. Move the file off the host and keep the passphrase somewhere else. `escrow-panel-secrets.sh verify FILE` checks a kept file.
 
 ### Recovering the control plane's secrets
 

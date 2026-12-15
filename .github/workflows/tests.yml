@@ -138,7 +138,10 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.27'
+          # The exact version the committed binary was built with (the build host, VM 102): the
+          # step below builds the same bytes only with the same compiler. Raise it together with
+          # a rebuild of agent/dist.
+          go-version: '1.27.1'
           cache: false
 
       - name: Check formatting
@@ -153,11 +156,27 @@ jobs:
         working-directory: agent
         run: |
           mkdir -p /tmp/lesta-agent-release
-          GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /tmp/lesta-agent-release/lesta-agent-linux-amd64 ./cmd/lesta-agent
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags="-s -w" -o /tmp/lesta-agent-release/lesta-agent-linux-amd64 ./cmd/lesta-agent
           /tmp/lesta-agent-release/lesta-agent-linux-amd64 version > /tmp/lesta-agent-release/VERSION
           printf '%s\n' "${GITHUB_SHA}" > /tmp/lesta-agent-release/COMMIT
           cat /tmp/lesta-agent-release/VERSION
           sha256sum /tmp/lesta-agent-release/lesta-agent-linux-amd64
+
+      # Every node installs agent/dist/lesta-agent-linux-amd64 and checks it against the hash in
+      # the node-health manifest. Both are committed, so this is what ties them to the source: a
+      # binary changed by hand, with a matching hash, fails here.
+      - name: The committed agent binary is the one this source builds
+        run: |
+          built=$(sha256sum /tmp/lesta-agent-release/lesta-agent-linux-amd64 | cut -d' ' -f1)
+          committed=$(sha256sum agent/dist/lesta-agent-linux-amd64 | cut -d' ' -f1)
+          pinned=$(grep -o '"name": "lesta-agent-linux-amd64"[^}]*' .install/services/node-health/manifest.json | sed -n 's/.*"sha256": "\([a-f0-9]*\)".*/\1/p')
+          echo "built     ${built}"
+          echo "committed ${committed}"
+          echo "manifest  ${pinned}"
+          if [ "${built}" != "${committed}" ] || [ "${built}" != "${pinned}" ]; then
+            echo "agent/dist/lesta-agent-linux-amd64 or its hash in the node-health manifest is not what agent/ builds with $(go version). Rebuild it on the build host, or raise go-version above together with the rebuild." >&2
+            exit 1
+          fi
 
       - name: build-agent-release.sh refuses a binary that reports another version
         run: |
@@ -3445,6 +3464,20 @@ jobs:
           printf '# not LESta\n17 4 * * * root true\n' | sudo tee /etc/cron.d/os-canary >/dev/null
           printf '# LESta test fragment\n' | sudo tee /etc/cron.d/lesta-00000000-0000-0000-0000-000000000032 >/dev/null
           test -f /etc/systemd/system/lesta-applier.service
+
+      # Every applier unit and drop-in the installers wrote is what lib/applier.sh and
+      # lib/applier-sandbox.conf describe, and a sandbox widened by hand is noticed.
+      - name: "Scenario 32: the applier units on the node match the sandbox manifest"
+        run: |
+          sudo sh .install/scripts/check-applier-units.sh
+          sudo cp /etc/systemd/system/lesta-applier.service.d/web.nginx.v1.conf /tmp/web.nginx.v1.conf.kept
+          printf '[Service]\nReadWritePaths=-/etc\n' | sudo tee /etc/systemd/system/lesta-applier.service.d/web.nginx.v1.conf >/dev/null
+          if sudo sh .install/scripts/check-applier-units.sh; then
+            echo "a widened drop-in was not noticed" >&2
+            exit 1
+          fi
+          sudo cp /tmp/web.nginx.v1.conf.kept /etc/systemd/system/lesta-applier.service.d/web.nginx.v1.conf
+          sudo sh .install/scripts/check-applier-units.sh
 
       - name: "Scenario 32: --remove bind9 keeps the shared applier unit nginx still uses"
         run: |

@@ -19,3 +19,6 @@ lib/applier.sh keeps /var/lib/lesta/agent and /var/lib/lesta/applier read-only i
 
 ## The agent-daemon installer rewrites every applier unit
 A change to the sandbox in lib/applier.sh reaches a unit only when that unit is written again. agent-daemon/install.sh ends with applier_refresh_units, which rewrites every lesta-applier*.service on the node (default, backup, any later one) and keeps the drop-ins; 1.0.102 missed the backup unit because it listed instances by hand. The agent refuses a panel upgrade (applier_units_outdated) while a sandboxed unit lacks /var/lib/lesta/agent in ReadOnlyPaths, so do not rename that line without changing agentupgrade.outdatedApplierUnits.
+
+## Applier sandboxes come from lib/applier-sandbox.conf
+An installer never lists writable paths, Linux capabilities or system call groups of its own: it calls applier_apply_sandbox <drop-in> (or applier_setup_tenant_instance / applier_setup_backup_instance), which reads .install/lib/applier-sandbox.conf. Add or change a line there. .install/scripts/check-applier-units.sh compares a node's units and drop-ins with that file and lib/applier.sh; CI runs it in installer-scenarios (Scenario 32) and it must stay green. applier_render_unit prints the base unit and must change nothing, the check calls it.

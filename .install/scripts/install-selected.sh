@@ -117,6 +117,10 @@ Usage: install-selected.sh --dry-run|--apply|--version --services <list> [option
   --yes                        Required with --apply: non-interactive
                                 confirmation, forwarded to every leaf
                                 installer this run invokes.
+  --allow-downgrade            Install this checkout's agent over a newer
+                                one, and pin exactly this checkout's release
+                                keys. Without it an older checkout is refused
+                                and the node keeps the release keys it pins.
   --web-server <profile>       Forwarded to nginx/install.sh when nginx is
                                 selected (required in that case).
   --web-profile <profile>      Forwarded to apache/install.sh when apache is
@@ -207,6 +211,12 @@ parse_args() {
                 ;;
             --prune)
                 PRUNE=1
+                shift
+                ;;
+            --allow-downgrade)
+                # Read by lib/agent.sh in every installer this run starts.
+                LESTA_ALLOW_DOWNGRADE=1
+                export LESTA_ALLOW_DOWNGRADE
                 shift
                 ;;
             --remove)

@@ -1837,9 +1837,7 @@ bootstrap_node_health() {
     # is checked and both services reloaded by it, not by the unprivileged daemon. Exim's checks
     # open its log and spool and may change user, hence the paths, the two capabilities and the privileged system calls.
     applier_install_unit
-    applier_allow_paths "${MAIL_SMTP_IMAP_CAPABILITY}" /etc/exim4 /etc/dovecot /var/lib/lesta /var/log/exim4 /var/spool/exim4
-    applier_allow_capabilities "${MAIL_SMTP_IMAP_CAPABILITY}" CAP_SETUID CAP_SETGID
-    applier_allow_syscalls "${MAIL_SMTP_IMAP_CAPABILITY}" @privileged
+    applier_apply_sandbox "${MAIL_SMTP_IMAP_CAPABILITY}"
     applier_start
     add_change "${MAIL_SMTP_IMAP_CAPABILITY}" installed "${APPLIER_UNIT_PATH}" "root applier installed and started; ${MAIL_SMTP_IMAP_CAPABILITY} is applied by it"
 

@@ -68,6 +68,14 @@ The rest of the December 2026 security audit, package by package.
 - An operation's result and everything that follows from it (the backup row, the DKIM record, the webhook event) are stored in one transaction, so a crash between them cannot leave an operation finished and its resource pending
 - With real nodes, new resources are placed only on a node with a recent heartbeat
 
+### Installers and the release chain
+
+- **An installer run refuses to install an older agent over a newer one, and never removes a release key the node pins** (it adds the checkout's keys to them). An old checkout left on a node could undo a key rotation or put back an older agent. `--allow-downgrade` on `install-selected.sh` and the agent-daemon installer does both on purpose; removing a stolen release key from a node now needs it (admin guide, "A stolen release key")
+- CI builds the agent with the exact Go version of the build host (1.27.1) and fails when the committed binary or its hash in the node-health manifest is not what the source builds. The build is the same on the build host, the CI image and a Mac
+- What each root applier instance may write is listed in one file, `.install/lib/applier-sandbox.conf`, that the installers read. `.install/scripts/check-applier-units.sh` compares a node's units with it; CI runs it after installing
+- `escrow-panel-secrets.sh`: the secrets go to OpenSSL through a pipe and are never written in the clear, the sealed file carries an HMAC and is refused when changed, a dropped session cleans up, and an export without the panel's `.env` fails. Files sealed before still open, with a warning. **Export a new escrow file**
+- The agent-daemon installer removes the receipts folder from before 1.0.102 once every receipt in it is older than 30 days
+
 ### Performance and limits
 
 - A page that polls while a change is applied (the dashboard, a domain's page) now runs the queries of the polled part only. Before, every 3-second poll also ran the sidebar, the permission checks and every other part of the page. The numbers are kept as test limits: 15 queries for a dashboard poll, 7 for a domain poll

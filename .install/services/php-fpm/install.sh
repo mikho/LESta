@@ -604,7 +604,7 @@ bootstrap_node_health() {
     # The root applier applies this capability (see lib/applier.sh): the pool files php-fpm's
     # root master loads are rendered, tested and reloaded by it, not by the unprivileged daemon.
     applier_install_unit
-    applier_allow_paths "${WEB_PHP_FPM_CAPABILITY}" /etc/php /var/lib/lesta
+    applier_apply_sandbox "${WEB_PHP_FPM_CAPABILITY}"
     applier_start
     add_change "${WEB_PHP_FPM_CAPABILITY}" installed "${APPLIER_UNIT_PATH}" "root applier installed and started; ${WEB_PHP_FPM_CAPABILITY} is applied by it"
 

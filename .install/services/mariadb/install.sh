@@ -1492,9 +1492,7 @@ bootstrap_node_health() {
     # Remote access: the applier copies the node hostname's certificate under /var/lib/lesta,
     # writes the firewall's remote database sets and loads them with nft, which needs
     # CAP_NET_ADMIN and a netlink socket.
-    applier_allow_paths "${DATABASE_TENANT_CAPABILITY}" /var/lib/lesta "${FIREWALL_DIR}"
-    applier_allow_capabilities "${DATABASE_TENANT_CAPABILITY}" CAP_NET_ADMIN
-    applier_allow_address_families "${DATABASE_TENANT_CAPABILITY}" AF_NETLINK
+    applier_apply_sandbox "${DATABASE_TENANT_CAPABILITY}"
     applier_start
     add_change "${DATABASE_TENANT_CAPABILITY}" installed "${APPLIER_UNIT_PATH}" "root applier installed and started; ${DATABASE_TENANT_CAPABILITY} is applied by it"
 

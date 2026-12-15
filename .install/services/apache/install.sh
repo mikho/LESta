@@ -976,7 +976,7 @@ bootstrap_node_health() {
     # The root applier applies this capability (see lib/applier.sh): the vhost files Apache's root
     # master loads are rendered, tested and reloaded by it, not by the unprivileged daemon.
     applier_install_unit
-    applier_allow_paths "${WEB_APACHE_CAPABILITY}" /etc/apache2 /var/lib/lesta /var/log/lesta /var/log/apache2 /var/run/apache2 /var/lock/apache2
+    applier_apply_sandbox "${WEB_APACHE_CAPABILITY}"
     applier_start
     add_change "${WEB_APACHE_CAPABILITY}" installed "${APPLIER_UNIT_PATH}" "root applier installed and started; ${WEB_APACHE_CAPABILITY} is applied by it"
 

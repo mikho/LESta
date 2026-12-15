@@ -123,7 +123,7 @@ node_is_enrolled() {
 
 usage() {
     cat <<'USAGE' >&2
-Usage: [LESTA_ENROLLMENT_TOKEN=<token>] install.sh --dry-run|--apply|--version --node-uuid <uuid> --control-plane-url <url> [--yes] [--help]
+Usage: [LESTA_ENROLLMENT_TOKEN=<token>] install.sh --dry-run|--apply|--version --node-uuid <uuid> --control-plane-url <url> [--yes] [--allow-downgrade] [--help]
        install.sh --rekey-operation-keys <file> --yes
 
   --dry-run             Run preflight and report what would change. No mutation.
@@ -143,6 +143,9 @@ Usage: [LESTA_ENROLLMENT_TOKEN=<token>] install.sh --dry-run|--apply|--version -
                         else runs. For a stolen signing key, which could also sign the panel's
                         own key rotation. Run on the node as root, over ssh.
   --yes                 Required with --apply and --rekey-operation-keys: non-interactive confirmation.
+  --allow-downgrade     Install this checkout's agent over a newer one, and pin exactly this
+                        checkout's release keys. Without it an older checkout is refused and the
+                        node keeps every release key it pins.
   --help                Print this message.
 USAGE
 }
@@ -203,6 +206,11 @@ parse_args() {
                 ;;
             --yes)
                 YES=1
+                shift
+                ;;
+            --allow-downgrade)
+                LESTA_ALLOW_DOWNGRADE=1
+                export LESTA_ALLOW_DOWNGRADE
                 shift
                 ;;
             --help)
@@ -585,18 +593,8 @@ bootstrap_applier_identity() {
 
     applier_select_instance identity
     applier_install_unit
-    applier_allow_paths system.account-identity.v1 /etc /var/lib/lesta
-    # /etc is writable for useradd alone: what runs as root on a schedule or at login, how sshd
-    # itself is configured, the keys the node pins and the other services' configuration stay
-    # read-only here.
-    applier_protect_paths system.account-identity.v1 \
-        /etc/cron.d /etc/crontab /etc/cron.hourly /etc/cron.daily /etc/cron.weekly /etc/cron.monthly \
-        /etc/pam.d /etc/security /etc/ld.so.preload /etc/ld.so.conf /etc/ld.so.conf.d \
-        /etc/profile /etc/profile.d /etc/environment /etc/bash.bashrc /etc/apt /etc/sysctl.d \
-        /etc/modprobe.d /etc/udev /etc/init.d /etc/rc.local /etc/ssh /etc/lesta/agent /etc/lesta/applier \
-        /etc/nginx /etc/apache2 /etc/php /etc/exim4 /etc/dovecot /etc/bind /etc/mysql /etc/lesta/tls
-    applier_allow_capabilities system.account-identity.v1 CAP_SETUID CAP_SETGID
-    applier_allow_syscalls system.account-identity.v1 @privileged
+    # /etc is writable for useradd alone; lib/applier-sandbox.conf lists what stays read-only in it.
+    applier_apply_sandbox system.account-identity.v1
     applier_start
     add_change "${AGENT_DAEMON_CAPABILITY}" installed "${APPLIER_UNIT_PATH}" "identity applier instance installed and started; system.account-identity.v1 is applied by it"
     applier_select_instance ""
@@ -637,7 +635,25 @@ bootstrap_applier_tenant() {
 bootstrap_applier_refresh() {
     log_info "bootstrap_applier_refresh: refreshing the applier instances other installers set up"
     applier_refresh_units identity tenant maintenance
+    retire_legacy_applier_receipts
     log_info "bootstrap_applier_refresh complete"
+}
+
+# Receipts were kept in one folder shared by every applier instance before 1.0.102; each instance
+# now keeps its own, and the old folder is only read. A receipt answers a redelivery for 30 days,
+# so once nothing in the folder is younger than that it is of no use, and it goes.
+retire_legacy_applier_receipts() {
+    local legacy="/var/lib/lesta/agent/applier-receipts"
+
+    [ -d "${legacy}" ] || return 0
+
+    if [ -n "$(find "${legacy}" -type f -mtime -30 -print -quit 2>/dev/null)" ]; then
+        return 0
+    fi
+
+    rm -rf "${legacy}" \
+        || fail_step "${EXIT_MUTATION_FAILURE}" write_failed "${legacy}" "failed to remove the old shared receipts folder"
+    add_change "${AGENT_DAEMON_CAPABILITY}" removed "${legacy}" "the receipts folder from before 1.0.102 removed: every receipt in it is older than 30 days"
 }
 
 bootstrap_sftp_prerequisite() {
