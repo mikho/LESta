@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -401,6 +402,47 @@ func TestRestoreDoesNotFollowALinkAnEarlierEntryMade(t *testing.T) {
 
 		if len(got.Skipped) == 0 {
 			t.Errorf("%s: the refused entries must be reported", part)
+		}
+	}
+}
+
+// An archive names an owner for every entry. A restore never uses it: a file is owned by whoever the
+// restore runs for. Run as a normal user this also proves no chown to the archive's uid is tried,
+// since that would fail.
+func TestRestoreIgnoresTheOwnerAnArchiveNames(t *testing.T) {
+	key := testKey(t)
+	id := "11111111-1111-1111-1111-111111111111"
+
+	for _, part := range []string{partFiles, partMail} {
+		dest := t.TempDir()
+		prefix := part + "/" + id + "/"
+		name := prefix + "sub/file.txt"
+
+		sealed := hostileArchive(t, key, []tar.Header{
+			{Name: prefix + "sub", Typeflag: tar.TypeDir, Mode: 0o755, Uid: 4242, Gid: 4242},
+			{Name: name, Uid: 4242, Gid: 4242},
+		}, map[string]string{name: "x"})
+
+		me := owner{uint32(os.Getuid()), uint32(os.Getgid())}
+
+		if _, err := restoreAccountArchive(bytes.NewReader(sealed), key, restoreTarget{
+			Parts:     map[string]bool{part: true},
+			DocRoots:  map[string]string{id: dest},
+			MailDirs:  map[string]string{id: dest},
+			MailOwner: &me,
+		}); err != nil {
+			t.Fatalf("%s: %v", part, err)
+		}
+
+		for _, rel := range []string{"sub", "sub/file.txt"} {
+			info, err := os.Stat(filepath.Join(dest, rel))
+			if err != nil {
+				t.Fatalf("%s: %s was not restored: %v", part, rel, err)
+			}
+
+			if stat, ok := info.Sys().(*syscall.Stat_t); !ok || stat.Uid != me.uid || stat.Gid != me.gid {
+				t.Errorf("%s: %s must be owned by the restore's own user, not the archive's", part, rel)
+			}
 		}
 	}
 }
