@@ -119,7 +119,7 @@ class WebhookTarget
             return true;
         }
 
-        $packed = inet_pton($address);
+        $packed = (string) inet_pton($address);
 
         foreach (self::BLOCKED_V6 as $range) {
             [$network, $bits] = explode('/', $range);

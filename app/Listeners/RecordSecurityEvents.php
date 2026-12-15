@@ -85,7 +85,9 @@ class RecordSecurityEvents
 
     public function handleRecoveryCodeReplaced(RecoveryCodeReplaced $event): void
     {
-        SecurityLog::record($event->user, 'auth.recovery_code_used', null, __('A two-factor recovery code was used to sign in.'));
+        if ($event->user instanceof User) {
+            SecurityLog::record($event->user, 'auth.recovery_code_used', null, __('A two-factor recovery code was used to sign in.'));
+        }
     }
 
     public function handlePasskeyRegistered(PasskeyRegistered $event): void

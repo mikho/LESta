@@ -494,6 +494,17 @@ func apachePortForProfile(profile string) int {
 	return 80
 }
 
+// apacheListenIPForProfile returns the address Apache's vhosts bind: loopback in the "both"
+// profile (apache/install.sh writes "Listen 127.0.0.1:8080" there and nginx proxies to it),
+// otherwise empty, which means the address the panel sends.
+func apacheListenIPForProfile(profile string) string {
+	if profile == "both" {
+		return "127.0.0.1"
+	}
+
+	return ""
+}
+
 // apacheSSLPortForProfile maps a web-profile file's trimmed content to the
 // port Apache's own rendered SSL vhosts should listen on: "both" (Apache is a
 // loopback-only backend behind nginx, which owns the public 443 listener
@@ -562,6 +573,7 @@ func apacheProductionConfig() apache.Config {
 		ApacheConfPath:   "/etc/apache2/apache2.conf",
 		ApacheBinary:     "apache2",
 		Port:             apachePortForProfile(readWebProfile(webProfilePath)),
+		ListenIP:         apacheListenIPForProfile(readWebProfile(webProfilePath)),
 		SSLPort:          apacheSSLPortForProfile(readWebProfile(webProfilePath)),
 		AcmeChallengeDir: "/var/lib/lesta/acme/http-01",
 		// LogDir: mirrors nginxProductionConfig's own LogDir exactly (see

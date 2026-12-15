@@ -125,7 +125,7 @@ func (c *ApacheCapability) vhostDataFor(resourceID string, payload Payload, n in
 		ResourceID:       resourceID,
 		Domain:           payload.Domain,
 		Aliases:          payload.Aliases,
-		IPAddress:        payload.IPAddress,
+		IPAddress:        c.listenIP(payload.IPAddress),
 		Port:             c.cfg.Port,
 		ContentDir:       c.store.GenerationDir(resourceID, n),
 		AcmeChallengeDir: c.cfg.AcmeChallengeDir,
@@ -253,9 +253,9 @@ func (c *ApacheCapability) applyGeneration(ctx context.Context, op protocol.Oper
 
 	var healthErr error
 	if servesNoMarker(payload) {
-		healthErr = c.waitHealthyGeneric(ctx, payload.IPAddress, c.cfg.Port)
+		healthErr = c.waitHealthyGeneric(ctx, c.listenIP(payload.IPAddress), c.cfg.Port)
 	} else {
-		healthErr = c.waitHealthy(ctx, payload.IPAddress, c.cfg.Port, payload.Domain, expectedMarkerFor(op.ResourceID, payload.Suspended))
+		healthErr = c.waitHealthy(ctx, c.listenIP(payload.IPAddress), c.cfg.Port, payload.Domain, expectedMarkerFor(op.ResourceID, payload.Suspended))
 	}
 
 	if healthErr != nil {
@@ -314,7 +314,7 @@ func (c *ApacheCapability) applyDelete(ctx context.Context, op protocol.Operatio
 		return c.recoverFromFailure(ctx, op, true, "reload_failed", reloadErr.Error())
 	}
 
-	if healthErr := c.waitHealthyGeneric(ctx, payload.IPAddress, c.cfg.Port); healthErr != nil {
+	if healthErr := c.waitHealthyGeneric(ctx, c.listenIP(payload.IPAddress), c.cfg.Port); healthErr != nil {
 		return c.recoverFromFailure(ctx, op, true, "health_check_failed", healthErr.Error())
 	}
 
@@ -508,13 +508,13 @@ func (c *ApacheCapability) recoverFromFailure(ctx context.Context, op protocol.O
 			return protocol.ResultEnvelope{}, perr
 		}
 
-		healthErr = c.waitHealthyGeneric(ctx, origPayload.IPAddress, c.cfg.Port)
+		healthErr = c.waitHealthyGeneric(ctx, c.listenIP(origPayload.IPAddress), c.cfg.Port)
 	} else if servesNoMarker(prevPayload) {
-		healthErr = c.waitHealthyGeneric(ctx, prevPayload.IPAddress, c.cfg.Port)
+		healthErr = c.waitHealthyGeneric(ctx, c.listenIP(prevPayload.IPAddress), c.cfg.Port)
 	} else {
 		expectedMarker := expectedMarkerFor(op.ResourceID, prevPayload.Suspended)
 
-		healthErr = c.waitHealthy(ctx, prevPayload.IPAddress, c.cfg.Port, prevPayload.Domain, expectedMarker)
+		healthErr = c.waitHealthy(ctx, c.listenIP(prevPayload.IPAddress), c.cfg.Port, prevPayload.Domain, expectedMarker)
 	}
 
 	if healthErr != nil {
@@ -523,4 +523,14 @@ func (c *ApacheCapability) recoverFromFailure(ctx context.Context, op protocol.O
 
 	return c.results().Build(op, protocol.StatusDegraded, op.DesiredStateVersion, strconv.Itoa(n),
 		[]protocol.ResultError{{Code: code, Message: message}})
+}
+
+// listenIP is the address a vhost binds and is probed on: Config.ListenIP when it is set (Apache
+// behind nginx listens on loopback alone), otherwise the address the panel sent.
+func (c *ApacheCapability) listenIP(payloadIP string) string {
+	if c.cfg.ListenIP != "" {
+		return c.cfg.ListenIP
+	}
+
+	return payloadIP
 }

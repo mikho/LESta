@@ -37,6 +37,12 @@ type Config struct {
 	// Port is the port every rendered vhost listens on (80 in production; an
 	// ephemeral loopback port for a disposable test instance).
 	Port int
+	// ListenIP, when set, is the address every rendered vhost binds and every health check
+	// dials, in place of the payload's ip_address: 127.0.0.1 in the "both" web profile, where
+	// apache2 listens on 127.0.0.1:8080 alone and nginx holds the public address. A vhost bound
+	// to the public address there matches no request and its health check never connects (found
+	// on a 26.04 lab node, 2026-12-15). Empty means the payload's address.
+	ListenIP string
 	// Env is the fixed "KEY=VALUE" list applied wholesale (never merged with
 	// or inherited from this process's own environment) to every apache2 exec
 	// invocation. Real apache2.conf depends on ${APACHE_RUN_USER} etc.,

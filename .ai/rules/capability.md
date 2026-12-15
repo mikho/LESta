@@ -28,3 +28,6 @@ The default, identity, tenant and backup applier units cannot reach D-Bus or /ru
 
 ## Root code that writes names it was given uses safepath
 Anything that runs as root and creates files from an archive entry or a tenant-chosen path writes through agent/internal/safepath (os.Root, no link followed), never filepath.Join plus os.OpenFile. Code that acts on a tenant's own tree runs under fsid.RunAs instead. Run the Go suite on VM 102 as the user lestatest, not root: as root about 30 tests fail on the host (MariaDB, mail owner, nginx harness).
+
+## Apache behind nginx binds and probes loopback, not the payload's address
+In the "both" web profile apache2 listens on 127.0.0.1:8080 only (apache/install.sh) and nginx proxies there. apache.Config.ListenIP (set by apacheListenIPForProfile in cmd/lesta-agent/main.go) replaces the payload's ip_address for the vhost and every health check; use c.listenIP(payload.IPAddress), never payload.IPAddress directly. Until 2026-12-15 the vhost was bound to the public address: the health check hung until the daemon's 60 s timeout and no request matched the site. The installer self-test and CI did not see it because they send 127.0.0.1 as the address; a real panel sends the node's public one.

@@ -31,6 +31,15 @@ func TestApachePortForProfile(t *testing.T) {
 	}
 }
 
+// TestApacheListenIPForProfile: behind nginx Apache binds loopback, whatever address the panel sends.
+func TestApacheListenIPForProfile(t *testing.T) {
+	for profile, want := range map[string]string{"both": "127.0.0.1", "apache": "", "": "", "garbage": ""} {
+		if got := apacheListenIPForProfile(profile); got != want {
+			t.Errorf("apacheListenIPForProfile(%q) = %q, want %q", profile, got, want)
+		}
+	}
+}
+
 // TestReadWebProfile covers the file-reading half: trimmed content on
 // success, "" on a missing file. A real /etc/lesta/web-profile is never
 // touched by this test; readWebProfile takes an explicit path precisely so

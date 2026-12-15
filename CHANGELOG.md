@@ -21,6 +21,7 @@ An upgrade started from the panel installs agent 1.0.105 and works, but it does 
 - **Archive extraction is in one package with a fuzz test.** What unpacks a tenant's backup as root (`agent/internal/safepath`) is now shared by the account restore and the whole-node mail restore: every path goes through a directory handle the kernel will not let it leave, and no link on the way is followed.
 - **Bounded reads.** Replies from the panel and input to the root helpers are read up to a fixed size.
 - **An account's SFTP key and SFTP settings can be changed again.** Since 1.0.102 the identity applier kept all of `/etc/ssh` read-only, and with it the folder that holds each account's SFTP block (`/etc/ssh/sshd_config.d/lesta.d`). Setting up an account on a node and changing its SSH key failed on the node with "read-only file system". That one folder is writable again; the rest of `/etc/ssh` stays read-only. The agent-daemon installer applies it (step 2 above).
+- **A website on Apache works on a node that runs nginx in front of Apache.** With `--web-server both` Apache listens on `127.0.0.1:8080` alone, but the agent bound each site to the node's public address and checked it there. The check never connected, the operation ran until the node gave up after a minute, and no request reached the site. In that profile the agent now binds and checks sites on `127.0.0.1`. Sites created before need one change saved (or an `update` of `web.apache.v1`) to be rendered again.
 
 ### Structure
 

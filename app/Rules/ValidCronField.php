@@ -36,7 +36,7 @@ class ValidCronField implements ValidationRule
                 continue;
             }
 
-            $low = (int) $m[2];
+            $low = (int) ($m[2] ?? '');
             $high = ($m[3] ?? '') === '' ? $low : (int) $m[3];
 
             if ($low < $this->min || $high > $this->max || $low > $high) {

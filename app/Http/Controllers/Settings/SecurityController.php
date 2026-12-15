@@ -134,7 +134,7 @@ class SecurityController extends Controller
     /**
      * Where the user is signed in, newest first; empty when sessions are not kept in the database.
      *
-     * @return list<array{current: bool, ip_address: string|null, user_agent: string|null, last_active_at: string}>
+     * @return array<int, array{current: bool, ip_address: string|null, user_agent: string|null, last_active_at: string}>
      */
     private function sessions(Request $request): array
     {
@@ -149,7 +149,7 @@ class SecurityController extends Controller
             ->get(['id', 'ip_address', 'user_agent', 'last_activity'])
             ->map(fn (object $session): array => [
                 'current' => $session->id === $request->session()->getId(),
-                'ip_address' => $session->ip_address,
+                'ip_address' => $session->ip_address === null ? null : (string) $session->ip_address,
                 'user_agent' => $session->user_agent === null ? null : mb_substr((string) $session->user_agent, 0, 200),
                 'last_active_at' => Carbon::createFromTimestamp((int) $session->last_activity)->toIso8601String(),
             ])

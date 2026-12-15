@@ -27,7 +27,7 @@ class AccountInvitationNotification extends Notification
         return (new MailMessage)
             ->subject(__('You are invited to :account', ['account' => $this->invitation->account->name]))
             ->line(__(':inviter invites you to the hosting account :account as :role.', [
-                'inviter' => $this->invitation->inviter?->name ?? __('An administrator'),
+                'inviter' => $this->invitation->inviter->name ?? __('An administrator'),
                 'account' => $this->invitation->account->name,
                 'role' => $this->invitation->role->name,
             ]))
