@@ -29,7 +29,7 @@ class ValidDnsRecordName implements ValidationRule
             return;
         }
 
-        if (preg_match('/^(?:@|\*|[a-zA-Z0-9_](?:[a-zA-Z0-9_-]{0,61}[a-zA-Z0-9_])?(?:\.[a-zA-Z0-9_](?:[a-zA-Z0-9_-]{0,61}[a-zA-Z0-9_])?)*)$/', $value) !== 1) {
+        if (preg_match('/^(?:@|\*|[a-zA-Z0-9_](?:[a-zA-Z0-9_-]{0,61}[a-zA-Z0-9_])?(?:\.[a-zA-Z0-9_](?:[a-zA-Z0-9_-]{0,61}[a-zA-Z0-9_])?)*)\z/', $value) !== 1) {
             $fail('The :attribute must be a valid DNS record name.');
         }
     }

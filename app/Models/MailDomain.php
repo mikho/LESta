@@ -156,7 +156,7 @@ class MailDomain extends Model
      */
     public function nextDkimSelector(): string
     {
-        if (! preg_match('/^(.*?)(\d+)$/', $this->dkim_selector, $matches)) {
+        if (! preg_match('/^(.*?)(\d+)\z/', $this->dkim_selector, $matches)) {
             throw new RuntimeException("dkim_selector [{$this->dkim_selector}] does not end in a digit; cannot compute the next selector.");
         }
 

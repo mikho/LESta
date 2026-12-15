@@ -27,7 +27,7 @@ class ValidDnsTargetHostname implements ValidationRule
             return;
         }
 
-        if (preg_match('/^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*\.?$/', $value) !== 1) {
+        if (preg_match('/^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*\.?\z/', $value) !== 1) {
             $fail('The :attribute must be a valid hostname.');
         }
     }

@@ -22,7 +22,7 @@ class StoreTenantDatabaseRequest extends FormRequest
             'label' => [
                 'required',
                 'string',
-                'regex:/^[a-z][a-z0-9_]{0,32}$/',
+                'regex:/^[a-z][a-z0-9_]{0,32}\z/',
                 Rule::unique('tenant_databases', 'label')->where('account_id', $account->id),
             ],
         ];

@@ -10,5 +10,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::delete('backups/{backup}', [BackupController::class, 'destroy'])->name('backups.destroy');
     Route::post('backups/{backup}/prepare-download', [BackupController::class, 'prepareDownload'])->name('backups.prepare-download');
     Route::post('backups/{backup}/restore', [BackupController::class, 'restore'])->name('backups.restore');
-    Route::get('backups/{backup}/download', [BackupController::class, 'download'])->name('backups.download');
+    // POST: the download is single-use (it removes the decrypted copy), so nothing a browser
+    // fetches on its own, a prefetch or a link preview, may trigger it.
+    Route::post('backups/{backup}/download', [BackupController::class, 'download'])->name('backups.download');
 });

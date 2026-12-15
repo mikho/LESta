@@ -37,7 +37,7 @@ use Illuminate\Support\Str;
 class PublishesDkimDnsRecord implements OperationCompletionHandler
 {
     /** A DER public key in base64: a 2048- or 4096-bit RSA key is well under 1000 characters. */
-    private const string PUBLIC_KEY_PATTERN = '/^[A-Za-z0-9+\/]{64,1024}={0,2}$/';
+    private const string PUBLIC_KEY_PATTERN = '/^[A-Za-z0-9+\/]{64,1024}={0,2}\z/';
 
     public function handle(ProvisioningOperation $operation): void
     {

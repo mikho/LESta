@@ -17,8 +17,8 @@ class ValidSenderEntry implements ValidationRule
     public function validate(string $attribute, mixed $value, Closure $fail): void
     {
         $valid = is_string($value) && (
-            preg_match('/^[a-z0-9][a-z0-9._%+-]{0,63}@'.self::DOMAIN.'$/', $value) === 1
-            || (mb_strlen($value) <= 253 && preg_match('/^'.self::DOMAIN.'$/', $value) === 1)
+            preg_match('/^[a-z0-9][a-z0-9._%+-]{0,63}@'.self::DOMAIN.'\z/', $value) === 1
+            || (mb_strlen($value) <= 253 && preg_match('/^'.self::DOMAIN.'\z/', $value) === 1)
         );
 
         if (! $valid) {

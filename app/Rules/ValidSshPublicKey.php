@@ -64,6 +64,13 @@ class ValidSshPublicKey implements ValidationRule
 
         [$type, $base64] = $parts;
 
+        // The comment ends up in authorized_keys: one line, printable, as the node requires.
+        if (isset($parts[2]) && (mb_strlen($parts[2]) > 255 || preg_match('/[\x00-\x1f\x7f]/', $parts[2]) === 1)) {
+            $fail('The comment at the end of the :attribute may be 255 characters on one line.');
+
+            return;
+        }
+
         if (! in_array($type, self::ALLOWED_TYPES, true)) {
             $fail('The :attribute must be a supported SSH key type ('.implode(', ', self::ALLOWED_TYPES).').');
 

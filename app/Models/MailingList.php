@@ -41,11 +41,11 @@ class MailingList extends Model
     public const array POST_POLICIES = ['members', 'anyone', 'owner'];
 
     /** The same patterns the node agent enforces. */
-    public const string LOCAL_PART_PATTERN = '/^[a-z0-9](?:[a-z0-9._+-]*[a-z0-9])?$/';
+    public const string LOCAL_PART_PATTERN = '/^[a-z0-9](?:[a-z0-9._+-]*[a-z0-9])?\z/';
 
-    public const string EMAIL_PATTERN = '/^[a-z0-9][a-z0-9._%+-]{0,63}@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/';
+    public const string EMAIL_PATTERN = '/^[a-z0-9][a-z0-9._%+-]{0,63}@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+\z/';
 
-    public const string SUBJECT_PREFIX_PATTERN = '/^[A-Za-z0-9 ._\\[\\]-]{0,40}$/';
+    public const string SUBJECT_PREFIX_PATTERN = '/^[A-Za-z0-9 ._\\[\\]-]{0,40}\z/';
 
     protected function casts(): array
     {

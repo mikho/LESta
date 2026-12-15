@@ -26,7 +26,7 @@ class AgentAccountBackupUploadController extends Controller
         // The token is in the Authorization header, not the address, so it is not written to access logs.
         $token = (string) $request->bearerToken();
 
-        if (preg_match('/^[0-9a-f]{64}$/', $token) !== 1) {
+        if (preg_match('/^[0-9a-f]{64}\z/', $token) !== 1) {
             abort(404);
         }
 

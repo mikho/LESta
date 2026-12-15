@@ -54,7 +54,7 @@ class UpdateWebDomainRequest extends FormRequest
 
         return [
             'domain' => ['required', 'string', new ValidDomainName, new AvailableWebHostname($webDomain->id, (bool) $webDomain->account?->is_platform), $unclaimed],
-            'web_template' => ['nullable', 'string', 'max:255'],
+            'web_template' => ['nullable', 'string', Rule::in(['default'])],
             'web_server' => ['nullable', 'string', Rule::in(['nginx', 'apache'])],
             'php_version' => ['nullable', 'string', Rule::in(array_column(PhpVersion::cases(), 'value'))],
             'ssl_mode' => ['nullable', 'string', Rule::in(['none', 'manual', 'lets_encrypt'])],
@@ -65,7 +65,7 @@ class UpdateWebDomainRequest extends FormRequest
             'waf_preset' => ['nullable', 'string', Rule::in(WebDomain::WAF_PRESETS)],
             'waf_excluded_rules' => ['array', 'max:100'],
             'waf_excluded_rules.*' => ['integer', 'between:1,999999999'],
-            'aliases' => ['array'],
+            'aliases' => ['array', 'max:100'],
             'aliases.*' => ['string', 'distinct', 'different:domain', new ValidDomainName, new AvailableWebHostname($webDomain->id, (bool) $webDomain->account?->is_platform), $unclaimed],
         ];
     }

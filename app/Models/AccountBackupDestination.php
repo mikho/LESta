@@ -36,15 +36,15 @@ class AccountBackupDestination extends Model
     use HasFactory;
 
     /** The same patterns the node enforces. */
-    public const string REGION_PATTERN = '/^[a-z0-9-]{2,30}$/';
+    public const string REGION_PATTERN = '/^[a-z0-9-]{2,30}\z/';
 
-    public const string BUCKET_PATTERN = '/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/';
+    public const string BUCKET_PATTERN = '/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]\z/';
 
-    public const string KEY_PATTERN = '/^[A-Za-z0-9._-]{4,128}$/';
+    public const string KEY_PATTERN = '/^[A-Za-z0-9._-]{4,128}\z/';
 
-    public const string SECRET_PATTERN = '/^[A-Za-z0-9\/+=._-]{8,256}$/';
+    public const string SECRET_PATTERN = '/^[A-Za-z0-9\/+=._-]{8,256}\z/';
 
-    public const string PREFIX_PATTERN = "/^[A-Za-z0-9!_.*'()\/-]{0,100}$/";
+    public const string PREFIX_PATTERN = "/^[A-Za-z0-9!_.*'()\/-]{0,100}\z/";
 
     protected function casts(): array
     {

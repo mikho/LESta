@@ -21,7 +21,7 @@ class AgentReleaseController extends Controller
     {
         $token = (string) $request->bearerToken();
 
-        abort_if(preg_match('/^[0-9a-f]{64}$/', $token) !== 1, 404);
+        abort_if(preg_match('/^[0-9a-f]{64}\z/', $token) !== 1, 404);
 
         $upgrade = NodeAgentUpgrade::query()
             ->where('token_hash', NodeAgentUpgrade::hashToken($token))

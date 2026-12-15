@@ -63,7 +63,7 @@ test('chunks are stored in order and the download is ready only after the final 
 
     // A half-sent copy cannot be fetched.
     $admin = Membership::factory()->providerAdmin()->create()->user;
-    $this->actingAs($admin)->get(route('backups.download', $backup))->assertRedirect();
+    $this->actingAs($admin)->post(route('backups.download', $backup))->assertRedirect();
     expect(Storage::disk('local')->exists($backup->download_path))->toBeTrue();
 
     sendChunk($token, 12, '', final: true)->assertNoContent();

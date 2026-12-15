@@ -34,11 +34,11 @@ class WebDomainProtectedDir extends Model
     public const int MAX_USERS = 50;
 
     /** The same patterns the node agent enforces. */
-    public const string PATH_PATTERN = '/^\/[A-Za-z0-9._~%+\/-]{1,198}$/';
+    public const string PATH_PATTERN = '/^\/[A-Za-z0-9._~%+\/-]{1,198}\z/';
 
-    public const string REALM_PATTERN = '/^[A-Za-z0-9 .,_-]{1,64}$/';
+    public const string REALM_PATTERN = '/^[A-Za-z0-9 .,_-]{1,64}\z/';
 
-    public const string USERNAME_PATTERN = '/^[A-Za-z0-9._-]{1,32}$/';
+    public const string USERNAME_PATTERN = '/^[A-Za-z0-9._-]{1,32}\z/';
 
     public function getRouteKeyName(): string
     {

@@ -36,7 +36,7 @@ final class UnixSocketOperationSigner implements OperationSigner
         $response = $this->call($this->operationRequest($operation, $node) + ['assertion' => $assertion]);
         $confirmedBy = $response['confirmed_by'] ?? null;
 
-        if (! is_string($confirmedBy) || preg_match('/^[0-9a-f]{32}$/', $confirmedBy) !== 1) {
+        if (! is_string($confirmedBy) || preg_match('/^[0-9a-f]{32}\z/', $confirmedBy) !== 1) {
             throw new OperationSignerUnavailableException('The operation signer answered without naming the passkey that confirmed.');
         }
 
@@ -94,7 +94,7 @@ final class UnixSocketOperationSigner implements OperationSigner
         $expiresAt = $response['expires_at'] ?? null;
 
         if (! is_array($signed) || ! is_string($signed['signed'] ?? null) || ! is_int($signed['key_id'] ?? null) || ! is_string($signed['signature'] ?? null)
-            || ! is_string($operationId) || preg_match('/^[0-9a-f]{32}$/', $operationId) !== 1 || ! is_string($expiresAt)) {
+            || ! is_string($operationId) || preg_match('/^[0-9a-f]{32}\z/', $operationId) !== 1 || ! is_string($expiresAt)) {
             throw new OperationSignerUnavailableException('The operation signer answered without a signed operation.');
         }
 
@@ -113,7 +113,7 @@ final class UnixSocketOperationSigner implements OperationSigner
         $expiresAt = $response['expires_at'] ?? null;
         $relyingPartyId = $response['relying_party_id'] ?? null;
 
-        if (! is_string($challenge) || preg_match('/^[A-Za-z0-9_-]{43}$/', $challenge) !== 1 || ! is_string($expiresAt) || ! is_string($relyingPartyId) || $relyingPartyId === '') {
+        if (! is_string($challenge) || preg_match('/^[A-Za-z0-9_-]{43}\z/', $challenge) !== 1 || ! is_string($expiresAt) || ! is_string($relyingPartyId) || $relyingPartyId === '') {
             throw new OperationSignerUnavailableException('The operation signer answered without a challenge.');
         }
 
@@ -151,7 +151,7 @@ final class UnixSocketOperationSigner implements OperationSigner
         $pinned = [];
 
         foreach ($keys as $key) {
-            if (! is_array($key) || ! is_int($key['key_id'] ?? null) || ! is_string($key['public_key'] ?? null) || preg_match('/^[0-9a-f]{64}$/', $key['public_key']) !== 1) {
+            if (! is_array($key) || ! is_int($key['key_id'] ?? null) || ! is_string($key['public_key'] ?? null) || preg_match('/^[0-9a-f]{64}\z/', $key['public_key']) !== 1) {
                 throw new OperationSignerUnavailableException('The operation signer answered with a malformed key.');
             }
 

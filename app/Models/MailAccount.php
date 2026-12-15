@@ -46,6 +46,14 @@ class MailAccount extends Model
     use HasFactory, HasUuid, Suspendable;
 
     /**
+     * An address mail is forwarded to, or a catch-all address: what the node's mail capability
+     * accepts (emailPattern in agent/internal/capability/mail/payload.go). No comma, colon or
+     * slash in the local part: the address is written into an Exim redirect list, where those
+     * separate items or start an include.
+     */
+    public const string FORWARD_PATTERN = '/^[A-Za-z0-9][A-Za-z0-9._%+-]{0,63}@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+\z/';
+
+    /**
      * Get the attributes that should be cast.
      *
      * @return array<string, string>

@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\CronJobs;
 
+use App\Rules\ValidCronField;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -20,12 +21,12 @@ class StoreCronJobRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'minute' => ['sometimes', 'string', 'max:32'],
-            'hour' => ['sometimes', 'string', 'max:32'],
-            'day_of_month' => ['sometimes', 'string', 'max:32'],
-            'month' => ['sometimes', 'string', 'max:32'],
-            'day_of_week' => ['sometimes', 'string', 'max:32'],
-            'command' => ['required', 'string', 'max:1024'],
+            'minute' => ['sometimes', 'string', 'max:32', new ValidCronField(0, 59)],
+            'hour' => ['sometimes', 'string', 'max:32', new ValidCronField(0, 23)],
+            'day_of_month' => ['sometimes', 'string', 'max:32', new ValidCronField(1, 31)],
+            'month' => ['sometimes', 'string', 'max:32', new ValidCronField(1, 12)],
+            'day_of_week' => ['sometimes', 'string', 'max:32', new ValidCronField(0, 7)],
+            'command' => ['required', 'string', 'max:1024', 'not_regex:/[\\r\\n\\x00]/'],
         ];
     }
 }

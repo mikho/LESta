@@ -51,6 +51,9 @@ class BackupController extends Controller
         return Inertia::render('backups/index', [
             'backups' => $backups,
             'search' => $search,
+            // For the download form: a file download is a plain form post, which cannot send the
+            // token in a header as the rest of the interface does.
+            'csrfToken' => csrf_token(),
         ]);
     }
 

@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Mail;
 
 use App\Concerns\ValidatesSpamSettings;
+use App\Models\MailAccount;
 use App\Models\MailDomain;
 use App\Rules\ValidMailboxLocalPart;
 use Illuminate\Contracts\Validation\ValidationRule;
@@ -45,8 +46,8 @@ class StoreMailAccountRequest extends FormRequest
                     }
                 },
             ],
-            'quota_mb' => ['nullable', 'integer', 'min:1'],
-            'forward_to' => ['nullable', 'email', 'max:255'],
+            'quota_mb' => ['nullable', 'integer', 'min:1', 'max:1048576'],
+            'forward_to' => ['nullable', 'email', 'max:255', 'regex:'.MailAccount::FORWARD_PATTERN],
             'forward_only' => ['nullable', 'boolean'],
             'autoreply_enabled' => ['nullable', 'boolean'],
             'autoreply_message' => ['nullable', 'string', 'max:2000'],

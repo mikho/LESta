@@ -17,7 +17,7 @@ final class Base64Url
      */
     public static function decode(string $encoded): ?string
     {
-        if (preg_match('/^[A-Za-z0-9_-]*$/', $encoded) !== 1 || strlen($encoded) % 4 === 1) {
+        if (preg_match('/^[A-Za-z0-9_-]*\z/', $encoded) !== 1 || strlen($encoded) % 4 === 1) {
             return null;
         }
 

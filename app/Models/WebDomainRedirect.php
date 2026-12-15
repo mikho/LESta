@@ -33,9 +33,9 @@ class WebDomainRedirect extends Model
     public const int MAX_PER_DOMAIN = 100;
 
     /** Same patterns the node agent enforces; a value the agent would reject is refused here first. */
-    public const string SOURCE_PATTERN = '/^\/[A-Za-z0-9._~%+\/-]{0,198}$/';
+    public const string SOURCE_PATTERN = '/^\/[A-Za-z0-9._~%+\/-]{0,198}\z/';
 
-    public const string TARGET_PATTERN = '/^(?:https?:\/\/[A-Za-z0-9.-]{1,253}(?::[0-9]{1,5})?)?(?:\/[A-Za-z0-9._~%+=&?#:@!*,\/-]{0,498})?$/';
+    public const string TARGET_PATTERN = '/^(?:https?:\/\/[A-Za-z0-9.-]{1,253}(?::[0-9]{1,5})?)?(?:\/[A-Za-z0-9._~%+=&?#:@!*,\/-]{0,498})?\z/';
 
     protected function casts(): array
     {

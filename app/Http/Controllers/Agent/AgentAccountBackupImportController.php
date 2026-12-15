@@ -20,7 +20,7 @@ class AgentAccountBackupImportController extends Controller
         // The token is in the Authorization header, not the address, so it is not written to access logs.
         $token = (string) $request->bearerToken();
 
-        abort_if(preg_match('/^[0-9a-f]{64}$/', $token) !== 1, 404);
+        abort_if(preg_match('/^[0-9a-f]{64}\z/', $token) !== 1, 404);
 
         $import = AccountBackupImport::query()
             ->where('token_hash', AccountBackupImport::hashToken($token))

@@ -26,9 +26,9 @@ class ValidDnsRecordValue implements ValidationRule
         }
 
         $valid = match ($this->type) {
-            'SRV' => preg_match('/^(\d{1,5}) (\d{1,5}) '.self::TARGET.'$/', $value, $m) === 1
+            'SRV' => preg_match('/^(\d{1,5}) (\d{1,5}) '.self::TARGET.'\z/', $value, $m) === 1
                 && (int) $m[1] <= 65535 && (int) $m[2] <= 65535 && mb_strlen($value) <= 270,
-            'CAA' => preg_match('/^(\d{1,3}) (issue|issuewild|iodef|issuemail|issuevmc) "([^"\\\\\x00-\x1f\x7f]{0,255})"$/', $value, $m) === 1
+            'CAA' => preg_match('/^(\d{1,3}) (issue|issuewild|iodef|issuemail|issuevmc) "([^"\\\\\x00-\x1f\x7f]{0,255})"\z/', $value, $m) === 1
                 && (int) $m[1] <= 255,
             'TXT' => preg_match('/[\x00-\x1f\x7f]/', $value) !== 1,
             default => true,

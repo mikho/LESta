@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Mail;
 
+use App\Models\MailAccount;
 use App\Models\MailDomain;
 use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
@@ -25,7 +26,7 @@ class UpdateMailDomainRequest extends FormRequest
             'antivirus_enabled' => ['nullable', 'boolean'],
             'antispam_enabled' => ['nullable', 'boolean'],
             'dkim_enabled' => ['nullable', 'boolean'],
-            'catchall_email' => ['nullable', 'email', 'max:255', $this->catchallIsMailboxOnThisDomain()],
+            'catchall_email' => ['nullable', 'email', 'max:255', 'regex:'.MailAccount::FORWARD_PATTERN, $this->catchallIsMailboxOnThisDomain()],
         ];
     }
 

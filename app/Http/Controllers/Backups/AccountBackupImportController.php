@@ -30,7 +30,7 @@ class AccountBackupImportController extends Controller
     use ResolvesCurrentAccount;
 
     /** The same character set the node accepts for an object name. */
-    private const string OBJECT_KEY_PATTERN = "/^[A-Za-z0-9!_.*'()\/-]+$/";
+    private const string OBJECT_KEY_PATTERN = "/^[A-Za-z0-9!_.*'()\/-]+\z/";
 
     /** The largest chunk of an uploaded backup accepted in one request. */
     private const int MAX_CHUNK_BYTES = 5 * 1024 * 1024;

@@ -29,7 +29,7 @@ class ValidMailboxLocalPart implements ValidationRule
             return;
         }
 
-        if (preg_match('/^[a-zA-Z0-9](?:[a-zA-Z0-9._+-]{0,62}[a-zA-Z0-9])?$/', $value) !== 1) {
+        if (preg_match('/^[a-zA-Z0-9](?:[a-zA-Z0-9._+-]{0,62}[a-zA-Z0-9])?\z/', $value) !== 1) {
             $fail('The :attribute must be a valid mailbox name.');
         }
     }

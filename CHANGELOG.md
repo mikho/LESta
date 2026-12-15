@@ -38,6 +38,14 @@ An upgrade started from the panel installs agent 1.0.105 and works, but it does 
 - **Lifetimes in config** (`config/lifetimes.php`): the enrollment token (30 minutes), signing in as a customer (60 minutes), a passkey challenge (2 minutes) and the webmail and database hand-off (60 seconds), each with an environment variable.
 - **Ready for a second panel host, not there yet.** Every scheduled task runs on one server (`onOneServer`), and the panel's files go through one named disk (`PANEL_DISK`). The cache, the queue and the rate limits are still in the database.
 
+### Validation and clean-up
+
+- **The forms refuse what the node would refuse.** Cron schedule fields are checked against their ranges, a cron command may not contain a line break, a website's template must be one the node has, a website takes at most 100 aliases, a mailbox quota at most 1 TiB, an SSH key's comment is one printable line, and a node's host name must be a host name. Before, such a value was saved and the operation failed on the node.
+- **A forward or catch-all address is one plain address.** Letters, digits and `. _ % + -` before the `@`, on the panel and on the node. Before upgrading the nodes, look for a mailbox that forwards to anything else (a comma-separated list, for example): changes to its mail domain fail on agent 1.0.105 until the address is corrected.
+- **Patterns end at the end of the value.** 45 patterns in the panel ended in `$`, which also matches before a trailing line break; they now end in `\z`.
+- **A backup download is a POST.** The one-time download of a node backup removed the prepared copy on a GET request, which a browser may make on its own. The Download button now posts a form.
+- **Smaller page files.** The node page, the account backups page and the website settings page are split into components (`resources/js/components/node-*.tsx`, `account-backup-*.tsx`, `domain-*.tsx`); nothing in them changed. The unused `PermissionPolicy` is removed.
+
 ## Agent 1.0.104 (2026-12-15)
 
 The rest of the December 2026 security audit, package by package.

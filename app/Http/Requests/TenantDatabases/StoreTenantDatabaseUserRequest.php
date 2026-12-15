@@ -35,7 +35,7 @@ class StoreTenantDatabaseUserRequest extends FormRequest
             'label' => [
                 'required',
                 'string',
-                'regex:/^[a-z][a-z0-9]{0,15}$/',
+                'regex:/^[a-z][a-z0-9]{0,15}\z/',
                 'not_in:ro',
                 Rule::unique('tenant_database_users', 'label')->where('tenant_database_id', $tenantDatabase->id),
             ],

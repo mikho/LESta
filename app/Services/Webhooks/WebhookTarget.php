@@ -98,7 +98,7 @@ class WebhookTarget
     public function isPublic(string $address): bool
     {
         // An IPv4 address written as IPv6 (::ffff:10.0.0.1) is judged as the IPv4 address.
-        if (preg_match('/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i', $address, $mapped)) {
+        if (preg_match('/^::ffff:(\d+\.\d+\.\d+\.\d+)\z/i', $address, $mapped)) {
             $address = $mapped[1];
         }
 

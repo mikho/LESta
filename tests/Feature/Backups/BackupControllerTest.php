@@ -24,7 +24,7 @@ test('a regular tenant-account user is denied on every backup route', function (
     $this->actingAs($owner)->post(route('backups.store'), ['node' => $node->uuid])->assertForbidden();
     $this->actingAs($owner)->delete(route('backups.destroy', $backup))->assertForbidden();
     $this->actingAs($owner)->post(route('backups.prepare-download', $backup))->assertForbidden();
-    $this->actingAs($owner)->get(route('backups.download', $backup))->assertForbidden();
+    $this->actingAs($owner)->post(route('backups.download', $backup))->assertForbidden();
     $this->actingAs($owner)->post(route('backups.restore', $backup))->assertForbidden();
 });
 
@@ -203,7 +203,7 @@ test('a provider admin can download a prepared backup, and it is single-use', fu
     ])->save();
 
     $this->actingAs($admin)
-        ->get(route('backups.download', $backup))
+        ->post(route('backups.download', $backup))
         ->assertOk();
 
     expect($backup->refresh()->download_path)->toBeNull()
@@ -217,7 +217,7 @@ test('downloading a backup with no prepared copy redirects back instead of error
     $backup = Backup::factory()->completed()->for($node)->create();
 
     $this->actingAs($admin)
-        ->get(route('backups.download', $backup))
+        ->post(route('backups.download', $backup))
         ->assertRedirect();
 });
 
@@ -236,7 +236,7 @@ test('downloading an expired prepared backup redirects back instead of serving s
     ])->save();
 
     $this->actingAs($admin)
-        ->get(route('backups.download', $backup))
+        ->post(route('backups.download', $backup))
         ->assertRedirect();
 
     expect(Storage::disk('local')->exists($backup->download_path))->toBeTrue();

@@ -16,11 +16,11 @@ class RecordNodeInventory
 
     public const MAX_PACKAGES = 64;
 
-    private const MOUNT_POINT = '/^\/[A-Za-z0-9._\/-]{0,254}$/';
+    private const MOUNT_POINT = '/^\/[A-Za-z0-9._\/-]{0,254}\z/';
 
-    private const PACKAGE_NAME = '/^[a-z0-9][a-z0-9.+-]{0,63}$/';
+    private const PACKAGE_NAME = '/^[a-z0-9][a-z0-9.+-]{0,63}\z/';
 
-    private const PACKAGE_VERSION = '/^[A-Za-z0-9.+~:-]{1,64}$/';
+    private const PACKAGE_VERSION = '/^[A-Za-z0-9.+~:-]{1,64}\z/';
 
     /**
      * @param  array<string, mixed>  $heartbeat  the validated heartbeat body

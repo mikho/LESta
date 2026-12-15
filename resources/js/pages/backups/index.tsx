@@ -22,9 +22,11 @@ import type { Backup, Paginated } from '@/types';
 export default function Index({
     backups: paginatedBackups,
     search: initialSearch,
+    csrfToken,
 }: {
     backups: Paginated<Backup>;
     search: string;
+    csrfToken: string;
 }) {
     const [search, setSearch] = useState(initialSearch);
     const isFirstRender = useRef(true);
@@ -145,22 +147,28 @@ export default function Index({
                                                 backup.status ===
                                                     'already_applied') &&
                                                 (backup.download_ready ? (
-                                                    <Button
-                                                        asChild
-                                                        variant="outline"
-                                                        size="sm"
+                                                    <form
+                                                        method="post"
+                                                        action={
+                                                            BackupController.download(
+                                                                backup,
+                                                            ).url
+                                                        }
                                                     >
-                                                        <a
-                                                            href={
-                                                                BackupController.download(
-                                                                    backup,
-                                                                ).url
-                                                            }
+                                                        <input
+                                                            type="hidden"
+                                                            name="_token"
+                                                            value={csrfToken}
+                                                        />
+                                                        <Button
+                                                            type="submit"
+                                                            variant="outline"
+                                                            size="sm"
                                                             title="One-time download; expires a short while after preparing"
                                                         >
                                                             Download
-                                                        </a>
-                                                    </Button>
+                                                        </Button>
+                                                    </form>
                                                 ) : (
                                                     <Form
                                                         {...BackupController.prepareDownload.form(

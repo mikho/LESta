@@ -32,7 +32,7 @@ class WebDomainProtectedDirUser extends Model
     use HasFactory, HasUuid;
 
     /** What the node agent accepts: SHA-512 crypt, with an optional rounds field. */
-    public const string HASH_PATTERN = '/^\$6\$(?:rounds=[0-9]{1,9}\$)?[A-Za-z0-9.\/]{1,16}\$[A-Za-z0-9.\/]{86}$/';
+    public const string HASH_PATTERN = '/^\$6\$(?:rounds=[0-9]{1,9}\$)?[A-Za-z0-9.\/]{1,16}\$[A-Za-z0-9.\/]{86}\z/';
 
     public function getRouteKeyName(): string
     {

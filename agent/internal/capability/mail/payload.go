@@ -29,7 +29,7 @@ var localPartPattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9._+-]*[a-z0-9])?$`
 // capability never sends mail to this address itself, only writes it into a
 // redirect router's own data; Exim's own delivery attempt is the real
 // validation authority for a genuinely malformed target).
-var emailPattern = regexp.MustCompile(`^[^@\s]+@` + `[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`)
+var emailPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._%+-]{0,63}@` + `[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`)
 
 // dkimSelectorPattern matches a DKIM selector as MailDomain::nextDkimSelector
 // (Laravel) generates it: never raw tenant input, always this project's own

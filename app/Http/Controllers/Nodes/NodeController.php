@@ -489,7 +489,7 @@ class NodeController extends Controller
 
         $count = match (true) {
             $unit === 'nginx', $unit === 'apache2' => [$counted('web', fn (): int => WebDomain::query()->where('node_id', $node->id)->count()), 'web domain', 'web domains'],
-            (bool) preg_match('/^php([0-9.]+)-fpm$/', $unit, $m) => [$counted('php'.$m[1], fn (): int => WebDomain::query()->where('node_id', $node->id)->where('php_version', $m[1])->count()), 'web domain using PHP '.$m[1], 'web domains using PHP '.$m[1]],
+            (bool) preg_match('/^php([0-9.]+)-fpm\z/', $unit, $m) => [$counted('php'.$m[1], fn (): int => WebDomain::query()->where('node_id', $node->id)->where('php_version', $m[1])->count()), 'web domain using PHP '.$m[1], 'web domains using PHP '.$m[1]],
             $unit === 'named' => [$counted('dns', fn (): int => DnsZone::query()->where('node_id', $node->id)->count()), 'DNS zone', 'DNS zones'],
             $unit === 'mariadb@tenant' => [$counted('db', fn (): int => TenantDatabase::query()->where('node_id', $node->id)->count()), 'database', 'databases'],
             $unit === 'cron' => [$counted('cron', fn (): int => CronJob::query()->where('node_id', $node->id)->count()), 'cron job', 'cron jobs'],

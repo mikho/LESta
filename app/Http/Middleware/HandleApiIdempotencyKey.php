@@ -44,7 +44,7 @@ class HandleApiIdempotencyKey
             return $next($request);
         }
 
-        if (! preg_match('/^[\x21-\x7E]{1,255}$/', $key)) {
+        if (! preg_match('/^[\x21-\x7E]{1,255}\z/', $key)) {
             throw new ApiProblemException(400, 'invalid-idempotency-key', 'The Idempotency-Key header must be 1 to 255 printable characters.');
         }
 

@@ -25,7 +25,7 @@ class StoreEnrollmentRequest extends FormRequest
             'agent_version' => ['required', 'string', 'max:64'],
             'protocol_version' => ['required', 'string', 'max:32'],
             // The public half of the key the node's appliers sign every result with.
-            'result_public_key' => ['required', 'string', 'regex:/^[0-9a-f]{64}$/'],
+            'result_public_key' => ['required', 'string', 'regex:/^[0-9a-f]{64}\z/'],
         ];
     }
 }

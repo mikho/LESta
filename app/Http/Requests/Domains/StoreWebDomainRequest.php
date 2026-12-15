@@ -42,11 +42,11 @@ class StoreWebDomainRequest extends FormRequest
 
         return [
             'domain' => ['required', 'string', new ValidDomainName, new AvailableWebHostname, $unclaimed],
-            'web_template' => ['nullable', 'string', 'max:255'],
+            'web_template' => ['nullable', 'string', Rule::in(['default'])],
             'web_server' => ['nullable', 'string', Rule::in(['nginx', 'apache'])],
             'php_version' => ['nullable', 'string', Rule::in(array_column(PhpVersion::cases(), 'value'))],
             'ssl_mode' => ['nullable', 'string', Rule::in(['none', 'manual', 'lets_encrypt'])],
-            'aliases' => ['array'],
+            'aliases' => ['array', 'max:100'],
             'aliases.*' => ['string', 'distinct', 'different:domain', new ValidDomainName, new AvailableWebHostname, $unclaimed],
         ];
     }

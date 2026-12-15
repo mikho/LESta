@@ -24,10 +24,10 @@ class StoreHeartbeatRequest extends FormRequest
             'capabilities.*.capability' => ['required_with:capabilities', 'string', 'max:128'],
             'capabilities.*.health_state' => ['required_with:capabilities', 'string', 'max:32'],
             'services' => ['sometimes', 'nullable', 'array', 'max:64'],
-            'services.*.name' => ['required_with:services', 'string', 'max:128', 'regex:/^[A-Za-z0-9@._-]+$/'],
+            'services.*.name' => ['required_with:services', 'string', 'max:128', 'regex:/^[A-Za-z0-9@._-]+\z/'],
             'services.*.state' => ['required_with:services', 'string', 'max:32'],
             'php_versions' => ['sometimes', 'nullable', 'array', 'max:16'],
-            'php_versions.*' => ['string', 'regex:/^[0-9]+\.[0-9]+$/'],
+            'php_versions.*' => ['string', 'regex:/^[0-9]+\.[0-9]+\z/'],
             // Checked entry by entry in RecordNodeInventory, so one bad entry never rejects the heartbeat.
             'filesystems' => ['sometimes', 'nullable', 'array'],
             'packages' => ['sometimes', 'nullable', 'array'],
