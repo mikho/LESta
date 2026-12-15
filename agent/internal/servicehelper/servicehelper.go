@@ -252,12 +252,16 @@ func Ask(ctx context.Context, socketPath string, req Request) (Response, error) 
 		return Response{}, err
 	}
 
-	if _, err := conn.Write(append(raw, '\n')); err != nil {
-		return Response{}, err
-	}
+	// A helper that refuses the caller answers and hangs up without reading, so the write can fail
+	// with the refusal already waiting: the answer is read either way.
+	_, writeErr := conn.Write(append(raw, '\n'))
 
 	line, err := bufio.NewReaderSize(conn, maxLine).ReadSlice('\n')
 	if err != nil {
+		if writeErr != nil {
+			return Response{}, writeErr
+		}
+
 		return Response{}, fmt.Errorf("reading the helper's answer: %w", err)
 	}
 

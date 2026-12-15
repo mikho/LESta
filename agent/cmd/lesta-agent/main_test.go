@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -216,5 +217,50 @@ func TestEachHostedCapabilityBelongsToExactlyOneInstanceWithItsOwnSocket(t *test
 
 	if instance, ok := applierInstanceNamed("no-such-instance"); ok {
 		t.Errorf("an unknown instance name must not resolve, got %+v", instance)
+	}
+}
+
+// TestIdentityInstanceMayWriteWhereTheCapabilityWrites reads the identity instance's sandbox
+// from .install/lib/applier-sandbox.conf the way systemd applies it (the longest listed path
+// wins) and fails when a folder system.account-identity.v1 writes is read-only there. 1.0.102
+// protected /etc/ssh as a whole, and every SFTP Match block write failed on a real node.
+func TestIdentityInstanceMayWriteWhereTheCapabilityWrites(t *testing.T) {
+	raw, err := os.ReadFile("../../../.install/lib/applier-sandbox.conf")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	writable := map[string]bool{}
+
+	for _, line := range strings.Split(string(raw), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 4 || fields[0] != "identity" {
+			continue
+		}
+
+		for _, path := range fields[3:] {
+			switch fields[2] {
+			case "paths":
+				writable[path] = true
+			case "protect":
+				writable[path] = false
+			}
+		}
+	}
+
+	cfg := identityProductionConfig()
+
+	for _, dir := range []string{cfg.AccountsRoot, cfg.SftpConfigDir, cfg.AuthorizedKeysDir, cfg.StateRoot} {
+		longest, allowed := "", false
+
+		for path, mayWrite := range writable {
+			if (dir == path || strings.HasPrefix(dir, path+"/")) && len(path) > len(longest) {
+				longest, allowed = path, mayWrite
+			}
+		}
+
+		if !allowed {
+			t.Errorf("%s is read-only in the identity instance (decided by %q)", dir, longest)
+		}
 	}
 }

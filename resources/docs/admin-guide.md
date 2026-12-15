@@ -399,14 +399,14 @@ server {
 
 The scheduler removes old rows every day. The times are in `.env`; the privacy page shows them to customers, so it follows what you set.
 
-| Setting | Default | What it removes |
-| --- | --- | --- |
-| `RETENTION_OPERATION_DATA_HOURS` | 24 | What a finished operation read back from a node: file contents opened in the file manager, log lines. The operation row stays. |
-| `RETENTION_OPERATIONS_DAYS` | 90 | Finished operations. The newest operation of a resource that still exists is kept, because the resource's status is read from it. |
-| `RETENTION_CRON_EXECUTIONS_DAYS` | 30 | Cron job runs and their output. |
-| `RETENTION_AUDIT_EVENTS_DAYS` | 730 | Audit events, from the old end. The hash of the last removed event is kept as the chain's anchor, so `audit:verify-chain` still proves the rest. |
-| `RETENTION_ACCESS_TOKENS_DAYS` | 1 | Expired Adminer and webmail hand-off tokens. |
-| `RETENTION_FAILED_JOBS_DAYS` | 30 | Failed queue jobs. |
+| Setting                          | Default | What it removes                                                                                                                                  |
+| -------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `RETENTION_OPERATION_DATA_HOURS` | 24      | What a finished operation read back from a node: file contents opened in the file manager, log lines. The operation row stays.                   |
+| `RETENTION_OPERATIONS_DAYS`      | 90      | Finished operations. The newest operation of a resource that still exists is kept, because the resource's status is read from it.                |
+| `RETENTION_CRON_EXECUTIONS_DAYS` | 30      | Cron job runs and their output.                                                                                                                  |
+| `RETENTION_AUDIT_EVENTS_DAYS`    | 730     | Audit events, from the old end. The hash of the last removed event is kept as the chain's anchor, so `audit:verify-chain` still proves the rest. |
+| `RETENTION_ACCESS_TOKENS_DAYS`   | 1       | Expired Adminer and webmail hand-off tokens.                                                                                                     |
+| `RETENTION_FAILED_JOBS_DAYS`     | 30      | Failed queue jobs.                                                                                                                               |
 
 Expired password reset tokens are cleared daily as well. The commands are `provisioning:prune`, `audit:prune`, `model:prune`, `queue:prune-failed` and `auth:clear-resets`; all can be run by hand. The first run after the upgrade removes everything older than the times above at once: on a panel with years of cron output, run `sudo -u lesta-panel php artisan model:prune --model='App\Models\CronJobExecution'` by hand at a quiet time.
 

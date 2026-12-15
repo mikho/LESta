@@ -20,10 +20,12 @@ An upgrade started from the panel installs agent 1.0.105 and works, but it does 
 - **The applier identifies its caller by a process handle, not a process number.** The check that keeps one applier instance from calling another now holds the caller through a pidfd from the socket, so a process number that is reused cannot be mistaken for the caller. Without that kernel support (Linux older than 6.5) the call is refused.
 - **Archive extraction is in one package with a fuzz test.** What unpacks a tenant's backup as root (`agent/internal/safepath`) is now shared by the account restore and the whole-node mail restore: every path goes through a directory handle the kernel will not let it leave, and no link on the way is followed.
 - **Bounded reads.** Replies from the panel and input to the root helpers are read up to a fixed size.
+- **An account's SFTP key and SFTP settings can be changed again.** Since 1.0.102 the identity applier kept all of `/etc/ssh` read-only, and with it the folder that holds each account's SFTP block (`/etc/ssh/sshd_config.d/lesta.d`). Setting up an account on a node and changing its SSH key failed on the node with "read-only file system". That one folder is writable again; the rest of `/etc/ssh` stays read-only. The agent-daemon installer applies it (step 2 above).
 
 ### Structure
 
 - **One list of capabilities.** Which applier instance runs a capability, whether it is long-running, its deadline and whether it uses the fast lane are in `agent/internal/registry`, written out as `docs/protocol/capabilities.json` (`lesta-agent capabilities`). Tests on both sides fail when the agent and the panel disagree, which is how the backups once failed.
+- **An agent binary that cannot install its rollback timer is rolled back by the installer.** When an installer run swapped in a new agent binary and that binary failed at `rollback-units`, the run stopped with the new binary in place. It now restores the previous binary, like a failed self-test does, and the message says so. A first install, with no previous binary, fails as before.
 
 ### Operations
 

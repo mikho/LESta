@@ -255,7 +255,11 @@ agent_install_binary() {
         done
     fi
 
-    agent_ensure_rollback_units
+    if [ "${generation_swap}" -eq 1 ]; then
+        agent_ensure_rollback_units agent_fail_selftest_with_rollback
+    else
+        agent_ensure_rollback_units
+    fi
 }
 
 # agent_ensure_rollback_units
@@ -263,9 +267,14 @@ agent_install_binary() {
 # Writes and enables lesta-agent-rollback.timer and its service, which roll back an agent upgrade
 # from the panel that the new version did not confirm. The installed binary writes them, so the
 # units always match the version that arms them.
+#
+# A binary that was just swapped in and cannot even do this is a rejected generation: the caller
+# passes agent_fail_selftest_with_rollback, so the previous binary comes back and the message says so.
 agent_ensure_rollback_units() {
+    local fail_with="${1:-fail_step}"
+
     "${AGENT_BINARY_DEST}" rollback-units \
-        || fail_step "${EXIT_MUTATION_FAILURE}" rollback_units_failed /etc/systemd/system/lesta-agent-rollback.timer "failed to install the agent upgrade rollback timer"
+        || "${fail_with}" "${EXIT_MUTATION_FAILURE}" rollback_units_failed /etc/systemd/system/lesta-agent-rollback.timer "failed to install the agent upgrade rollback timer"
     add_change node.health.v1 ensured /etc/systemd/system/lesta-agent-rollback.timer "agent upgrade rollback timer installed and enabled"
 }
 
