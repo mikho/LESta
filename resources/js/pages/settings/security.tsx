@@ -12,8 +12,16 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { edit } from '@/routes/security';
 
+type Session = {
+    current: boolean;
+    ip_address: string | null;
+    user_agent: string | null;
+    last_active_at: string;
+};
+
 type Props = {
     passwordRules: string;
+    sessions: Session[];
 } & ManagePasskeysProps &
     ManageTwoFactorProps;
 
@@ -133,6 +141,51 @@ export default function Security(props: Props) {
                 canManageSignerPasskeys={props.canManageSignerPasskeys}
                 signerReachable={props.signerReachable}
             />
+
+            {props.sessions.length > 0 && (
+                <div className="space-y-6">
+                    <Heading
+                        variant="small"
+                        title="Sessions"
+                        description="Where you are signed in. Sign out everywhere else if you do not recognise one."
+                    />
+
+                    <ul className="divide-y rounded-lg border text-sm">
+                        {props.sessions.map((session, index) => (
+                            <li key={index} className="px-4 py-2">
+                                <span className="font-medium">
+                                    {session.ip_address ?? 'Unknown address'}
+                                    {session.current && ' (this browser)'}
+                                </span>
+                                <span className="block text-muted-foreground">
+                                    {session.user_agent ?? 'Unknown browser'},
+                                    last active{' '}
+                                    {new Date(
+                                        session.last_active_at,
+                                    ).toLocaleString()}
+                                </span>
+                            </li>
+                        ))}
+                    </ul>
+
+                    {props.sessions.length > 1 && (
+                        <Form
+                            {...SecurityController.destroyOtherSessions.form()}
+                            options={{ preserveScroll: true }}
+                        >
+                            {({ processing }) => (
+                                <Button
+                                    variant="outline"
+                                    disabled={processing}
+                                    data-test="sign-out-other-sessions-button"
+                                >
+                                    Sign out everywhere else
+                                </Button>
+                            )}
+                        </Form>
+                    )}
+                </div>
+            )}
         </>
     );
 }

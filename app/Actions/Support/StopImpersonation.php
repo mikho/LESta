@@ -33,10 +33,20 @@ class StopImpersonation
             'metadata' => ['membership_id' => $membershipId],
         ]);
 
+        // The administrator changed their password since this began (every other session of theirs
+        // ended then): this one ends too, signed in as nobody.
+        if (! hash_equals((string) $request->session()->get('impersonator_password_mark'), hash('sha256', (string) $admin->password))) {
+            Auth::guard('web')->logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+
+            return;
+        }
+
         // Logged back in while the impersonation keys are still set, so RecordSignIn does not count
         // this as the admin signing in.
         Auth::loginUsingId($admin->id);
-        $request->session()->forget(['impersonator_id', 'impersonated_membership_id', 'impersonation_started_at']);
+        $request->session()->forget(['impersonator_id', 'impersonated_membership_id', 'impersonation_started_at', 'impersonator_password_mark']);
         $request->session()->regenerate();
     }
 }

@@ -8,9 +8,12 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Settings\ProfileDeleteRequest;
 use App\Http\Requests\Settings\ProfileUpdateRequest;
 use App\Models\AuditEvent;
+use App\Models\User;
+use App\Notifications\ConfirmEmailChangeNotification;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Notification;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -32,22 +35,53 @@ class ProfileController extends Controller
      */
     public function update(ProfileUpdateRequest $request): RedirectResponse
     {
-        $request->user()->fill($request->safe()->only(['name', 'email']));
+        $user = $request->user();
+        $email = (string) $request->validated('email');
 
-        $emailChanged = $request->user()->isDirty('email');
+        $user->name = $request->validated('name');
 
-        if ($emailChanged) {
-            $request->user()->email_verified_at = null;
+        // A new address is the user's only once they open the link mailed to it. Until then the
+        // old one stays, so nobody can park their login on an address that is someone else's.
+        if ($email !== $user->email) {
+            $user->pending_email = $email;
+            $user->save();
+
+            Notification::route('mail', $email)->notify(new ConfirmEmailChangeNotification($user));
+
+            Inertia::flash('toast', ['type' => 'success', 'message' => __('Profile updated. Open the link we sent to :email to start using that address.', ['email' => $email])]);
+
+            return to_route('profile.edit');
         }
 
-        $request->user()->save();
-
-        // The new address counts as the user's once they confirm it (see InviteMember).
-        if ($emailChanged) {
-            $request->user()->sendEmailVerificationNotification();
-        }
+        $user->pending_email = null;
+        $user->save();
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Profile updated.')]);
+
+        return to_route('profile.edit');
+    }
+
+    /**
+     * Take the address the signed link was mailed to as the user's own.
+     */
+    public function confirmEmail(Request $request, int $user, string $hash): RedirectResponse
+    {
+        $current = $request->user();
+        $pending = $current->pending_email;
+
+        abort_unless($current->id === $user && $pending !== null && hash_equals(sha1($pending), $hash), 403);
+
+        if (User::query()->where('email', $pending)->whereKeyNot($current->id)->exists()) {
+            $current->forceFill(['pending_email' => null])->save();
+
+            Inertia::flash('toast', ['type' => 'error', 'message' => __('That address is in use by another login.')]);
+
+            return to_route('profile.edit');
+        }
+
+        $current->forceFill(['email' => $pending, 'pending_email' => null, 'email_verified_at' => now()])->save();
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Your email address is now :email.', ['email' => $pending])]);
 
         return to_route('profile.edit');
     }

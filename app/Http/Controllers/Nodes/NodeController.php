@@ -126,6 +126,11 @@ class NodeController extends Controller
         return Inertia::render('nodes/edit', [
             'node' => $this->presentForEdit($node, $orphanedIdentities),
             'canManageAdminGrants' => $request->user()->hasPermission('nodes.update'),
+            'can' => [
+                'enroll' => $request->user()->can('enroll', $node),
+                'changeHostname' => $request->user()->can('changeHostname', $node),
+                'unsuspend' => $request->user()->can('unsuspend', $node),
+            ],
             'signerUnreachableSince' => SignsOperationsForNode::unreachableSince(),
             'awaitingConfirmation' => $request->user()->isProviderAdmin()
                 ? ProvisioningOperation::query()

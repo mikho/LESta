@@ -20,7 +20,7 @@ class ObserveFiles
 {
     public function handle(User $actor, WebDomain $webDomain, string $path): ProvisioningOperation
     {
-        Gate::forUser($actor)->authorize('view', $webDomain);
+        Gate::forUser($actor)->authorize('viewFiles', $webDomain);
 
         return app(RecordsProvisioningOperation::class)->record(
             $webDomain,

@@ -8,6 +8,14 @@ export type AccountMembership = {
     user_email: string | null;
 };
 
+export type AccountInvitation = {
+    id: number;
+    name: string;
+    email: string;
+    role_name: string;
+    expires_at: string;
+};
+
 export type ManagedAccount = {
     public_id: string;
     name: string;

@@ -1,5 +1,7 @@
 <?php
 
+use App\Actions\Files\ObserveFiles;
+use App\Actions\Files\ObserveWebLog;
 use App\Enums\ProvisioningStatus;
 use App\Http\Requests\Files\StoreFileRequest;
 use App\Models\AccountNodeIdentity;
@@ -28,15 +30,37 @@ test('an owner can dispatch an observe operation to list a path', function () {
         ->and($operation->payload['path'])->toBe('sub/dir');
 });
 
-test('a non-owner member can also observe, since it is a read', function () {
+test('a non-owner member cannot open the file manager, list a path or read a file operation', function () {
+    $node = Node::factory()->create();
+    $webDomain = WebDomain::factory()->for($node)->create();
+    AccountNodeIdentity::factory()->for($webDomain->account)->for($node)->create(['system_username' => 'lesta-t'.$webDomain->account_id]);
+    $owner = Membership::factory()->for($webDomain->account)->owner()->create()->user;
+    $member = Membership::factory()->for($webDomain->account)->member()->create()->user;
+    $read = app(ObserveFiles::class)->handle($owner, $webDomain, 'wp-config.php');
+
+    $this->actingAs($member)->get(route('domains.files.index', $webDomain))->assertForbidden();
+    $this->actingAs($member)->postJson(route('domains.files.observe', $webDomain), ['path' => ''])->assertForbidden();
+    $this->actingAs($member)->getJson(route('domains.files.operation-status', [$webDomain, $read]))->assertForbidden();
+});
+
+test('a non-owner member still reads a log operation', function () {
     $node = Node::factory()->create();
     $webDomain = WebDomain::factory()->for($node)->create();
     AccountNodeIdentity::factory()->for($webDomain->account)->for($node)->create(['system_username' => 'lesta-t'.$webDomain->account_id]);
     $member = Membership::factory()->for($webDomain->account)->member()->create()->user;
+    $log = app(ObserveWebLog::class)->handle($member, $webDomain, ObserveWebLog::KINDS[0], 'tail');
 
-    $this->actingAs($member)
-        ->postJson(route('domains.files.observe', $webDomain), ['path' => ''])
-        ->assertStatus(202);
+    $this->actingAs($member)->getJson(route('domains.files.operation-status', [$webDomain, $log]))->assertOk();
+});
+
+test('someone outside the account reaches nothing in the file manager', function () {
+    $node = Node::factory()->create();
+    $webDomain = WebDomain::factory()->for($node)->create();
+    $outsider = Membership::factory()->owner()->create()->user;
+
+    $this->actingAs($outsider)->get(route('domains.files.index', $webDomain))->assertForbidden();
+    $this->actingAs($outsider)->postJson(route('domains.files.observe', $webDomain), ['path' => ''])->assertForbidden();
+    $this->actingAs($outsider)->postJson(route('domains.files.store', $webDomain), ['path' => 'a.txt', 'content_base64' => 'YQ=='])->assertForbidden();
 });
 
 test('an owner can create a new file, recording an audit event', function () {

@@ -1,12 +1,16 @@
 <?php
 
 use App\Models\Account;
+use App\Models\AccountInvitation;
 use App\Models\Membership;
+use Illuminate\Support\Facades\Notification;
 use Inertia\Testing\AssertableInertia as Assert;
 
-test('an owner can invite and remove a member through the real routes', function () {
+test('an owner can invite, withdraw the invitation and remove a member through the real routes', function () {
+    Notification::fake();
     $account = Account::factory()->create();
     $owner = Membership::factory()->for($account)->owner()->create()->user;
+    $membership = Membership::factory()->for($account)->member()->create();
 
     $this->actingAs($owner)
         ->post(route('accounts.memberships.store', $account), [
@@ -16,15 +20,43 @@ test('an owner can invite and remove a member through the real routes', function
         ])
         ->assertRedirect(route('accounts.show', $account));
 
-    $membership = Membership::whereHas('user', fn ($q) => $q->where('email', 'new-member@example.test'))->sole();
+    $invitation = AccountInvitation::where('email', 'new-member@example.test')->sole();
 
-    expect($membership->account_id)->toBe($account->id);
+    $this->actingAs($owner)
+        ->get(route('accounts.show', $account))
+        ->assertInertia(fn (Assert $page) => $page->where('invitations.0.email', 'new-member@example.test')->missing('invitations.0.token_hash'));
 
+    $this->actingAs($owner)
+        ->delete(route('accounts.invitations.destroy', [$account, $invitation]))
+        ->assertRedirect(route('accounts.show', $account));
     $this->actingAs($owner)
         ->delete(route('accounts.memberships.destroy', [$account, $membership]))
         ->assertRedirect(route('accounts.show', $account));
 
-    expect(Membership::find($membership->id))->toBeNull();
+    expect(AccountInvitation::find($invitation->id))->toBeNull()
+        ->and(Membership::find($membership->id))->toBeNull();
+});
+
+test('a member can leave an account, and only the invitation\'s own account can withdraw it', function () {
+    $account = Account::factory()->create();
+    Membership::factory()->for($account)->owner()->create();
+    $membership = Membership::factory()->for($account)->member()->create();
+    $otherOwner = Membership::factory()->owner()->create();
+    $invitation = AccountInvitation::factory()->for($account)->create();
+
+    $this->actingAs($otherOwner->user)
+        ->delete(route('accounts.invitations.destroy', [$otherOwner->account, $invitation]))
+        ->assertNotFound();
+    $this->actingAs($membership->user)
+        ->delete(route('accounts.invitations.destroy', [$account, $invitation]))
+        ->assertForbidden();
+
+    $this->actingAs($membership->user)
+        ->delete(route('accounts.memberships.destroy', [$account, $membership]))
+        ->assertRedirect(route('dashboard'));
+
+    expect(Membership::find($membership->id))->toBeNull()
+        ->and(AccountInvitation::find($invitation->id))->not->toBeNull();
 });
 
 test('a plain member gets a 403 attempting to invite or remove a member', function () {

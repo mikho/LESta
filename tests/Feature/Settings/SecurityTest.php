@@ -2,6 +2,7 @@
 
 use App\Models\User;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Password;
 use Inertia\Testing\AssertableInertia as Assert;
 use Laravel\Fortify\Features;
 
@@ -122,4 +123,17 @@ test('changing the password invalidates the user other sessions', function () {
         ->withSession(['password_hash_web' => $oldHash])
         ->get(route('profile.edit'))
         ->assertRedirect(route('login'));
+});
+
+test('changing the password cancels a reset link asked for before it', function () {
+    $user = User::factory()->create();
+    $token = Password::broker()->createToken($user);
+
+    $this->actingAs($user)
+        ->withSession(['auth.password_confirmed_at' => time()])
+        ->from(route('security.edit'))
+        ->put(route('user-password.update'), ['current_password' => 'password', 'password' => 'a-new-password-1', 'password_confirmation' => 'a-new-password-1'])
+        ->assertSessionHasNoErrors();
+
+    expect(Password::broker()->tokenExists($user, $token))->toBeFalse();
 });

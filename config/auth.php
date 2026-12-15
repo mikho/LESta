@@ -108,10 +108,23 @@ return [
     |
     | Here you may define the number of seconds before a password confirmation
     | window expires and users are asked to re-enter their password via the
-    | confirmation screen. By default, the timeout lasts for three hours.
+    | confirmation screen. Fifteen minutes: the pages behind it change how a login works.
     |
     */
 
-    'password_timeout' => env('AUTH_PASSWORD_TIMEOUT', 10800),
+    'password_timeout' => env('AUTH_PASSWORD_TIMEOUT', 900),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Two-factor authentication for platform users
+    |--------------------------------------------------------------------------
+    |
+    | A platform user (the provider's staff) must turn two-factor authentication
+    | on. A new one has this many days to do it; after that every page leads to
+    | the security settings until it is on.
+    |
+    */
+
+    'staff_two_factor_grace_days' => (int) env('AUTH_STAFF_TWO_FACTOR_GRACE_DAYS', 7),
 
 ];

@@ -4,6 +4,7 @@ import { AppSidebar } from '@/components/app-sidebar';
 import { AppSidebarHeader } from '@/components/app-sidebar-header';
 import { ImpersonationBanner } from '@/components/impersonation-banner';
 import { LegalFooter } from '@/components/legal-footer';
+import { TwoFactorDeadlineBanner } from '@/components/two-factor-deadline-banner';
 import type { AppLayoutProps } from '@/types';
 
 export default function AppSidebarLayout({
@@ -21,6 +22,7 @@ export default function AppSidebarLayout({
             <AppSidebar />
             <AppContent variant="sidebar" className="min-w-0 overflow-x-clip">
                 <ImpersonationBanner />
+                <TwoFactorDeadlineBanner />
                 <AppSidebarHeader breadcrumbs={breadcrumbs} />
                 <div id="main-content" tabIndex={-1} className="outline-none">
                     {children}

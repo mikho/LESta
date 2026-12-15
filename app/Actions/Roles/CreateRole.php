@@ -17,12 +17,15 @@ use Illuminate\Support\Facades\Gate;
  */
 class CreateRole
 {
+    use GrantsOnlyHeldPermissions;
+
     /**
      * @param  array<string, mixed>  $data  Expected shape: array{name: string, description: string|null, permissions: list<string>}
      */
     public function handle(User $actor, array $data): Role
     {
         Gate::forUser($actor)->authorize('create', Role::class);
+        $this->ensureActorHolds($actor, array_values($data['permissions'] ?? []));
 
         return DB::transaction(function () use ($actor, $data): Role {
             $role = Role::create([

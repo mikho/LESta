@@ -10,7 +10,12 @@ use App\Http\Requests\Settings\TwoFactorAuthenticationRequest;
 use App\Models\User;
 use App\Support\Base64Url;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Password as PasswordBroker;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -48,6 +53,7 @@ class SecurityController extends Controller
             'canManageSignerPasskeys' => Features::canManagePasskeys() && $request->user()->isProviderAdmin(),
             'signerReachable' => $signerPasskeys !== null,
             'passwordRules' => Password::defaults()->toPasswordRulesString(),
+            'sessions' => $this->sessions($request),
         ];
 
         if (Features::canManageTwoFactorAuthentication()) {
@@ -90,8 +96,58 @@ class SecurityController extends Controller
 
         Auth::logoutOtherDevices($request->password);
 
+        // A reset link asked for before the change no longer works.
+        PasswordBroker::deleteToken($request->user());
+
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Password updated.')]);
 
         return back();
+    }
+
+    /**
+     * Sign out every other session of the user: their rows go, and the "remember me" cookies
+     * stop working (this browser's included, its session stays).
+     */
+    public function destroyOtherSessions(Request $request): RedirectResponse
+    {
+        $user = $request->user();
+
+        if (config('session.driver') === 'database') {
+            DB::table((string) config('session.table', 'sessions'))
+                ->where('user_id', $user->id)
+                ->where('id', '!=', $request->session()->getId())
+                ->delete();
+        }
+
+        $user->forceFill(['remember_token' => Str::random(60)])->save();
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Signed out everywhere else.')]);
+
+        return back();
+    }
+
+    /**
+     * Where the user is signed in, newest first; empty when sessions are not kept in the database.
+     *
+     * @return list<array{current: bool, ip_address: string|null, user_agent: string|null, last_active_at: string}>
+     */
+    private function sessions(Request $request): array
+    {
+        if (config('session.driver') !== 'database') {
+            return [];
+        }
+
+        return DB::table((string) config('session.table', 'sessions'))
+            ->where('user_id', $request->user()->id)
+            ->orderByDesc('last_activity')
+            ->limit(50)
+            ->get(['id', 'ip_address', 'user_agent', 'last_activity'])
+            ->map(fn (object $session): array => [
+                'current' => $session->id === $request->session()->getId(),
+                'ip_address' => $session->ip_address,
+                'user_agent' => $session->user_agent === null ? null : mb_substr((string) $session->user_agent, 0, 200),
+                'last_active_at' => Carbon::createFromTimestamp((int) $session->last_activity)->toIso8601String(),
+            ])
+            ->all();
     }
 }

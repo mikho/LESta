@@ -15,12 +15,14 @@ use App\Http\Requests\Accounts\AssignAccountToResellerRequest;
 use App\Http\Requests\Accounts\StoreAccountRequest;
 use App\Http\Requests\Accounts\UpdateAccountRequest;
 use App\Models\Account;
+use App\Models\AccountInvitation;
 use App\Models\Membership;
 use App\Models\Package;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -160,6 +162,17 @@ class AccountController extends Controller
             'canUnsuspendAccount' => Gate::forUser($user)->allows('unsuspend', $account),
             'canDeleteAccount' => Gate::forUser($user)->allows('delete', $account),
             'canInviteMembers' => Gate::forUser($user)->allows('create', [Membership::class, $account]),
+            // Open invitations, for whoever may send and withdraw them.
+            'invitations' => Gate::forUser($user)->allows('create', [Membership::class, $account])
+                ? AccountInvitation::query()->where('account_id', $account->id)->open()->with('role')->latest()->get()
+                    ->map(fn (AccountInvitation $invitation): array => [
+                        'id' => $invitation->id,
+                        'name' => $invitation->name,
+                        'email' => $invitation->email,
+                        'role_name' => $invitation->role->name,
+                        'expires_at' => $invitation->expires_at->toIso8601String(),
+                    ])->all()
+                : [],
             // MembershipPolicy::delete's own owner-or-permission check only depends on the acting
             // user and the account, never on which specific membership row is being removed, so
             // one account-scoped flag correctly represents every row's own real ability.
@@ -282,6 +295,15 @@ class AccountController extends Controller
      */
     public function destroy(Request $request, Account $account): RedirectResponse
     {
+        Gate::authorize('delete', $account);
+
+        // Everything the account has is removed from the nodes too: a session left open, or one
+        // click too many, must not be enough.
+        $request->validate([
+            'confirm_name' => ['required', 'string', Rule::in([$account->name])],
+            'password' => ['required', 'string', 'current_password'],
+        ], ['confirm_name.in' => __('Type the account name exactly as shown to delete it.')]);
+
         app(DeleteAccount::class)->handle($request->user(), $account);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Account deleted.')]);

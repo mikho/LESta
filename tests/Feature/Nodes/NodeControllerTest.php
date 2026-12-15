@@ -393,3 +393,29 @@ test('the edit page says when the operation signer does not answer', function ()
         ->get(route('nodes.edit', $node))
         ->assertInertia(fn (Assert $page) => $page->whereType('signerUnreachableSince', 'string'));
 });
+
+test('a delegated node admin cannot issue an enrollment token, change the hostname or lift a suspension', function () {
+    $node = Node::factory()->create(['hostname' => 'node.example.com', 'suspended_at' => now()]);
+    $delegatedAdmin = User::factory()->create();
+    NodeAdminGrant::factory()->for($delegatedAdmin)->for($node)->create();
+
+    $this->actingAs($delegatedAdmin)->post(route('nodes.enrollment-token', $node))->assertForbidden();
+    $this->actingAs($delegatedAdmin)->post(route('nodes.unsuspend', $node))->assertForbidden();
+    $this->actingAs($delegatedAdmin)
+        ->put(route('nodes.update', $node), ['name' => $node->name, 'hostname' => 'mine.example.com'])
+        ->assertForbidden();
+
+    // The rest of the node stays theirs to edit.
+    $this->actingAs($delegatedAdmin)
+        ->put(route('nodes.update', $node), ['name' => 'renamed', 'hostname' => 'node.example.com'])
+        ->assertSessionHasNoErrors();
+
+    $this->actingAs($delegatedAdmin)
+        ->get(route('nodes.edit', $node))
+        ->assertInertia(fn (Assert $page) => $page->where('can', ['enroll' => false, 'changeHostname' => false, 'unsuspend' => false]));
+
+    expect($node->refresh()->hostname)->toBe('node.example.com')
+        ->and($node->name)->toBe('renamed')
+        ->and($node->suspended_at)->not->toBeNull()
+        ->and($node->enrollment_token_hash)->toBeNull();
+});

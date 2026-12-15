@@ -1139,12 +1139,14 @@ function InstalledServicesSection({ node }: { node: Node }) {
 export default function Edit({
     node,
     canManageAdminGrants,
+    can,
     upgradeHistory,
     signerUnreachableSince,
     awaitingConfirmation,
 }: {
     node: Node;
     canManageAdminGrants: boolean;
+    can: { enroll: boolean; changeHostname: boolean; unsuspend: boolean };
     upgradeHistory: AgentUpgradeHistoryEntry[];
     signerUnreachableSince: string | null;
     awaitingConfirmation: ConfirmOperation[];
@@ -1246,6 +1248,7 @@ export default function Edit({
                                     id="hostname"
                                     name="hostname"
                                     required
+                                    readOnly={!can.changeHostname}
                                     defaultValue={node.hostname}
                                 />
 
@@ -1339,7 +1342,7 @@ export default function Edit({
                         </div>
                     </dl>
 
-                    <IssueEnrollmentTokenDialog node={node} />
+                    {can.enroll && <IssueEnrollmentTokenDialog node={node} />}
                 </div>
 
                 <ToolsAddress node={node} />
@@ -1562,7 +1565,11 @@ export default function Edit({
                         }
                     />
 
-                    {node.suspended_at ? (
+                    {node.suspended_at && !can.unsuspend ? (
+                        <p className="text-sm text-muted-foreground">
+                            Only the provider can unsuspend this node.
+                        </p>
+                    ) : node.suspended_at ? (
                         <Form
                             {...NodeController.unsuspend.form(node)}
                             options={{ preserveScroll: true }}

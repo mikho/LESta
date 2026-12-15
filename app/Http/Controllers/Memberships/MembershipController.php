@@ -7,6 +7,7 @@ use App\Actions\Memberships\RemoveMember;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Memberships\StoreMembershipRequest;
 use App\Models\Account;
+use App\Models\AccountInvitation;
 use App\Models\Membership;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -15,8 +16,8 @@ use Inertia\Inertia;
 class MembershipController extends Controller
 {
     /**
-     * Invite a user to the given account, binding an existing user by email or creating a
-     * brand-new one with a real password-reset link.
+     * Invite an address to the given account. It becomes a member when the invited person
+     * accepts the mailed link.
      */
     public function store(StoreMembershipRequest $request, Account $account): RedirectResponse
     {
@@ -28,7 +29,7 @@ class MembershipController extends Controller
             $request->validated('role'),
         );
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => __('Member invited.')]);
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Invitation sent. It is valid for :days days.', ['days' => AccountInvitation::EXPIRE_DAYS])]);
 
         return to_route('accounts.show', $account);
     }
@@ -39,6 +40,13 @@ class MembershipController extends Controller
     public function destroy(Request $request, Account $account, Membership $membership): RedirectResponse
     {
         app(RemoveMember::class)->handle($request->user(), $membership);
+
+        // Someone who left has no way back into the account's page.
+        if ($membership->user_id === $request->user()->id) {
+            Inertia::flash('toast', ['type' => 'success', 'message' => __('You left :account.', ['account' => $account->name])]);
+
+            return to_route('dashboard');
+        }
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Member removed.')]);
 

@@ -25,6 +25,11 @@ const SELF_SCOPED_ROUTES = [
     'api.v1.user', // the token's own user
     'api.v1.accounts.index', // lists only the accounts the token's user reaches, see AccountController
     'api.v1.operations.show', // only a change this very token made, see OperationController
+    // The signed-in user's own profile, password and sessions; each one reads or changes
+    // $request->user() and nothing else.
+    'profile.edit', 'profile.update', 'profile.destroy', 'profile.export',
+    'profile.email.confirm', // refuses any user but the one the signed link names
+    'security.edit', 'user-password.update', 'sessions.destroy-others',
 ];
 
 function methodSource(ReflectionMethod $method): string
@@ -36,7 +41,7 @@ function methodSource(ReflectionMethod $method): string
 
 function checksAuthorization(string $source): bool
 {
-    return (bool) preg_match('/->authorize\(|Gate::|->can\(|->cannot\(|hasAccountRole|hasAnyAccountMembership|hasPermission/', $source);
+    return (bool) preg_match('/->authorize\(|Gate::|->can\(|->cannot\(|hasAccountRole|hasAnyAccountMembership|hasPermission|isProviderAdmin/', $source);
 }
 
 /** @return list<string> */
@@ -128,7 +133,7 @@ test('every signed-in controller route is authorized by itself or by what it cal
             continue;
         }
 
-        if (in_array($route->getName(), SELF_SCOPED_ROUTES, true) || str_starts_with((string) $route->getName(), 'settings.') || str_starts_with($route->uri(), 'settings')) {
+        if (in_array($route->getName(), SELF_SCOPED_ROUTES, true)) {
             continue;
         }
 

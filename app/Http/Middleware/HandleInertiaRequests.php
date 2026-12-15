@@ -58,6 +58,14 @@ class HandleInertiaRequests extends Middleware
                 // banner every page needs while it's active, and the admin's own name to return
                 // to via App\Actions\Support\StopImpersonation.
                 'impersonating' => $this->impersonating($request),
+                // When a platform user without two-factor authentication must have turned it on
+                // (EnforcesStaffSignIn); null for everyone else.
+                'two_factor_deadline' => $request->user() !== null && EnforcesStaffSignIn::mustSetUp($request->user())
+                    ? [
+                        'at' => ($request->user()->two_factor_grace_until ?? now())->toIso8601String(),
+                        'passed' => ! $request->user()->two_factor_grace_until?->isFuture(),
+                    ]
+                    : null,
                 // Account owners and platform users may create API tokens (ApiTokenPolicy).
                 'can_use_api_tokens' => $request->user()?->can('create', ApiToken::class) ?? false,
                 // Account owners and webhooks.manage holders may manage webhooks (WebhookPolicy).

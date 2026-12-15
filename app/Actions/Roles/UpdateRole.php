@@ -13,6 +13,8 @@ use Illuminate\Validation\ValidationException;
 
 class UpdateRole
 {
+    use GrantsOnlyHeldPermissions;
+
     /**
      * @param  array<string, mixed>  $data  Expected shape: array{name: string, description: string|null, permissions: list<string>}
      */
@@ -38,6 +40,15 @@ class UpdateRole
                 'role' => 'Only platform roles can be edited.',
             ]);
         }
+
+        // Nobody edits a role they hold: that is changing one's own permissions.
+        if ($actor->memberships()->whereNull('account_id')->where('role_id', $role->id)->exists()) {
+            throw ValidationException::withMessages([
+                'role' => __('You cannot edit a role you hold yourself.'),
+            ]);
+        }
+
+        $this->ensureActorHolds($actor, array_values(array_diff($data['permissions'] ?? [], $role->permissions()->pluck('name')->all())));
 
         DB::transaction(function () use ($actor, $role, $data): void {
             $role->update([

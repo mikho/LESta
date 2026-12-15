@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Accounts\AccountController;
+use App\Http\Controllers\Memberships\InvitationController;
 use App\Http\Controllers\Memberships\MembershipController;
 use Illuminate\Support\Facades\Route;
 
@@ -19,6 +20,14 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('accounts/{account}/reseller-candidates', [AccountController::class, 'resellerCandidates'])->name('accounts.reseller-candidates');
     Route::post('accounts/{account}/reseller', [AccountController::class, 'assignReseller'])->name('accounts.reseller.store');
     Route::delete('accounts/{account}/reseller', [AccountController::class, 'unassignReseller'])->name('accounts.reseller.destroy');
-    Route::post('accounts/{account}/memberships', [MembershipController::class, 'store'])->name('accounts.memberships.store');
+    // An invitation sends mail to an address the inviter chooses: twenty an hour is plenty.
+    Route::post('accounts/{account}/memberships', [MembershipController::class, 'store'])->middleware('throttle:20,60')->name('accounts.memberships.store');
+    Route::delete('accounts/{account}/invitations/{invitation}', [InvitationController::class, 'destroy'])->name('accounts.invitations.destroy');
     Route::delete('accounts/{account}/memberships/{membership}', [MembershipController::class, 'destroy'])->name('accounts.memberships.destroy');
+});
+
+// An invitation's mailed link, for a guest (who signs in or sets a password) or a signed-in user.
+Route::middleware('throttle:30,1')->group(function () {
+    Route::get('invitations/{token}', [InvitationController::class, 'show'])->where('token', '[A-Za-z0-9]{64}')->name('invitations.show');
+    Route::post('invitations/{token}', [InvitationController::class, 'accept'])->where('token', '[A-Za-z0-9]{64}')->name('invitations.accept');
 });

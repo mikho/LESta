@@ -4,26 +4,27 @@ namespace App\Actions\Memberships;
 
 use App\Enums\RoleScope;
 use App\Models\Account;
+use App\Models\AccountInvitation;
 use App\Models\AuditEvent;
 use App\Models\Membership;
 use App\Models\Role;
 use App\Models\User;
+use App\Notifications\AccountInvitationNotification;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Invites a user to an account, binding an existing user by email or creating a brand-new one --
- * the exact same bind-or-create-with-reset-link pattern App\Actions\Accounts\CreateAccount's own
- * resolveOwner() already established, just applied to an arbitrary account role instead of always
- * "owner".
+ * Invites an address to an account: an AccountInvitation and a mail with its link. Nobody becomes
+ * a member here and no user is created; that happens when the invited person accepts
+ * (AcceptInvitation). The answer is the same whether or not the address has a user, is a platform
+ * administrator's or is unconfirmed, so inviting tells nothing about who has a login here.
  */
 class InviteMember
 {
-    public function handle(User $actor, Account $account, string $name, string $email, string $roleName): Membership
+    public function handle(User $actor, Account $account, string $name, string $email, string $roleName): AccountInvitation
     {
         Gate::forUser($actor)->authorize('create', [Membership::class, $account]);
 
@@ -39,72 +40,36 @@ class InviteMember
             ]);
         }
 
-        return DB::transaction(function () use ($actor, $account, $name, $email, $roleName): Membership {
-            $user = $this->resolveUser($name, $email);
-
-            if ($user->isPlatformUser()) {
-                throw ValidationException::withMessages([
-                    'email' => 'This email address cannot be invited to the account.',
-                ]);
-            }
-
-            // One membership per user per account, regardless of role: memberships' own DB
-            // constraint is only unique on (user_id, account_id, role_id), which would otherwise
-            // allow the same user to hold two simultaneous roles (e.g. both owner and member) on
-            // the same account -- a confusing state nothing in this app's own UI or authorization
-            // logic is designed to handle, so it is refused here rather than silently allowed.
-            if (Membership::where('user_id', $user->id)->where('account_id', $account->id)->exists()) {
-                throw ValidationException::withMessages([
-                    'email' => 'This user is already a member of this account.',
-                ]);
-            }
-
-            $role = Role::query()->firstOrCreate(['name' => $roleName], ['scope' => RoleScope::Account]);
-
-            $membership = Membership::create([
-                'user_id' => $user->id,
-                'account_id' => $account->id,
-                'role_id' => $role->id,
+        // The inviter sees the member list already, so this one answer reveals nothing new.
+        if (Membership::query()->where('account_id', $account->id)->whereHas('user', fn ($query) => $query->where('email', $email))->exists()) {
+            throw ValidationException::withMessages([
+                'email' => 'This user is already a member of this account.',
             ]);
-
-            AuditEvent::record($membership, 'membership.invited', $actor);
-
-            return $membership;
-        });
-    }
-
-    /**
-     * Binds an existing user by email, or creates a brand-new one with a random, unusable
-     * password and immediately sends them a real password-reset link. Identical to
-     * CreateAccount::resolveOwner() -- duplicated rather than shared, matching this project's own
-     * established "concrete shared lib files only for real cross-cutting infrastructure" scope
-     * (see .install/services/backups/install.sh's own top comment for the same stated
-     * convention in the shell installers).
-     */
-    private function resolveUser(string $name, string $email): User
-    {
-        $user = User::where('email', $email)->first();
-
-        if ($user !== null) {
-            // An address a user changed their profile to is theirs only once they confirm it:
-            // until then it could be someone else's, typed in to be handed this membership.
-            if ($user->email_verified_at === null) {
-                throw ValidationException::withMessages(['email' => __('The owner of :email has not confirmed that address yet. Ask them to confirm it from their profile first.', ['email' => $email])]);
-            }
-
-            return $user;
         }
 
-        $user = User::create([
-            'name' => $name,
-            'email' => $email,
-            'password' => Hash::make(Str::random(40)),
-        ]);
+        $token = Str::random(64);
 
-        $user->forceFill(['email_verified_at' => now()])->save();
+        $invitation = DB::transaction(function () use ($actor, $account, $name, $email, $roleName, $token): AccountInvitation {
+            // Inviting the same address again replaces the earlier link.
+            AccountInvitation::query()->where('account_id', $account->id)->where('email', $email)->whereNull('accepted_at')->delete();
 
-        Password::sendResetLink(['email' => $user->email]);
+            $invitation = AccountInvitation::create([
+                'account_id' => $account->id,
+                'role_id' => Role::query()->firstOrCreate(['name' => $roleName], ['scope' => RoleScope::Account])->id,
+                'invited_by' => $actor->id,
+                'name' => $name,
+                'email' => $email,
+                'token_hash' => AccountInvitation::hashToken($token),
+                'expires_at' => now()->addDays(AccountInvitation::EXPIRE_DAYS),
+            ]);
 
-        return $user;
+            AuditEvent::record($invitation, 'membership.invited', $actor);
+
+            return $invitation;
+        });
+
+        Notification::route('mail', $email)->notify(new AccountInvitationNotification($invitation, $token));
+
+        return $invitation;
     }
 }

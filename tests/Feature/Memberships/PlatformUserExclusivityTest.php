@@ -1,23 +1,24 @@
 <?php
 
 use App\Actions\Accounts\CreateAccount;
-use App\Actions\Memberships\InviteMember;
+use App\Actions\Memberships\AcceptInvitation;
 use App\Models\Account;
+use App\Models\AccountInvitation;
 use App\Models\Membership;
 use App\Models\Package;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Validation\ValidationException;
 
-test('a platform administrator cannot be invited into an account', function () {
-    $account = Account::factory()->create();
-    $owner = Membership::factory()->for($account)->owner()->create()->user;
+test('a platform administrator cannot accept an invitation into an account', function () {
     $admin = Membership::factory()->providerAdmin()->create()->user;
+    $invitation = AccountInvitation::factory()->create(['email' => $admin->email]);
 
-    expect(fn () => app(InviteMember::class)->handle($owner, $account, $admin->name, $admin->email, 'member'))
-        ->toThrow(ValidationException::class, 'This email address cannot be invited to the account.');
+    expect(fn () => app(AcceptInvitation::class)->handle($invitation, $admin))
+        ->toThrow(ValidationException::class, 'A platform administrator cannot be a member of a hosting account.');
 
-    expect(Membership::where('user_id', $admin->id)->whereNotNull('account_id')->exists())->toBeFalse();
+    expect(Membership::where('user_id', $admin->id)->whereNotNull('account_id')->exists())->toBeFalse()
+        ->and($invitation->refresh()->accepted_at)->toBeNull();
 });
 
 test('a platform administrator cannot be made the owner of a new account', function () {
@@ -51,20 +52,16 @@ test('the membership model itself refuses to mix platform and account membership
         ->toThrow(LogicException::class);
 });
 
-test('an address its user has not confirmed is never handed a membership or an account', function () {
-    $account = Account::factory()->create();
-    $owner = Membership::factory()->for($account)->owner()->create()->user;
+test('an address its user has not confirmed is never handed an account', function () {
     $claimed = User::factory()->unverified()->create(['email' => 'victim@example.com']);
     $actor = Membership::factory()->providerAdmin()->create()->user;
 
-    expect(fn () => app(InviteMember::class)->handle($owner, $account, 'Victim', 'victim@example.com', 'member'))
-        ->toThrow(ValidationException::class)
-        ->and(fn () => app(CreateAccount::class)->handle($actor, [
-            'name' => 'Victim Corp',
-            'contact_email' => null,
-            'package_id' => Package::factory()->create()->id,
-            'owner_name' => 'Victim',
-            'owner_email' => 'victim@example.com',
-        ]))->toThrow(ValidationException::class)
+    expect(fn () => app(CreateAccount::class)->handle($actor, [
+        'name' => 'Victim Corp',
+        'contact_email' => null,
+        'package_id' => Package::factory()->create()->id,
+        'owner_name' => 'Victim',
+        'owner_email' => 'victim@example.com',
+    ]))->toThrow(ValidationException::class)
         ->and($claimed->memberships()->exists())->toBeFalse();
 });

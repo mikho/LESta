@@ -2,44 +2,66 @@
 
 use App\Actions\Memberships\InviteMember;
 use App\Models\Account;
+use App\Models\AccountInvitation;
 use App\Models\AuditEvent;
 use App\Models\Membership;
 use App\Models\User;
+use App\Notifications\AccountInvitationNotification;
 use Illuminate\Auth\Access\AuthorizationException;
-use Illuminate\Auth\Notifications\ResetPassword;
+use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
 
-test('an owner can invite an existing user by email, with an audit event', function () {
+beforeEach(fn () => Date::setTestNow(now()->startOfSecond()));
+
+test('an invitation is mailed and makes nobody a member, whether or not the address has a user', function (bool $hasUser) {
     Notification::fake();
 
     $account = Account::factory()->create();
     $owner = Membership::factory()->for($account)->owner()->create()->user;
-    $existingUser = User::factory()->create();
+    $hasUser && User::factory()->create(['email' => 'invited@example.test']);
+    $usersBefore = User::count();
 
-    $membership = app(InviteMember::class)->handle($owner, $account, $existingUser->name, $existingUser->email, 'member');
+    $invitation = app(InviteMember::class)->handle($owner, $account, 'Invited Person', 'invited@example.test', 'member');
 
-    expect($membership->user_id)->toBe($existingUser->id)
-        ->and($membership->account_id)->toBe($account->id)
-        ->and($membership->role->name)->toBe('member')
-        ->and(AuditEvent::where('action', 'membership.invited')->where('auditable_id', $membership->id)->exists())->toBeTrue();
+    expect($invitation->account_id)->toBe($account->id)
+        ->and($invitation->role->name)->toBe('member')
+        ->and($invitation->expires_at->equalTo(now()->addDays(AccountInvitation::EXPIRE_DAYS)))->toBeTrue()
+        ->and(User::count())->toBe($usersBefore)
+        ->and(Membership::where('account_id', $account->id)->count())->toBe(1)
+        ->and(AuditEvent::where('action', 'membership.invited')->where('auditable_id', $invitation->id)->exists())->toBeTrue();
 
-    Notification::assertNothingSent();
+    Notification::assertSentOnDemand(
+        AccountInvitationNotification::class,
+        fn ($notification, array $channels, object $notifiable): bool => $notifiable->routes['mail'] === 'invited@example.test',
+    );
+})->with(['an unknown address' => [false], 'an existing user' => [true]]);
+
+test('the answer is the same for a platform administrator and an unconfirmed address', function () {
+    Notification::fake();
+
+    $account = Account::factory()->create();
+    $owner = Membership::factory()->for($account)->owner()->create()->user;
+    $admin = Membership::factory()->providerAdmin()->create()->user;
+    $unconfirmed = User::factory()->unverified()->create();
+
+    app(InviteMember::class)->handle($owner, $account, 'x', $admin->email, 'member');
+    app(InviteMember::class)->handle($owner, $account, 'x', $unconfirmed->email, 'member');
+
+    expect(AccountInvitation::where('account_id', $account->id)->count())->toBe(2);
 });
 
-test('inviting a brand-new email creates a user with an unusable password and sends a reset link', function () {
+test('inviting the same address again replaces the earlier link', function () {
     Notification::fake();
 
     $account = Account::factory()->create();
     $owner = Membership::factory()->for($account)->owner()->create()->user;
 
-    app(InviteMember::class)->handle($owner, $account, 'New Person', 'new-person@example.test', 'owner');
+    $first = app(InviteMember::class)->handle($owner, $account, 'x', 'again@example.test', 'member');
+    $second = app(InviteMember::class)->handle($owner, $account, 'x', 'again@example.test', 'owner');
 
-    $newUser = User::where('email', 'new-person@example.test')->sole();
-
-    expect($newUser->email_verified_at)->not->toBeNull();
-
-    Notification::assertSentTo($newUser, ResetPassword::class);
+    expect(AccountInvitation::find($first->id))->toBeNull()
+        ->and(AccountInvitation::where('email', 'again@example.test')->sole()->id)->toBe($second->id);
 });
 
 test('inviting a user who is already a member of the account is rejected', function () {

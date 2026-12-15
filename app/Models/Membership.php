@@ -50,6 +50,15 @@ class Membership extends Model
                 throw new LogicException('The platform account has no members.');
             }
         });
+
+        // A new platform user gets a grace period to turn two-factor authentication on
+        // (App\Http\Middleware\EnforcesStaffSignIn).
+        static::created(function (Membership $membership): void {
+            if ($membership->account_id === null) {
+                User::query()->whereKey($membership->user_id)->whereNull('two_factor_grace_until')
+                    ->update(['two_factor_grace_until' => now()->addDays((int) config('auth.staff_two_factor_grace_days', 7))]);
+            }
+        });
     }
 
     /**

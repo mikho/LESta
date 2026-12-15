@@ -13,7 +13,7 @@ use App\Models\User;
  * ability regardless, since hasPermission() only ever consults a platform-scope membership, and a
  * node is platform infrastructure with no account scoping at all.
  *
- * view/update/suspend/unsuspend additionally pass for a user with a real NodeAdminGrant for this
+ * view/update/suspend additionally pass for a user with a real NodeAdminGrant for this
  * specific node (see that model's own doc comment): a real, narrower delegation below full
  * platform admin, infrastructure-only. viewAny/create/delete never consult a grant -- browsing
  * every node on the platform, and adding/removing a node from the fleet, are not delegable.
@@ -50,8 +50,31 @@ class NodePolicy
         return $user->hasPermission('nodes.suspend') || $user->hasNodeAdminGrant($node);
     }
 
+    /**
+     * Lifting a suspension is the provider's alone: a grant holder could otherwise undo the
+     * provider's own suspension of the node.
+     */
     public function unsuspend(User $user, Node $node): bool
     {
-        return $user->hasPermission('nodes.unsuspend') || $user->hasNodeAdminGrant($node);
+        return $user->hasPermission('nodes.unsuspend');
+    }
+
+    /**
+     * Issuing an enrollment token revokes the node's credential and lets whoever holds the token
+     * enroll a machine as this node, which then receives every signed payload (mailbox and
+     * database passwords, backup keys). Never delegable with a grant.
+     */
+    public function enroll(User $user, Node $node): bool
+    {
+        return $user->hasPermission('nodes.update');
+    }
+
+    /**
+     * The hostname is where tenants' one-time Adminer and webmail tokens are posted. Never
+     * delegable with a grant.
+     */
+    public function changeHostname(User $user, Node $node): bool
+    {
+        return $user->hasPermission('nodes.update');
     }
 }

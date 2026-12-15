@@ -4,6 +4,7 @@ export type User = {
     email: string;
     avatar?: string;
     email_verified_at: string | null;
+    pending_email: string | null;
     two_factor_enabled?: boolean;
     created_at: string;
     updated_at: string;
@@ -19,6 +20,7 @@ export type Auth = {
     can_view_audit_log: boolean;
     can_use_webhooks: boolean;
     impersonating: { admin_name: string } | null;
+    two_factor_deadline: { at: string; passed: boolean } | null;
 };
 
 export type Passkey = {

@@ -29,7 +29,7 @@ class FileManagerController extends Controller
      */
     public function index(WebDomain $webDomain): Response
     {
-        Gate::authorize('view', $webDomain);
+        Gate::authorize('viewFiles', $webDomain);
 
         return Inertia::render('files/index', [
             'webDomain' => [
@@ -99,7 +99,8 @@ class FileManagerController extends Controller
      */
     public function operationStatus(WebDomain $webDomain, ProvisioningOperation $operation): JsonResponse
     {
-        Gate::authorize('view', $webDomain);
+        // The log pages poll here too, and a log is any member's to read; a file's content is not.
+        Gate::authorize(array_key_exists('log_kind', $operation->payload ?? []) ? 'view' : 'viewFiles', $webDomain);
 
         if ($operation->provisionable_type !== $webDomain->getMorphClass() || $operation->provisionable_id !== $webDomain->getKey()) {
             throw new NotFoundHttpException;

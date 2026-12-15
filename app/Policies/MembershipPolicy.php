@@ -23,9 +23,14 @@ class MembershipPolicy
         return $this->isAccountOwner($user, $membership) || $user->hasPermission('memberships.update');
     }
 
+    /**
+     * A member may always leave an account themselves (RemoveMember keeps the last owner).
+     */
     public function delete(User $user, Membership $membership): bool
     {
-        return $this->isAccountOwner($user, $membership) || $user->hasPermission('memberships.delete');
+        return $this->isAccountOwner($user, $membership)
+            || $user->hasPermission('memberships.delete')
+            || ($membership->account_id !== null && $membership->user_id === $user->id);
     }
 
     /**

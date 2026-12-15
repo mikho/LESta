@@ -12,6 +12,8 @@ The rest of the December 2026 security audit, package by package.
 2. Give the panel its own user and PHP pool, once, as root from the panel's checkout: `sudo .install/scripts/install-panel-user.sh --apply --nginx-vhost <the panel's nginx server file>`. It creates the user `lesta-panel`, gives it `.env` and `storage/`, writes the pool on `/run/php/lesta-panel.sock`, points the nginx file at it, moves the queue worker and the scheduler's crontab line to the new user, runs `install-signer.sh` again and disables the PHP version's stock `www` pool when nothing uses it. Without `--nginx-vhost` it prints the `fastcgi_pass` line to change by hand. Take a snapshot or an escrow file first.
 3. From now on run artisan as the new user: `sudo -u lesta-panel php artisan ...`.
 4. `install-signer.sh --apply` installs the new signer (it is run by step 2; run it yourself if you skip step 2).
+5. Run the migrations: `sudo -u lesta-panel php artisan migrate --force` (invitations, pending email addresses, the two-factor grace date).
+6. Tell your staff: two-factor authentication becomes mandatory for platform users 7 days after the migration (`AUTH_STAFF_TWO_FACTOR_GRACE_DAYS`).
 
 ### Security
 
@@ -23,6 +25,19 @@ The rest of the December 2026 security audit, package by package.
 - The private disk no longer has a file-serving route (`serve` off); nothing used it
 - Models that decrypt a secret hide it from serialization (mail and database passwords, backup key, ACME account key, signed hand-out)
 - `WebDomain::resolveDnsZone()` only finds a zone of the domain's own account
+
+### Sign-in and permissions
+
+- **Invitations.** Inviting someone to an account no longer adds them at once or creates a login. It mails a link that works once, for 7 days; the person joins when they accept it, signed in with that address or by choosing a password. Open invitations are listed and can be withdrawn. The answer is the same for every address. A member can leave an account. 20 invitations an hour per user
+- **Two-factor authentication is mandatory for platform users**, after a grace period of 7 days. "Remember me" is not honoured for them. The security page lists sessions and can sign out the others
+- A new email address takes effect only when the link mailed to it is opened; until then the old one stays. Before, the change was immediate and could park a login on someone else's address. The route is limited to 6 a minute
+- A role editor can grant only permissions they hold, and cannot edit a role they hold. Before, `roles.update` alone was every permission
+- A node admin grant no longer allows issuing an enrollment token, changing the node's hostname or lifting a suspension. The first of these let a grant holder receive every customer password sent to the node
+- Only an account owner reads a site's files. A plain member could open `wp-config.php` through the file manager
+- While signed in as a customer, staff can no longer invite members, open webmail or Adminer, download backups or export personal data. An impersonation does not survive the administrator's own password change, and logging out ends it properly
+- Deleting an account in the panel asks for its name and your password
+- Limits: the two-factor challenge also has an hourly limit (20), sign-in also has a limit per address across clients (60 an hour), password confirmation is limited to 6 a minute and lasts 15 minutes (was 3 hours), the passkey limit is keyed on the client address
+- A password reset removes the user's API tokens; a password change cancels a pending reset link
 
 ### Fixes
 

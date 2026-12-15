@@ -106,8 +106,36 @@ test('while signed in as a customer, the account security settings, tokens and w
     $this->patch(route('profile.update'), ['name' => 'x', 'email' => 'taken-over@example.com'])->assertForbidden();
     $this->put(route('user-password.update'), [])->assertForbidden();
     $this->post(route('two-factor.enable'))->assertForbidden();
+    $this->get(route('profile.export'))->assertForbidden();
+    $this->post(route('accounts.memberships.store', Account::query()->firstOrFail()), ['name' => 'x', 'email' => 'x@example.com', 'role' => 'owner'])->assertForbidden();
 
     $this->get(route('dashboard'))->assertOk();
+});
+
+test('stopping after the admin changed their password signs the session out', function () {
+    $membership = Membership::factory()->owner()->create();
+    $admin = Membership::factory()->providerAdmin()->create()->user;
+
+    $this->actingAs($admin)->post(route('impersonation.store', $membership), ['reason' => 'support ticket #123']);
+    $admin->forceFill(['password' => 'a-new-password-1'])->save();
+
+    $this->delete(route('impersonation.destroy'));
+
+    $this->assertGuest();
+    expect(AuditEvent::where('action', 'impersonation.ended')->exists())->toBeTrue();
+});
+
+test('logging out while signed in as a customer ends the impersonation and keeps the customer\'s remembered devices', function () {
+    $membership = Membership::factory()->owner()->create();
+    $membership->user->forceFill(['remember_token' => 'customer-remember-token'])->save();
+    $admin = Membership::factory()->providerAdmin()->create()->user;
+
+    $this->actingAs($admin)->post(route('impersonation.store', $membership), ['reason' => 'support ticket #123']);
+    $this->post(route('logout'));
+
+    $this->assertGuest();
+    expect(AuditEvent::where('action', 'impersonation.ended')->exists())->toBeTrue()
+        ->and($membership->user->refresh()->remember_token)->toBe('customer-remember-token');
 });
 
 test('the admin password confirmation does not carry over into the customer session', function () {

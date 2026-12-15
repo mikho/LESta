@@ -1,11 +1,13 @@
 import { Form, Head, Link, router, usePage } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 import AccountController from '@/actions/App/Http/Controllers/Accounts/AccountController';
+import InvitationController from '@/actions/App/Http/Controllers/Memberships/InvitationController';
 import MembershipController from '@/actions/App/Http/Controllers/Memberships/MembershipController';
 import ImpersonationController from '@/actions/App/Http/Controllers/Support/ImpersonationController';
 import { ConfirmActionDialog } from '@/components/confirm-action-dialog';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
+import PasswordInput from '@/components/password-input';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -28,7 +30,12 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import accounts from '@/routes/accounts';
 import usage from '@/routes/usage';
-import type { Account, AccountMembership, AccountPackage } from '@/types';
+import type {
+    Account,
+    AccountInvitation,
+    AccountMembership,
+    AccountPackage,
+} from '@/types';
 
 /**
  * A real session swap (App\Actions\Support\StartImpersonation), not the read-only support view
@@ -195,6 +202,7 @@ export default function Show({
     canUnsuspendAccount,
     canDeleteAccount,
     canInviteMembers,
+    invitations,
     canRemoveMembers,
     canImpersonate,
 }: {
@@ -207,9 +215,15 @@ export default function Show({
     canUnsuspendAccount: boolean;
     canDeleteAccount: boolean;
     canInviteMembers: boolean;
+    invitations: AccountInvitation[];
     canRemoveMembers: boolean;
     canImpersonate: boolean;
 }) {
+    const { auth } = usePage().props;
+    const ownMembership = account.memberships?.find(
+        (membership) => membership.user_id === auth.user.id,
+    );
+
     return (
         <>
             <Head title={account.name} />
@@ -487,6 +501,75 @@ export default function Show({
                             </tbody>
                         </table>
                     </div>
+
+                    {ownMembership && (
+                        <ConfirmActionDialog
+                            form={MembershipController.destroy.form([
+                                account,
+                                ownMembership,
+                            ])}
+                            title={`Leave ${account.name}?`}
+                            description="You lose access to this account and everything in it. An owner can invite you again."
+                            confirmLabel="Leave account"
+                            confirmTestId="confirm-leave-account-button"
+                            destructive
+                            trigger={
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    data-test="leave-account-button"
+                                >
+                                    Leave this account
+                                </Button>
+                            }
+                        />
+                    )}
+
+                    {invitations.length > 0 && (
+                        <div className="space-y-2">
+                            <p className="text-sm font-medium">
+                                Invitations not accepted yet
+                            </p>
+                            <ul className="divide-y rounded-xl border border-sidebar-border/70 text-sm dark:border-sidebar-border">
+                                {invitations.map((invitation) => (
+                                    <li
+                                        key={invitation.id}
+                                        className="flex flex-wrap items-center justify-between gap-2 px-4 py-2"
+                                    >
+                                        <span>
+                                            {invitation.name}{' '}
+                                            <span className="text-muted-foreground">
+                                                {invitation.email},{' '}
+                                                {invitation.role_name}, valid
+                                                until{' '}
+                                                {new Date(
+                                                    invitation.expires_at,
+                                                ).toLocaleDateString()}
+                                            </span>
+                                        </span>
+                                        <Form
+                                            {...InvitationController.destroy.form(
+                                                [account, invitation],
+                                            )}
+                                            options={{ preserveScroll: true }}
+                                        >
+                                            {({ processing }) => (
+                                                <Button
+                                                    type="submit"
+                                                    variant="outline"
+                                                    size="sm"
+                                                    disabled={processing}
+                                                    data-test="withdraw-invitation-button"
+                                                >
+                                                    Withdraw
+                                                </Button>
+                                            )}
+                                        </Form>
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    )}
 
                     {canInviteMembers && (
                         <Form
@@ -778,6 +861,41 @@ export default function Show({
                                     >
                                         {({ processing, errors }) => (
                                             <>
+                                                <div className="grid gap-2">
+                                                    <Label htmlFor="confirm_name">
+                                                        Type the account name,{' '}
+                                                        {account.name}
+                                                    </Label>
+                                                    <Input
+                                                        id="confirm_name"
+                                                        name="confirm_name"
+                                                        autoComplete="off"
+                                                        required
+                                                    />
+                                                    <InputError
+                                                        message={
+                                                            errors.confirm_name
+                                                        }
+                                                    />
+                                                </div>
+
+                                                <div className="my-4 grid gap-2">
+                                                    <Label htmlFor="delete_password">
+                                                        Your password
+                                                    </Label>
+                                                    <PasswordInput
+                                                        id="delete_password"
+                                                        name="password"
+                                                        autoComplete="current-password"
+                                                        required
+                                                    />
+                                                    <InputError
+                                                        message={
+                                                            errors.password
+                                                        }
+                                                    />
+                                                </div>
+
                                                 <InputError
                                                     message={errors.account}
                                                 />

@@ -13,7 +13,7 @@ LESta has no single "admin" flag. Access is built from a few independent pieces 
 - **Account membership** (`owner` or `member`, scoped to one account). This is the tenant/customer side, covered in the separate **User Guide**, not this document.
 - **Reseller.** An account can be marked as managing other accounts. A user with an `owner` membership on the reseller account automatically gets the same access to every account it manages, with no separate grant needed. See Chapter 4.
 
-**Custom platform-scope roles**: `Roles` in the sidebar (`/roles`) lets you create a role narrower than "everything" — a name, description, and a checkbox per permission from the full catalog (`App\Models\Permission::CATALOG`). This is separate from `provider_admin` itself, which stays the fixed, always-everything foundational role and is never editable or deletable through this screen. Assign a custom role to a user the same way any platform-scope membership is assigned (a membership with no `account_id`).
+**Custom platform-scope roles**: `Roles` in the sidebar (`/roles`) lets you create a role narrower than "everything" — a name, description, and a checkbox per permission from the full catalog (`App\Models\Permission::CATALOG`). This is separate from `provider_admin` itself, which stays the fixed, always-everything foundational role and is never editable or deletable through this screen. Assign a custom role to a user the same way any platform-scope membership is assigned (a membership with no `account_id`). Whoever edits roles can only hand out permissions they hold themselves, and nobody edits a role they hold: otherwise `roles.update` alone would be every permission. A permission a role already has may stay when someone without it edits the role.
 
 ---
 
@@ -21,7 +21,7 @@ LESta has no single "admin" flag. Access is built from a few independent pieces 
 
 - **Log in** at `/login` with email and password. There is no public self-registration — only an administrator can create a new login (Chapter 3), and there is no "forgot my account exists" recovery path other than someone with database access checking directly.
 - **Forgot password**: the "Forgot your password?" link on the login page sends a reset email (real password-reset flow, not a stub).
-- **Two-factor authentication and passkeys**: `Settings → Security` (`/settings/security`) lets you enable 2FA (with recovery codes) and register passkeys, independent of your role.
+- **Two-factor authentication and passkeys**: `Settings → Security` (`/settings/security`) lets you enable 2FA (with recovery codes) and register passkeys. **For a platform user two-factor authentication is mandatory.** A new platform user, and every existing one at the upgrade to 1.0.104, has 7 days (`AUTH_STAFF_TWO_FACTOR_GRACE_DAYS`); a banner shows the date. After that every page leads to the security settings until it is on. "Remember me" is not honoured for platform users. The same page lists your sessions, with **Sign out everywhere else**.
 - **Profile**: `Settings → Profile` (`/settings/profile`) — name, email, and account deletion (deletes your own login, not any hosting account).
 - **Appearance**: `Settings → Appearance` — light/dark/system theme, cosmetic only.
 - **API tokens**: `Settings → API tokens`: tokens for your own scripts. As a platform user you can also give a token the **Platform administration** abilities. See the **API Guide**.
@@ -71,11 +71,11 @@ None of these require the account to have zero resources first; delete cascades 
 
 ### Members
 
-Still on `/accounts/{account}`, under **Members**: invite a new person (name, email, role — member or owner) or remove an existing one. This is the same screen and same ability an account owner has for their own account (see the User Guide) — an admin with the `memberships.create`/`memberships.delete` permission can do it for any account, not just their own.
+Still on `/accounts/{account}`, under **Members**: invite a person (name, email, role, member or owner), withdraw an invitation that is not accepted yet, or remove a member. An invitation is a mailed link that works once for 7 days; the person becomes a member only when they accept it, and no login is created before that (see the User Guide). This is the same screen and ability an account owner has for their own account; an admin with the `memberships.create`/`memberships.delete` permission can do it for any account. At most 20 invitations an hour can be sent by one user.
 
 ### Supporting a customer directly (impersonation)
 
-Next to each member, with the `memberships.impersonate` permission: **Impersonate**. This asks for a short reason, then signs you in as that person for real — not the read-only support view above, an actual session swap, so you see exactly what they see and can act as them. A persistent banner appears on every page for as long as this is active, naming who you're really are, with a **Return to admin** button to end it. Starting and stopping is always recorded in the audit log. You can't impersonate another admin's platform-level login this way — only a real account membership is a valid target.
+Next to each member, with the `memberships.impersonate` permission: **Impersonate**. This asks for a short reason, then signs you in as that person for real — not the read-only support view above, an actual session swap, so you see exactly what they see and can act as them. A persistent banner appears on every page for as long as this is active, naming who you're really are, with a **Return to admin** button to end it. Starting and stopping is always recorded in the audit log. You can't impersonate another admin's platform-level login this way — only a real account membership is a valid target. While signed in as a customer you cannot change how they sign in, invite members, open their webmail or Adminer, download their backups or export their personal data. If you change your own password in another browser meanwhile, **Return to admin** signs this session out instead. Logging out ends the impersonation first (it is recorded) and then logs you out, not the customer's remembered devices.
 
 ---
 
@@ -217,7 +217,7 @@ A failed probe (a unit still starting, say) is sent again, up to three probes, w
 
 **Upgrading to agent 1.0.103**: update the panel first (`composer install --no-dev`, `npm ci`, `npm run build`, `php artisan optimize:clear`, restart the queue worker), then run the same agent-daemon installer command once on each node, then the Adminer and webmail installers where a node has them (`./.install/scripts/install-selected.sh --apply --yes --services adminer,webmail --mail-hostname <mail host>`), then `php artisan lesta:nodes:resync-web-domains` on the panel, which from this version sends each site's PHP pool again too. The installer now writes the unit of every applier instance the node has again, the backup one included. From 1.0.103 the agent refuses an upgrade from the panel (`applier_units_outdated`) while any sandboxed applier unit on the node may still write the agent's folder; the installer run is what clears it. The resync gives every PHP site its own temp folder and every Apache site the new `.htaccess` rules described below. Two settings changed on the panel, see "The panel's host name and proxies" in Chapter 9.
 
-**Upgrading to agent 1.0.104**: update the panel, then give it its own user and PHP pool, once (Chapter 9, "The panel's own user"). Nodes need nothing for this version's panel changes.
+**Upgrading to agent 1.0.104**: update the panel, then give it its own user and PHP pool, once (Chapter 9, "The panel's own user"). Nodes need nothing for this version's panel changes. Run the migrations (`sudo -u lesta-panel php artisan migrate --force`). Platform users without two-factor authentication get 7 days from the migration to turn it on.
 
 Nodes on agent 1.0.100 or older verify upgrades with the browser-held upgrade key that 1.0.101 removed, so the panel cannot upgrade them. Run an installer on them once from an updated checkout (Installation Guide, Chapter 3). That installs 1.0.101, pins the release keys and removes `/etc/lesta/agent/upgrade-public-key`. A node installed from a checkout whose `.install/pins/release-keys` is empty pins nothing and refuses upgrades from the panel until it is run again from a checkout that lists a key.
 
@@ -260,7 +260,7 @@ The release key is an Ed25519 key that never touches the panel host or CI. It is
 
 ### Node admin delegation
 
-Further down the same page, **Node admins** (only visible if you can manage this): grant a user (by email) full admin of this one node — they can manage it, its capabilities, and suspend it, but never reach any tenant's domains/mail/databases hosted on it. Only a platform admin can grant or revoke this; a delegated node admin can never grant further node admins themselves, nor confirm an operation with a passkey.
+Further down the same page, **Node admins** (only visible if you can manage this): grant a user (by email) full admin of this one node — they can manage it, its capabilities, and suspend it, but never reach any tenant's domains/mail/databases hosted on it. Only a platform admin can grant or revoke this; a delegated node admin can never grant further node admins themselves, nor confirm an operation with a passkey. Three things stay with the provider (the `nodes.update` and `nodes.unsuspend` permissions) because they reach beyond the node: issuing an enrollment token (whoever holds it can enroll a machine as this node and then receives every password and key sent to it), changing the hostname (where customers' one-time webmail and Adminer tokens are posted), and lifting a suspension.
 
 ### Orphaned account identities
 

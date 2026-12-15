@@ -2,8 +2,9 @@
 
 use App\Models\Membership;
 use App\Models\User;
-use Illuminate\Auth\Notifications\VerifyEmail;
+use App\Notifications\ConfirmEmailChangeNotification;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\URL;
 
 test('profile page is displayed', function () {
     $user = User::factory()->create();
@@ -33,10 +34,43 @@ test('profile information can be updated', function () {
 
     $user->refresh();
 
+    // The old address stays until the link mailed to the new one is opened.
     expect($user->name)->toBe('Test User');
-    expect($user->email)->toBe('test@example.com');
-    expect($user->email_verified_at)->toBeNull();
-    Notification::assertSentTo($user, VerifyEmail::class);
+    expect($user->email)->not->toBe('test@example.com');
+    expect($user->pending_email)->toBe('test@example.com');
+    expect($user->email_verified_at)->not->toBeNull();
+    Notification::assertSentOnDemand(
+        ConfirmEmailChangeNotification::class,
+        fn ($notification, array $channels, object $notifiable): bool => $notifiable->routes['mail'] === 'test@example.com',
+    );
+});
+
+test('the new address is taken only by its signed link, opened by the same user', function () {
+    $user = User::factory()->create(['pending_email' => 'new@example.com']);
+    $link = fn (User $for, string $email): string => URL::temporarySignedRoute('profile.email.confirm', now()->addHour(), ['user' => $for->id, 'hash' => sha1($email)]);
+
+    $this->actingAs($user)->get(route('profile.email.confirm', ['user' => $user->id, 'hash' => sha1('new@example.com')]))->assertForbidden();
+    $this->actingAs($user)->get($link($user, 'other@example.com'))->assertForbidden();
+    $this->actingAs(User::factory()->create())->get($link($user, 'new@example.com'))->assertForbidden();
+    expect($user->refresh()->pending_email)->toBe('new@example.com');
+
+    $this->actingAs($user)->get($link($user, 'new@example.com'))->assertRedirect(route('profile.edit'));
+
+    expect($user->refresh()->email)->toBe('new@example.com')
+        ->and($user->pending_email)->toBeNull()
+        ->and($user->email_verified_at)->not->toBeNull();
+});
+
+test('an address someone else took in the meantime is not taken over', function () {
+    $user = User::factory()->create(['pending_email' => 'taken@example.com']);
+    User::factory()->create(['email' => 'taken@example.com']);
+    $email = $user->email;
+
+    $this->actingAs($user)
+        ->get(URL::temporarySignedRoute('profile.email.confirm', now()->addHour(), ['user' => $user->id, 'hash' => sha1('taken@example.com')]))
+        ->assertRedirect(route('profile.edit'));
+
+    expect($user->refresh()->email)->toBe($email)->and($user->pending_email)->toBeNull();
 });
 
 test('a new email address needs the current password', function (?string $password) {

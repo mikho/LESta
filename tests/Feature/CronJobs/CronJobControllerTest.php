@@ -144,3 +144,19 @@ test('destroying a cron job redirects to the index', function () {
 
     expect(CronJob::find($cronJob->id))->toBeNull();
 });
+
+test('an outsider and a plain member can change nothing about a cron job', function (string $who) {
+    [$account] = actingAsOwnerWithCronCapableAccount();
+    $cronJob = CronJob::factory()->for($account)->create(['command' => 'echo original']);
+    $user = $who === 'member'
+        ? Membership::factory()->for($account)->member()->create()->user
+        : Membership::factory()->owner()->create()->user;
+
+    $this->actingAs($user)->get(route('cron-jobs.edit', $cronJob))->assertForbidden();
+    $this->actingAs($user)->put(route('cron-jobs.update', $cronJob), ['command' => 'echo taken-over'])->assertForbidden();
+    $this->actingAs($user)->post(route('cron-jobs.suspend', $cronJob))->assertForbidden();
+    $this->actingAs($user)->delete(route('cron-jobs.destroy', $cronJob))->assertForbidden();
+
+    expect($cronJob->refresh()->command)->toBe('echo original')
+        ->and($cronJob->suspended_at)->toBeNull();
+})->with(['member', 'outsider']);

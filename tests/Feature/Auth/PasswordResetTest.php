@@ -1,5 +1,7 @@
 <?php
 
+use App\Actions\Fortify\ResetUserPassword;
+use App\Models\ApiToken;
 use App\Models\User;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Support\Facades\Notification;
@@ -122,4 +124,13 @@ test('submitting a reset is rate limited', function () {
         'password' => 'newpassword123',
         'password_confirmation' => 'newpassword123',
     ])->assertStatus(429);
+});
+
+test('a password reset revokes the API tokens made before it', function () {
+    $user = User::factory()->create();
+    ApiToken::factory()->for($user)->create();
+
+    app(ResetUserPassword::class)->reset($user, ['password' => 'a-new-password-1', 'password_confirmation' => 'a-new-password-1']);
+
+    expect($user->apiTokens()->count())->toBe(0);
 });

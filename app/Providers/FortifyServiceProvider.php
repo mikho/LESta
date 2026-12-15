@@ -85,20 +85,23 @@ class FortifyServiceProvider extends ServiceProvider
      */
     private function configureRateLimiting(): void
     {
+        // Five guesses a minute alone is 7200 a day against a six-digit code: the hourly limit
+        // makes that 480.
         RateLimiter::for('two-factor', function (Request $request) {
-            return Limit::perMinute(5)->by($request->session()->get('login.id'));
+            $login = (string) $request->session()->get('login.id');
+
+            return [Limit::perMinute(5)->by($login), Limit::perHour(20)->by('hour|'.$login)];
         });
 
+        // By address and client, and by address alone: guesses spread over many clients still
+        // meet a limit. Sixty an hour is far above what a person mistypes.
         RateLimiter::for('login', function (Request $request) {
-            $throttleKey = Str::transliterate(Str::lower($request->input(Fortify::username())).'|'.$request->ip());
+            $email = Str::transliterate(Str::lower((string) $request->input(Fortify::username())));
 
-            return Limit::perMinute(5)->by($throttleKey);
+            return [Limit::perMinute(5)->by($email.'|'.$request->ip()), Limit::perHour(60)->by('email|'.$email)];
         });
 
-        RateLimiter::for('passkeys', function (Request $request) {
-            return Limit::perMinute(10)->by(
-                ($request->input('credential.id') ?: $request->session()->getId()).'|'.$request->ip(),
-            );
-        });
+        // By client address only: nothing the caller sends chooses the key.
+        RateLimiter::for('passkeys', fn (Request $request) => Limit::perMinute(10)->by((string) $request->ip()));
     }
 }

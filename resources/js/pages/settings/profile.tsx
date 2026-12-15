@@ -111,6 +111,17 @@ export default function Profile({ status }: { status?: string }) {
                                 </div>
                             )}
 
+                            {auth.user.pending_email && (
+                                <p
+                                    className="-mt-4 text-sm text-muted-foreground"
+                                    data-test="pending-email"
+                                >
+                                    Waiting for you to open the link we sent to{' '}
+                                    {auth.user.pending_email}. Until then{' '}
+                                    {auth.user.email} stays your address.
+                                </p>
+                            )}
+
                             {auth.user.email_verified_at === null && (
                                 <div>
                                     <p className="-mt-4 text-sm text-muted-foreground">

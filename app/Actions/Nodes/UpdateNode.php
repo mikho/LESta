@@ -17,6 +17,10 @@ class UpdateNode
     {
         Gate::forUser($actor)->authorize('update', $node);
 
+        if (($data['hostname'] ?? $node->hostname) !== $node->hostname) {
+            Gate::forUser($actor)->authorize('changeHostname', $node);
+        }
+
         DB::transaction(function () use ($actor, $node, $data): void {
             $node->fill([
                 'name' => $data['name'] ?? $node->name,

@@ -35,7 +35,7 @@ test('a platform role without nodes.update cannot update a node, even though it 
         ->and(Gate::forUser($limitedAdmin)->allows('delete', $node))->toBeFalse();
 });
 
-test('a delegated node admin can view/update/suspend/unsuspend only their own granted node, never create or delete one', function () {
+test('a delegated node admin can view, update and suspend only their own granted node, never create, delete, unsuspend, enroll or rename one', function () {
     $node = Node::factory()->create();
     $otherNode = Node::factory()->create();
     $delegatedAdmin = User::factory()->create();
@@ -44,7 +44,9 @@ test('a delegated node admin can view/update/suspend/unsuspend only their own gr
     expect(Gate::forUser($delegatedAdmin)->allows('view', $node))->toBeTrue()
         ->and(Gate::forUser($delegatedAdmin)->allows('update', $node))->toBeTrue()
         ->and(Gate::forUser($delegatedAdmin)->allows('suspend', $node))->toBeTrue()
-        ->and(Gate::forUser($delegatedAdmin)->allows('unsuspend', $node))->toBeTrue()
+        ->and(Gate::forUser($delegatedAdmin)->allows('unsuspend', $node))->toBeFalse()
+        ->and(Gate::forUser($delegatedAdmin)->allows('enroll', $node))->toBeFalse()
+        ->and(Gate::forUser($delegatedAdmin)->allows('changeHostname', $node))->toBeFalse()
         ->and(Gate::forUser($delegatedAdmin)->allows('create', Node::class))->toBeFalse()
         ->and(Gate::forUser($delegatedAdmin)->allows('delete', $node))->toBeFalse()
         ->and(Gate::forUser($delegatedAdmin)->allows('view', $otherNode))->toBeFalse()

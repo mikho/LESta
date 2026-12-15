@@ -13,7 +13,7 @@ class IssueNodeEnrollmentToken
 {
     public function handle(User $actor, Node $node): string
     {
-        Gate::forUser($actor)->authorize('update', $node);
+        Gate::forUser($actor)->authorize('enroll', $node);
 
         return DB::transaction(function () use ($actor, $node): string {
             // Node::issueEnrollmentToken() unconditionally revokes any existing

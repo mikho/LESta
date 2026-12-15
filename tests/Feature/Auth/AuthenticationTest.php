@@ -75,3 +75,17 @@ test('users are rate limited', function () {
 
     $response->assertTooManyRequests();
 });
+
+test('guesses at one address from many clients meet the hourly limit', function () {
+    $user = User::factory()->create();
+
+    foreach (range(1, 60) as $client) {
+        $this->withServerVariables(['REMOTE_ADDR' => '10.1.'.intdiv($client, 250).'.'.($client % 250)])
+            ->post(route('login.store'), ['email' => $user->email, 'password' => 'wrong'])
+            ->assertSessionHasErrors('email');
+    }
+
+    $this->withServerVariables(['REMOTE_ADDR' => '10.9.9.9'])
+        ->post(route('login.store'), ['email' => $user->email, 'password' => 'password'])
+        ->assertTooManyRequests();
+});

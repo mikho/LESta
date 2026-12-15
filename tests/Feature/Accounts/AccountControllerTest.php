@@ -163,11 +163,26 @@ test('a provider admin can delete an account', function () {
     $id = $account->id;
 
     $this->actingAs($admin)
-        ->delete(route('accounts.destroy', $account))
+        ->delete(route('accounts.destroy', $account), ['confirm_name' => $account->name, 'password' => 'password'])
         ->assertRedirect(route('accounts.index'));
 
     expect(Account::find($id))->toBeNull();
 });
+
+test('deleting an account needs its name typed and the password', function (array $input, string $error) {
+    $admin = Membership::factory()->providerAdmin()->create()->user;
+    $account = Account::factory()->create(['name' => 'Acme Hosting']);
+
+    $this->actingAs($admin)
+        ->delete(route('accounts.destroy', $account), $input)
+        ->assertSessionHasErrors($error);
+
+    expect($account->fresh())->not->toBeNull();
+})->with([
+    'nothing sent' => [[], 'confirm_name'],
+    'another name' => [['confirm_name' => 'acme hosting', 'password' => 'password'], 'confirm_name'],
+    'a wrong password' => [['confirm_name' => 'Acme Hosting', 'password' => 'wrong'], 'password'],
+]);
 
 test('a non-admin cannot reach the create-account form or submit it', function () {
     $user = User::factory()->create();

@@ -12,7 +12,12 @@ Route::middleware(['auth'])->group(function () {
     Route::redirect('settings', '/settings/profile');
 
     Route::get('settings/profile', [ProfileController::class, 'edit'])->name('profile.edit');
-    Route::patch('settings/profile', [ProfileController::class, 'update'])->name('profile.update');
+    // An address change mails a link to an address the user types: six a minute is plenty.
+    Route::patch('settings/profile', [ProfileController::class, 'update'])->middleware('throttle:6,1')->name('profile.update');
+    Route::get('settings/profile/email/{user}/{hash}', [ProfileController::class, 'confirmEmail'])
+        ->whereNumber('user')
+        ->middleware(['signed', 'throttle:6,1'])
+        ->name('profile.email.confirm');
 });
 
 Route::middleware(['auth', 'verified'])->group(function () {
@@ -39,6 +44,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::put('settings/password', [SecurityController::class, 'update'])
         ->middleware('throttle:6,1')
         ->name('user-password.update');
+
+    Route::delete('settings/sessions', [SecurityController::class, 'destroyOtherSessions'])
+        ->middleware([RequirePassword::class, 'throttle:6,1'])
+        ->name('sessions.destroy-others');
 
     Route::inertia('settings/appearance', 'settings/appearance')->name('appearance.edit');
 

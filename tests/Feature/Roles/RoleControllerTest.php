@@ -5,6 +5,7 @@ use App\Models\Membership;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\User;
+use Illuminate\Support\Collection;
 use Inertia\Testing\AssertableInertia as Assert;
 
 test('a guest is redirected to login', function () {
@@ -123,4 +124,47 @@ test('an account role such as owner can be neither renamed nor deleted', functio
         ->assertSessionHasErrors('role');
 
     expect($owner->refresh()->name)->toBe('owner');
+});
+
+/**
+ * @param  list<string>  $names
+ */
+function permissionIds(array $names): Collection
+{
+    return collect($names)->map(fn (string $name): int => Permission::query()->firstOrCreate(['name' => $name])->id);
+}
+
+test('a role editor cannot grant a permission they do not hold, on create or update', function () {
+    $editorRole = Role::factory()->create(['scope' => RoleScope::Platform]);
+    $editorRole->permissions()->sync(permissionIds(['roles.view_any', 'roles.create', 'roles.update', 'packages.view']));
+    $editor = Membership::factory()->create(['account_id' => null, 'role_id' => $editorRole->id])->user;
+    $other = Role::factory()->create(['scope' => RoleScope::Platform]);
+    $other->permissions()->sync(permissionIds(['accounts.delete', 'memberships.impersonate'])->take(1));
+
+    $this->actingAs($editor)
+        ->post(route('roles.store'), ['name' => 'escalated', 'permissions' => ['packages.view', 'memberships.impersonate']])
+        ->assertSessionHasErrors('permissions');
+    $this->actingAs($editor)
+        ->put(route('roles.update', $other), ['name' => $other->name, 'permissions' => ['accounts.delete', 'memberships.impersonate']])
+        ->assertSessionHasErrors('permissions');
+
+    // What the role already had may stay, and what the editor holds may be added.
+    $this->actingAs($editor)
+        ->put(route('roles.update', $other), ['name' => $other->name, 'permissions' => ['accounts.delete', 'packages.view']])
+        ->assertSessionHasNoErrors();
+
+    expect(Role::where('name', 'escalated')->exists())->toBeFalse()
+        ->and($other->refresh()->permissions->pluck('name')->sort()->values()->all())->toBe(['accounts.delete', 'packages.view']);
+});
+
+test('nobody edits a role they hold themselves', function () {
+    $editorRole = Role::factory()->create(['scope' => RoleScope::Platform]);
+    $editorRole->permissions()->sync(permissionIds(['roles.view_any', 'roles.update']));
+    $editor = Membership::factory()->create(['account_id' => null, 'role_id' => $editorRole->id])->user;
+
+    $this->actingAs($editor)
+        ->put(route('roles.update', $editorRole), ['name' => $editorRole->name, 'permissions' => ['roles.view_any']])
+        ->assertSessionHasErrors('role');
+
+    expect($editorRole->refresh()->permissions)->toHaveCount(2);
 });
