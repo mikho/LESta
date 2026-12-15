@@ -37,7 +37,7 @@ class RemoveMember
                 }
             }
 
-            AuditEvent::record($membership, 'membership.removed', $actor);
+            AuditEvent::record($membership, 'membership.removed', $actor, null, ['user_id' => $membership->user_id, 'email' => $membership->user->email, 'role' => $membership->role->name]);
 
             // Webhooks the member created stop delivering: they would otherwise keep sending the
             // account's events to an address chosen by someone who no longer has access.

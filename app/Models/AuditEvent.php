@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
@@ -118,9 +119,37 @@ class AuditEvent extends Model
 
             $event->account_id ??= $event->resolveAccountId();
 
-            $event->previous_hash = static::query()->orderByDesc('id')->value('hash');
+            // Where the change came from, for a change made in a web or API request (a route is
+            // set), never for the scheduler or the queue.
+            if (request()->route() !== null) {
+                $event->ip_address ??= request()->ip();
+                $event->user_agent ??= request()->userAgent() === null ? null : mb_substr((string) request()->userAgent(), 0, 500);
+            }
+
+            // The chain head is locked until the transaction save() opened commits, so two writes
+            // at the same moment cannot take the same parent.
+            $event->previous_hash = DB::table('audit_chain_head')->where('id', 1)->lockForUpdate()->value('hash');
             $event->hash = $event->chainHash($event->previous_hash);
         });
+
+        static::created(function (self $event): void {
+            DB::table('audit_chain_head')->where('id', 1)->update(['hash' => $event->hash]);
+        });
+    }
+
+    /**
+     * A new event is written inside a transaction, so the lock its creating hook takes on the chain
+     * head holds until the row and the new head are both stored.
+     *
+     * @param  array<string, mixed>  $options
+     */
+    public function save(array $options = []): bool
+    {
+        if ($this->exists) {
+            return parent::save($options);
+        }
+
+        return DB::transaction(fn (): bool => parent::save($options));
     }
 
     /**
@@ -165,8 +194,8 @@ class AuditEvent extends Model
 
     /**
      * The row's hash in the chain, from the previous row's hash and this row's own fields. Shared
-     * with audit:verify-chain. The API token id is part of it only when set, so rows written before
-     * the column existed still verify.
+     * with audit:verify-chain. The API token id, the source address and the user agent are part of it
+     * only when set, so rows written before they were recorded still verify.
      */
     public function chainHash(?string $previousHash): string
     {
@@ -183,6 +212,14 @@ class AuditEvent extends Model
 
         if ($this->api_token_id !== null) {
             $fields[] = 'api_token:'.$this->api_token_id;
+        }
+
+        if ($this->ip_address !== null) {
+            $fields[] = 'ip:'.$this->ip_address;
+        }
+
+        if ($this->user_agent !== null) {
+            $fields[] = 'ua:'.$this->user_agent;
         }
 
         return hash('sha256', implode('|', $fields));

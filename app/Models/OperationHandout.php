@@ -53,7 +53,7 @@ class OperationHandout extends Model
     {
         return [
             'expires_at' => 'datetime',
-            'signed' => 'array',
+            'signed' => 'encrypted:array',
             'delivered_at' => 'datetime',
         ];
     }

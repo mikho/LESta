@@ -40,7 +40,7 @@ class CreateRole
 
             $role->permissions()->sync($permissionIds);
 
-            AuditEvent::record($role, 'role.created', $actor);
+            AuditEvent::record($role, 'role.created', $actor, null, ['name' => $role->name, 'permissions' => array_values($data['permissions'] ?? [])]);
 
             return $role;
         });

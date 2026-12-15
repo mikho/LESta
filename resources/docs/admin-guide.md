@@ -26,7 +26,7 @@ LESta has no single "admin" flag. Access is built from a few independent pieces 
 - **Appearance**: `Settings → Appearance` — light/dark/system theme, cosmetic only.
 - **API tokens**: `Settings → API tokens`: tokens for your own scripts. As a platform user you can also give a token the **Platform administration** abilities. See the **API Guide**.
 - **Webhooks**: `Settings → Webhooks`. With the `webhooks.manage` permission you can add **platform-wide** webhooks, which receive the events of every account and whole-node backups; account owners add their own account's. See the API Guide's webhooks chapter.
-- **Audit log**: `Audit log` in the sidebar. With `audit_events.view_any` you see every event on the platform, with the account, the person, how it was made (panel, which API token, or the platform itself) and the address it came from; filter by account id, action and how. Customers see their own accounts' events, with staff shown only as "Platform administrator". `php artisan audit:verify-chain` checks that no entry was changed or removed.
+- **Audit log**: `Audit log` in the sidebar. With `audit_events.view_any` you see every event on the platform, with the account, the person, how it was made (panel, which API token, or the platform itself) and the address it came from; filter by account id, action and how. Customers see their own accounts' events, with staff shown only as "Platform administrator". The log also holds sign-ins, failed sign-ins (for an address that has a login), lockouts, sign-outs, password changes and resets, two-factor and passkey changes, email changes and data exports, as `auth.*` and `user.*` events about the user; role and membership events say what changed. Events made in a web or API request carry the client's address and browser, in clear. `php artisan audit:verify-chain` checks that no entry was changed, removed from the middle or cut off the end; run it after restoring a database and when you suspect tampering.
 
 ### The dashboard
 
@@ -366,6 +366,25 @@ server {
 ```
 
 `TRUSTED_PROXIES` is empty by default (it was `127.0.0.1,::1`). nginx with FastCGI on the same host needs none. On a host that also serves customer sites, their PHP and cron jobs run on the loopback address and could otherwise present any client address to the login throttle. Set `TRUSTED_PROXIES` to the proxy's own address only when a separate reverse proxy sits in front of the panel. `X-Forwarded-Host` is never believed.
+
+### Retention
+
+The scheduler removes old rows every day. The times are in `.env`; the privacy page shows them to customers, so it follows what you set.
+
+| Setting | Default | What it removes |
+| --- | --- | --- |
+| `RETENTION_OPERATION_DATA_HOURS` | 24 | What a finished operation read back from a node: file contents opened in the file manager, log lines. The operation row stays. |
+| `RETENTION_OPERATIONS_DAYS` | 90 | Finished operations. The newest operation of a resource that still exists is kept, because the resource's status is read from it. |
+| `RETENTION_CRON_EXECUTIONS_DAYS` | 30 | Cron job runs and their output. |
+| `RETENTION_AUDIT_EVENTS_DAYS` | 730 | Audit events, from the old end. The hash of the last removed event is kept as the chain's anchor, so `audit:verify-chain` still proves the rest. |
+| `RETENTION_ACCESS_TOKENS_DAYS` | 1 | Expired Adminer and webmail hand-off tokens. |
+| `RETENTION_FAILED_JOBS_DAYS` | 30 | Failed queue jobs. |
+
+Expired password reset tokens are cleared daily as well. The commands are `provisioning:prune`, `audit:prune`, `model:prune`, `queue:prune-failed` and `auth:clear-resets`; all can be run by hand. The first run after the upgrade removes everything older than the times above at once: on a panel with years of cron output, run `sudo -u lesta-panel php artisan model:prune --model='App\Models\CronJobExecution'` by hand at a quiet time.
+
+What a node reads back, and a passkey-confirmed signature (which carries the signed payload), are stored encrypted with `APP_KEY`. `lesta:reencrypt-secrets` covers both.
+
+Deleting an account also deletes the login of every member who has no other account and no node grant. The person deleting the account keeps theirs.
 
 ### Escrowing the secrets
 

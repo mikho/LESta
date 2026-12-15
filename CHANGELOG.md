@@ -12,7 +12,7 @@ The rest of the December 2026 security audit, package by package.
 2. Give the panel its own user and PHP pool, once, as root from the panel's checkout: `sudo .install/scripts/install-panel-user.sh --apply --nginx-vhost <the panel's nginx server file>`. It creates the user `lesta-panel`, gives it `.env` and `storage/`, writes the pool on `/run/php/lesta-panel.sock`, points the nginx file at it, moves the queue worker and the scheduler's crontab line to the new user, runs `install-signer.sh` again and disables the PHP version's stock `www` pool when nothing uses it. Without `--nginx-vhost` it prints the `fastcgi_pass` line to change by hand. Take a snapshot or an escrow file first.
 3. From now on run artisan as the new user: `sudo -u lesta-panel php artisan ...`.
 4. `install-signer.sh --apply` installs the new signer (it is run by step 2; run it yourself if you skip step 2).
-5. Run the migrations: `sudo -u lesta-panel php artisan migrate --force` (invitations, pending email addresses, the two-factor grace date, mail domain verification). Mail domains that exist already stay on and are marked verified; look through them once.
+5. Run the migrations: `sudo -u lesta-panel php artisan migrate --force` (invitations, pending email addresses, the two-factor grace date, mail domain verification). Mail domains that exist already stay on and are marked verified; look through them once. The migration that encrypts read-back data re-writes every operation row that has data; on a large panel it takes a while.
 6. Tell your staff: two-factor authentication becomes mandatory for platform users 7 days after the migration (`AUTH_STAFF_TWO_FACTOR_GRACE_DAYS`).
 7. The panel host needs outbound HTTPS to the resolver in `DOMAIN_VERIFICATION_RESOLVER` (Cloudflare's DNS over HTTPS by default), to check mail domains' TXT records.
 
@@ -46,6 +46,15 @@ The rest of the December 2026 security audit, package by package.
 - Public suffixes (`co.uk`, `com.au` and others, `RESERVED_DOMAIN_NAMES`) cannot be added as a web domain, mail domain or DNS zone. Before, the account that added one blocked every name under it
 - Requests that claim a domain name run one at a time, so two accounts cannot take the same name in two tables at the same moment
 - The limits on redirects per domain, IP rules per account and mailing lists per domain lock the parent row, so parallel requests cannot pass them
+
+### Audit log, privacy and retention
+
+- **The audit log's hash chain no longer forks.** Each write locks a one-row chain head, so two changes at the same moment cannot take the same parent. `audit:verify-chain` also notices events cut off the end of the log
+- **The audit log records where a change came from** (address and browser, for web and API requests; both are part of the row's hash) **and sign-in events**: sign-in, failed sign-in, lockout, sign-out, password change and reset, two-factor and passkey changes, email change, data export. Role events say which permissions were added and removed; membership events name the person and the role. Before, the columns existed and the privacy page said they were filled, but nothing set them
+- **A mail to the user** when their password, address, two-factor setting or a passkey changes. An address change is mailed to the old address
+- **Encrypted at rest:** what a node reads back (file contents opened in the file manager, web log lines) and passkey-confirmed signatures, which carry the signed payload. The migration re-writes existing rows
+- **Retention** (`RETENTION_*`, see the admin guide): read-back data is cleared after 24 hours, operations after 90 days (the newest of a living resource stays), cron runs after 30 days, audit events after 2 years (the chain keeps an anchor and still verifies), hand-off tokens after 1 day, failed jobs after 30 days, expired reset tokens daily. Before, none of these was ever removed
+- Deleting an account deletes the logins of members who have no other account. Deleting a login removes its sessions on every device. The data export adds sessions and the events about the login. The privacy page states the real retention times, from the configuration
 
 ### Fixes
 

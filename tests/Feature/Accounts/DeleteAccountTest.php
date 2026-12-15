@@ -11,7 +11,9 @@ use App\Models\Node;
 use App\Models\NodeCapability;
 use App\Models\ProvisioningOperation;
 use App\Models\TenantDatabase;
+use App\Models\User;
 use App\Models\WebDomain;
+use Illuminate\Support\Facades\DB;
 
 test('deleting a suspended account force-unsuspends then deletes as one action', function () {
     $account = Account::factory()->suspended()->create();
@@ -82,4 +84,29 @@ test('deleting an account records the removal of its sealed backups and tells th
         ->and($backupDelete?->capability)->toBe('backup.encrypted-artifacts.v1')
         ->and($backupDelete?->payload)->toBe(['artifact_path' => $backup->artifact_path])
         ->and($identityDelete?->payload)->toMatchArray(['username' => 'lesta-t'.$account->id, 'purge_data' => true]);
+});
+
+test('deleting an account deletes the logins that had no other account, and only those', function () {
+    $admin = Membership::factory()->providerAdmin()->create()->user;
+    $account = Account::factory()->create();
+    $onlyHere = Membership::factory()->for($account)->create()->user;
+    $elsewhereToo = Membership::factory()->for($account)->create()->user;
+    Membership::factory()->for(Account::factory())->for($elsewhereToo)->create();
+    DB::table('sessions')->insert(['id' => 'gone', 'user_id' => $onlyHere->id, 'payload' => '', 'last_activity' => now()->timestamp]);
+
+    app(DeleteAccount::class)->handle($admin, $account);
+
+    expect(User::find($onlyHere->id))->toBeNull()
+        ->and(User::find($elsewhereToo->id))->not->toBeNull()
+        ->and(DB::table('sessions')->where('user_id', $onlyHere->id)->count())->toBe(0)
+        ->and(AuditEvent::query()->where('action', 'user.deleted')->sole()->metadata)->toBe(['reason' => 'account_deleted']);
+});
+
+test('an owner who deletes their own account keeps their login', function () {
+    $account = Account::factory()->create();
+    $owner = Membership::factory()->for($account)->owner()->create()->user;
+
+    app(DeleteAccount::class)->handle($owner, $account);
+
+    expect(User::find($owner->id))->not->toBeNull();
 });

@@ -6,6 +6,9 @@ use App\Models\ApiToken;
 use App\Models\AuditEvent;
 use App\Models\User;
 use App\Models\Webhook;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Everything the panel holds about a person (the right of access). Secrets are left out: the
@@ -57,17 +60,37 @@ class ExportUserData
                 'description' => $webhook->description,
                 'created_at' => $webhook->created_at?->toIso8601String(),
             ])->all(),
-            'audit_events_as_actor' => AuditEvent::query()
-                ->where('actor_type', $user->getMorphClass())
-                ->where('actor_id', $user->getKey())
-                ->orderBy('id')
-                ->get()
-                ->map(fn (AuditEvent $event): array => [
-                    'action' => $event->action,
-                    'at' => $event->created_at?->toIso8601String(),
-                    'ip_address' => $event->ip_address,
-                    'user_agent' => $event->user_agent,
+            'sessions' => DB::table((string) config('session.table', 'sessions'))
+                ->where('user_id', $user->getKey())
+                ->orderByDesc('last_activity')
+                ->get(['ip_address', 'user_agent', 'last_activity'])
+                ->map(fn (object $session): array => [
+                    'ip_address' => $session->ip_address,
+                    'user_agent' => $session->user_agent,
+                    'last_active_at' => Carbon::createFromTimestamp((int) $session->last_activity)->toIso8601String(),
                 ])->all(),
+            'audit_events_as_actor' => $this->events(AuditEvent::query()
+                ->where('actor_type', $user->getMorphClass())
+                ->where('actor_id', $user->getKey())),
+            // What happened to the login itself (sign-ins, security changes), whoever did it.
+            'audit_events_about_you' => $this->events(AuditEvent::query()
+                ->where('auditable_type', $user->getMorphClass())
+                ->where('auditable_id', $user->getKey())),
         ];
+    }
+
+    /**
+     * @param  Builder<AuditEvent>  $query
+     * @return list<array<string, mixed>>
+     */
+    private function events(Builder $query): array
+    {
+        return array_values($query->orderBy('id')->get()->map(fn (AuditEvent $event): array => [
+            'action' => $event->action,
+            'at' => $event->created_at?->toIso8601String(),
+            'ip_address' => $event->ip_address,
+            'user_agent' => $event->user_agent,
+            'detail' => $event->metadata,
+        ])->all());
     }
 }

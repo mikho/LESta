@@ -6,7 +6,12 @@ use Illuminate\Support\Facades\Route;
 
 Route::inertia('/', 'welcome')->name('home');
 
-Route::inertia('privacy', 'legal/privacy')->name('legal.privacy');
+Route::inertia('privacy', 'legal/privacy', ['retention' => [
+    'audit_events_days' => (int) config('retention.audit_events_days'),
+    'operations_days' => (int) config('retention.operations_days'),
+    'operation_data_hours' => (int) config('retention.operation_data_hours'),
+    'cron_executions_days' => (int) config('retention.cron_executions_days'),
+]])->name('legal.privacy');
 Route::inertia('terms', 'legal/terms')->name('legal.terms');
 Route::inertia('cookies', 'legal/cookies')->name('legal.cookies');
 

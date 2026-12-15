@@ -51,6 +51,8 @@ class UpdateRole
         $this->ensureActorHolds($actor, array_values(array_diff($data['permissions'] ?? [], $role->permissions()->pluck('name')->all())));
 
         DB::transaction(function () use ($actor, $role, $data): void {
+            $before = ['name' => $role->name, 'permissions' => $role->permissions()->orderBy('name')->pluck('name')->all()];
+
             $role->update([
                 'name' => $data['name'],
                 'description' => $data['description'] ?? null,
@@ -62,7 +64,13 @@ class UpdateRole
 
             $role->permissions()->sync($permissionIds);
 
-            AuditEvent::record($role, 'role.updated', $actor);
+            $after = $role->permissions()->orderBy('name')->pluck('name')->all();
+
+            AuditEvent::record($role, 'role.updated', $actor, null, [
+                'name' => ['from' => $before['name'], 'to' => $role->name],
+                'permissions_added' => array_values(array_diff($after, $before['permissions'])),
+                'permissions_removed' => array_values(array_diff($before['permissions'], $after)),
+            ]);
         });
     }
 }

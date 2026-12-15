@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\AuditEvent;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Walks audit_events in insertion order, recomputing each row's own hash from its real stored
@@ -33,7 +34,9 @@ class VerifyAuditChain extends Command
 
     public function handle(): int
     {
-        $previousHash = null;
+        // The chain starts at the hash of the last event retention removed (null if none was).
+        $head = DB::table('audit_chain_head')->where('id', 1)->first();
+        $previousHash = $head?->anchor_hash;
         $checked = 0;
         $brokenAt = null;
 
@@ -57,6 +60,13 @@ class VerifyAuditChain extends Command
 
         if ($brokenAt !== null) {
             $this->error("Audit chain broken at audit_events.id={$brokenAt} (checked {$checked} row(s) before stopping). This row, or one before it, was altered or removed after it was first written.");
+
+            return self::FAILURE;
+        }
+
+        // The newest event must be the one the head names, or the end of the log was cut off.
+        if ($head === null || $head->hash !== $previousHash) {
+            $this->error("Audit chain head does not match the newest event (checked {$checked} row(s)). Events were removed from the end of the log, or the head row was changed.");
 
             return self::FAILURE;
         }

@@ -9,6 +9,7 @@ use App\Http\Requests\Settings\PasswordUpdateRequest;
 use App\Http\Requests\Settings\TwoFactorAuthenticationRequest;
 use App\Models\User;
 use App\Support\Base64Url;
+use App\Support\SecurityLog;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -99,6 +100,8 @@ class SecurityController extends Controller
         // A reset link asked for before the change no longer works.
         PasswordBroker::deleteToken($request->user());
 
+        SecurityLog::record($request->user(), 'auth.password_changed', null, __('Your password was changed.'));
+
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Password updated.')]);
 
         return back();
@@ -120,6 +123,8 @@ class SecurityController extends Controller
         }
 
         $user->forceFill(['remember_token' => Str::random(60)])->save();
+
+        SecurityLog::record($user, 'auth.other_sessions_signed_out');
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Signed out everywhere else.')]);
 

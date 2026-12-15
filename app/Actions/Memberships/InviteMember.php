@@ -63,7 +63,7 @@ class InviteMember
                 'expires_at' => now()->addDays(AccountInvitation::EXPIRE_DAYS),
             ]);
 
-            AuditEvent::record($invitation, 'membership.invited', $actor);
+            AuditEvent::record($invitation, 'membership.invited', $actor, null, ['email' => $email, 'role' => $roleName]);
 
             return $invitation;
         });

@@ -45,7 +45,7 @@ class AcceptInvitation
 
             $invitation->update(['accepted_at' => now()]);
 
-            AuditEvent::record($membership, 'membership.accepted', $user);
+            AuditEvent::record($membership, 'membership.accepted', $user, null, ['user_id' => $user->id, 'email' => $user->email, 'role' => $membership->role->name, 'invited_by' => $invitation->invited_by]);
 
             return $membership;
         });

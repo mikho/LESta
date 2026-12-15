@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Laravel\Fortify\Contracts\PasskeyUser;
 use Laravel\Fortify\PasskeyAuthenticatable;
 use Laravel\Fortify\TwoFactorAuthenticatable;
@@ -74,6 +75,17 @@ class User extends Authenticatable implements PasskeyUser
     public function apiTokens(): HasMany
     {
         return $this->hasMany(ApiToken::class);
+    }
+
+    /**
+     * A deleted user's sessions go with them, on every device (the sessions table has no foreign
+     * key to users).
+     */
+    protected static function booted(): void
+    {
+        static::deleting(function (self $user): void {
+            DB::table((string) config('session.table', 'sessions'))->where('user_id', $user->getKey())->delete();
+        });
     }
 
     /**

@@ -40,7 +40,7 @@ class DeleteRole
         }
 
         DB::transaction(function () use ($actor, $role): void {
-            AuditEvent::record($role, 'role.deleted', $actor);
+            AuditEvent::record($role, 'role.deleted', $actor, null, ['name' => $role->name, 'permissions' => $role->permissions()->orderBy('name')->pluck('name')->all()]);
 
             $role->delete();
         });

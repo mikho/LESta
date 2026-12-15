@@ -10,6 +10,7 @@ use App\Http\Requests\Settings\ProfileUpdateRequest;
 use App\Models\AuditEvent;
 use App\Models\User;
 use App\Notifications\ConfirmEmailChangeNotification;
+use App\Support\SecurityLog;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -48,6 +49,8 @@ class ProfileController extends Controller
 
             Notification::route('mail', $email)->notify(new ConfirmEmailChangeNotification($user));
 
+            SecurityLog::record($user, 'user.email_change_requested', ['to' => $email]);
+
             Inertia::flash('toast', ['type' => 'success', 'message' => __('Profile updated. Open the link we sent to :email to start using that address.', ['email' => $email])]);
 
             return to_route('profile.edit');
@@ -79,7 +82,12 @@ class ProfileController extends Controller
             return to_route('profile.edit');
         }
 
+        $previous = $current->email;
+
         $current->forceFill(['email' => $pending, 'pending_email' => null, 'email_verified_at' => now()])->save();
+
+        // The mail goes to the address that was replaced: its owner is the one who must know.
+        SecurityLog::record($current, 'user.email_changed', ['from' => $previous, 'to' => $pending], __('The email address of your login was changed to :email.', ['email' => $pending]), $previous);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Your email address is now :email.', ['email' => $pending])]);
 
@@ -117,6 +125,8 @@ class ProfileController extends Controller
     public function export(Request $request, ExportUserData $export): StreamedResponse
     {
         $data = $export->handle($request->user());
+
+        SecurityLog::record($request->user(), 'user.data_exported');
 
         return response()->streamDownload(
             fn () => print json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),

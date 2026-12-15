@@ -81,9 +81,25 @@ class DeleteAccount
                 $identity->delete();
             });
 
-            AuditEvent::record($account, 'account.deleted', $actor);
+            AuditEvent::record($account, 'account.deleted', $actor, null, ['name' => $account->name]);
+
+            $memberIds = $account->memberships()->pluck('user_id');
 
             $account->delete();
+
+            // A login that belonged only to this account has nothing left to sign in to, and its
+            // name and address are not ours to keep. Whoever is deleting the account keeps theirs,
+            // and deletes it from their profile page when they want to.
+            User::query()
+                ->whereIn('id', $memberIds)
+                ->whereKeyNot($actor->id)
+                ->whereDoesntHave('memberships')
+                ->whereDoesntHave('nodeAdminGrants')
+                ->get()
+                ->each(function (User $user) use ($actor): void {
+                    AuditEvent::record($user, 'user.deleted', $actor, null, ['reason' => 'account_deleted']);
+                    $user->delete();
+                });
         });
     }
 }

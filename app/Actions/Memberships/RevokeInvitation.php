@@ -19,7 +19,7 @@ class RevokeInvitation
         Gate::forUser($actor)->authorize('create', [Membership::class, $invitation->account]);
 
         DB::transaction(function () use ($actor, $invitation): void {
-            AuditEvent::record($invitation, 'membership.invitation_revoked', $actor);
+            AuditEvent::record($invitation, 'membership.invitation_revoked', $actor, null, ['email' => $invitation->email]);
 
             $invitation->delete();
         });

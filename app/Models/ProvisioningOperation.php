@@ -75,7 +75,8 @@ class ProvisioningOperation extends Model
             // text for why a native JSON column can't hold an encrypted value.
             'payload' => 'encrypted:array',
             'errors' => 'array',
-            'data' => 'array',
+            // What the node read back: file contents, log lines with visitor addresses.
+            'data' => 'encrypted:array',
             'issued_at' => 'datetime',
             'deadline' => 'datetime',
             'dispatched_at' => 'datetime',

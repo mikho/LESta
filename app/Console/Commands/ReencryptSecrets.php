@@ -7,6 +7,7 @@ use App\Models\AccountBackupDestination;
 use App\Models\AcmeAccount;
 use App\Models\Backup;
 use App\Models\MailAccount;
+use App\Models\OperationHandout;
 use App\Models\ProvisioningOperation;
 use App\Models\TenantDatabase;
 use App\Models\User;
@@ -41,6 +42,7 @@ class ReencryptSecrets extends Command
         AcmeAccount::class,
         Backup::class,
         MailAccount::class,
+        OperationHandout::class,
         ProvisioningOperation::class,
         TenantDatabase::class,
         Webhook::class,

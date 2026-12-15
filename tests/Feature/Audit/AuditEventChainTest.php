@@ -85,3 +85,57 @@ test('record without an actor or correlation id writes a system event with a fre
         ->and(Str::isUuid($event->correlation_id))->toBeTrue()
         ->and($event->metadata)->toBeNull();
 });
+
+test('a new event takes the chain head as its parent and becomes the head', function () {
+    DB::table('audit_chain_head')->where('id', 1)->update(['hash' => str_repeat('a', 64)]);
+
+    $event = AuditEvent::record(User::factory()->create(), 'user.tested', null);
+
+    expect($event->previous_hash)->toBe(str_repeat('a', 64))
+        ->and(DB::table('audit_chain_head')->where('id', 1)->value('hash'))->toBe($event->hash);
+});
+
+test('cutting events off the end of the log is detected', function () {
+    $user = User::factory()->create();
+    AuditEvent::record($user, 'user.first', null);
+    $last = AuditEvent::record($user, 'user.second', null);
+
+    DB::table('audit_events')->where('id', $last->id)->delete();
+
+    $this->artisan('audit:verify-chain')->assertFailed();
+});
+
+test('retention removes old events and the rest still verifies', function () {
+    $user = User::factory()->create();
+    $old = AuditEvent::record($user, 'user.old', null);
+    DB::table('audit_events')->where('id', $old->id)->update(['created_at' => now()->subDays(731)]);
+    $kept = AuditEvent::record($user, 'user.kept', null);
+
+    $this->artisan('audit:prune')->assertSuccessful();
+
+    expect(AuditEvent::query()->pluck('id')->all())->toBe([$kept->id])
+        ->and(DB::table('audit_chain_head')->where('id', 1)->value('anchor_hash'))->toBe($old->hash);
+
+    $this->artisan('audit:verify-chain')->assertSuccessful();
+});
+
+test('an event from a web request carries the source address and browser, in the hash', function () {
+    $user = User::factory()->create();
+
+    $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.9'])
+        ->withHeader('User-Agent', 'TestBrowser/1.0')
+        ->post(route('login.store'), ['email' => $user->email, 'password' => 'password']);
+
+    $event = AuditEvent::query()->where('action', 'auth.login')->sole();
+
+    expect($event->ip_address)->toBe('203.0.113.9')
+        ->and($event->user_agent)->toBe('TestBrowser/1.0');
+
+    DB::table('audit_events')->where('id', $event->id)->update(['ip_address' => '198.51.100.1']);
+
+    $this->artisan('audit:verify-chain')->assertFailed();
+});
+
+test('an event written outside a request has no source address', function () {
+    expect(AuditEvent::record(User::factory()->create(), 'user.tested', null)->ip_address)->toBeNull();
+});

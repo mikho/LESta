@@ -2,7 +2,14 @@ import { Link, usePage } from '@inertiajs/react';
 import LegalLayout, { Controller } from '@/layouts/legal-layout';
 import { edit } from '@/routes/profile';
 
-export default function Privacy() {
+type Retention = {
+    audit_events_days: number;
+    operations_days: number;
+    operation_data_hours: number;
+    cron_executions_days: number;
+};
+
+export default function Privacy({ retention }: { retention: Retention }) {
     const { legal } = usePage().props;
 
     return (
@@ -37,7 +44,8 @@ export default function Privacy() {
                     <tr>
                         <td>
                             Audit records: who did what, when, from which IP
-                            address and browser
+                            address and browser, including sign-ins, failed
+                            sign-ins and security changes
                         </td>
                         <td>Security, accountability and fault finding</td>
                         <td>Legitimate interest (security)</td>
@@ -76,17 +84,33 @@ export default function Privacy() {
                 hosting provider (the reseller or administrator of your account)
                 can see your account data. We do not sell personal data.
                 Transactional emails (sign-in verification, password reset,
-                invitations) are sent through the mail service configured for
-                this panel.
+                invitations, notices of security changes) are sent through the
+                mail service configured for this panel.
             </p>
 
             <h2>How long we keep it</h2>
             <p>
-                Account data is kept while your account exists and deleted when
-                you delete it. Audit records are kept for security and tamper
-                evidence and can remain after deletion; they then identify you
-                only by an internal number. Backups expire according to the
-                retention of your package.
+                Hosting data is kept while the hosting account exists. When a
+                hosting account is deleted, its domains, mailboxes, databases,
+                files and backups on our servers are deleted with it, and so is
+                the login of every member who has no other account here. When
+                you delete your own login, your sessions, passkeys and API
+                tokens go with it.
+            </p>
+            <p>
+                Some records are kept for a fixed time and then removed
+                automatically: audit records (who did what, when, from which IP
+                address and browser, including sign-ins) for{' '}
+                {retention.audit_events_days} days; the record of each change
+                sent to a server for {retention.operations_days} days; file
+                contents and log lines you opened in the panel for{' '}
+                {retention.operation_data_hours} hours; the output of scheduled
+                jobs for {retention.cron_executions_days} days. Audit records
+                can remain after a login is deleted; they then identify the
+                person by an internal number, and by the email address where an
+                event recorded one (an invitation, a removed member, a changed
+                address). Backups of whole servers expire according to the
+                provider's own retention.
             </p>
 
             <h2>Your rights</h2>
