@@ -221,7 +221,7 @@ func postCronExecutions(client *http.Client, cfg Config, credential string, batc
 	}
 	defer resp.Body.Close()
 
-	respBody, _ := io.ReadAll(resp.Body)
+	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, maxAckBody))
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("cron-executions request returned status %d: %s", resp.StatusCode, string(respBody))

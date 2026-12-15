@@ -111,3 +111,11 @@ type Config struct {
 	// zero or negative falls back to a hardcoded 2 seconds.
 	FileOpsPollInterval time.Duration
 }
+
+// What the daemon reads of a panel response at most. An acknowledgement is a few bytes. A hand-out
+// carries up to ten signed operations, each with a payload of a few megabytes at most (a file the
+// file manager uploads).
+const (
+	maxAckBody     = 1 << 20
+	maxHandoutBody = 128 << 20
+)

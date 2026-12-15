@@ -15,6 +15,10 @@ func (c *PhpFpmCapability) reload(ctx context.Context, version string) error {
 	unit := "php" + version + "-fpm"
 
 	cmd := c.cfg.command(ctx, "systemctl", "reload", unit)
+	if len(c.cfg.ServiceCommand) > 0 {
+		cmd = exec.CommandContext(ctx, c.cfg.ServiceCommand[0], append(c.cfg.ServiceCommand[1:], "reload", unit)...) //nolint:gosec // fixed command, version-validated unit
+	}
+
 	if len(c.cfg.ReloadCommand) > 0 {
 		cmd = exec.CommandContext(ctx, c.cfg.ReloadCommand[0], c.cfg.ReloadCommand[1:]...)
 	}
@@ -43,6 +47,10 @@ func (c *PhpFpmCapability) waitHealthyGeneric(ctx context.Context, version strin
 
 	return fragment.PollUntil(ctx, func() error {
 		cmd := exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", unit)
+		if len(c.cfg.ServiceCommand) > 0 {
+			cmd = exec.CommandContext(ctx, c.cfg.ServiceCommand[0], append(c.cfg.ServiceCommand[1:], "is-active", unit)...) //nolint:gosec // fixed command, version-validated unit
+		}
+
 		if len(c.cfg.IsActiveCommand) > 0 {
 			cmd = exec.CommandContext(ctx, c.cfg.IsActiveCommand[0], c.cfg.IsActiveCommand[1:]...)
 		}

@@ -65,6 +65,10 @@ type Config struct {
 	// IsActiveCommand, when non-empty, fully overrides the generic
 	// `systemctl is-active` liveness probe the same way.
 	IsActiveCommand []string
+	// ServiceCommand, when set, is run as <ServiceCommand...> <reload|is-active> <unit> in place
+	// of systemctl: in a sandboxed applier, which cannot reach systemd, this is the service
+	// helper's client ("lesta-agent service").
+	ServiceCommand []string
 }
 
 // phpFpmBinary resolves the real per-version php-fpm binary name (Ubuntu/

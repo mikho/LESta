@@ -106,7 +106,7 @@ func sendHeartbeat(client *http.Client, cfg *Config, credential string) ([]proto
 	}
 	defer resp.Body.Close()
 
-	respBody, _ := io.ReadAll(resp.Body)
+	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, maxHandoutBody))
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("heartbeat request returned status %d: %s", resp.StatusCode, string(respBody))

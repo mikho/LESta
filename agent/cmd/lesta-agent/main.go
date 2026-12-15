@@ -43,6 +43,7 @@ import (
 	"github.com/mikho/LESta/agent/internal/capability/phpfpm"
 	"github.com/mikho/LESta/agent/internal/daemon"
 	"github.com/mikho/LESta/agent/internal/protocol"
+	"github.com/mikho/LESta/agent/internal/registry"
 )
 
 const (
@@ -116,7 +117,7 @@ const (
 	// .install/services/node-health/manifest.json; not derived from git
 	// describe or similar, matching this project's own preference for
 	// explicit, reviewable literals over build-time magic.
-	agentVersion = "1.0.104"
+	agentVersion = "1.0.105"
 )
 
 func main() {
@@ -136,6 +137,13 @@ func main() {
 	// There are no root-only helper modes here. The root-only work they used to do, run through
 	// sudo, is done by the root applier (see applier.go); the unprivileged daemon has no sudo rule
 	// and the binary no mode that would use one.
+
+	// "capabilities" prints the registry as docs/protocol/capabilities.json holds it.
+	if len(os.Args) == 2 && os.Args[1] == "capabilities" {
+		_, _ = os.Stdout.Write(registry.JSON())
+
+		return
+	}
 
 	// "version" prints the build version and exits: the upgrade capability runs a downloaded binary
 	// with it before installing that binary.
@@ -197,6 +205,16 @@ func main() {
 		}
 
 		os.Exit(runApplier(instance))
+	}
+
+	// "service-helper" is the small root service that reloads and restarts services for the
+	// sandboxed appliers, and "service <action> <unit>" is how they ask it (applier.go).
+	if len(os.Args) == 2 && os.Args[1] == "service-helper" {
+		os.Exit(runServiceHelper())
+	}
+
+	if len(os.Args) >= 2 && os.Args[1] == "service" {
+		os.Exit(runServiceClient(os.Args[2:]))
 	}
 
 	if err := run(os.Stdin, os.Stdout); err != nil {
@@ -1007,10 +1025,11 @@ func daemonProductionConfig() daemon.Config {
 		ProtocolVersion:     protocolVersion,
 		AgentVersion:        agentVersion,
 		Dispatch:            dispatchSigned,
-		// A backup or restore runs for up to its instance's three hours; the heartbeat keeps going.
-		LongRunning: map[string]bool{backupEncryptedArtifactsCapability: true},
-		// The upgrade restarts this daemon three seconds after it answers.
-		ReportAtOnce: map[string]bool{agentUpgradeCapability: true},
+		// Both from internal/registry: a backup or restore runs for up to its instance's three
+		// hours while the heartbeat keeps going, and the upgrade restarts this daemon three
+		// seconds after it answers.
+		LongRunning:  registry.LongRunning(),
+		ReportAtOnce: registry.ReportAtOnce(),
 		OperationKeys: func() (protocol.OperationKeys, error) {
 			return protocol.LoadOperationKeys(protocol.OperationKeysPath)
 		},

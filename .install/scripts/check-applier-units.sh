@@ -6,7 +6,8 @@
 # .install/scripts/check-applier-units.sh
 #
 # Compares the root applier units on this node with what this checkout would write: the base unit
-# of every instance (lib/applier.sh) and its drop-ins (lib/applier-sandbox.conf). Run as root on a
+# of every instance and the service helper's unit (lib/applier.sh), and the drop-ins
+# (lib/applier-sandbox.conf). Run as root on a
 # node, after the installers:
 #
 #   check-applier-units.sh
@@ -111,6 +112,21 @@ for unit in "${UNIT_DIR}/lesta-applier.service" "${UNIT_DIR}"/lesta-applier-*.se
 
     [ "${failures}" -ne "${before}" ] || printf '  matches\n'
 done
+
+# The service helper: every sandboxed instance depends on it.
+if [ "${found}" -eq 1 ]; then
+    before="${failures}"
+    printf '%s.service (service helper)\n' "${SERVICE_HELPER_UNIT_NAME}"
+
+    if [ ! -f "${UNIT_DIR}/${SERVICE_HELPER_UNIT_NAME}.service" ]; then
+        differs "the unit is missing: the sandboxed instances cannot reload a service"
+    else
+        applier_service_helper_unit > "${work}/service-helper.service"
+        cmp -s "${work}/service-helper.service" "${UNIT_DIR}/${SERVICE_HELPER_UNIT_NAME}.service" || differs "the unit differs from lib/applier.sh"
+    fi
+
+    [ "${failures}" -ne "${before}" ] || printf '  matches\n'
+fi
 
 if [ "${found}" -eq 0 ]; then
     printf 'check-applier-units: no applier unit in %s\n' "${UNIT_DIR}" >&2

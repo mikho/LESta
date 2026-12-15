@@ -95,6 +95,14 @@ UNIT
 # stay read-only too: an instance writes only its own StateDirectory below, which systemd keeps
 # writable as the more specific path.
 ReadOnlyPaths=-/var/lib/lesta/agent -/var/lib/lesta/applier -/etc/systemd -/etc/sudoers -/etc/sudoers.d -/etc/lesta/installer-root
+# No way to systemd. Root that can reach the system bus or systemd's own sockets can have a unit
+# started with no sandbox at all, and then this sandbox stops accidents but no attacker. The bus is
+# hidden, and of /run/systemd only the journal and the resolver's files are left (a list of what
+# stays, so a socket a later systemd adds is hidden too). What a capability needs of systemd, a
+# reload or a restart of a named service, it asks of lesta-service-helper (applier_service_helper_unit).
+InaccessiblePaths=-/run/dbus
+TemporaryFileSystem=/run/systemd:ro
+BindReadOnlyPaths=-/run/systemd/journal -/run/systemd/resolve
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
@@ -302,8 +310,98 @@ MANIFEST
         || fail_step "${EXIT_VERIFICATION_FAILURE}" applier_manifest_invalid "${APPLIER_SANDBOX_MANIFEST}" "the manifest has no line for instance ${APPLIER_STATE_NAME}, drop-in ${dropin}"
 }
 
+SERVICE_HELPER_UNIT_NAME="lesta-service-helper"
+SERVICE_HELPER_UNIT_PATH="/etc/systemd/system/${SERVICE_HELPER_UNIT_NAME}.service"
+SERVICE_HELPER_SOCKET="/run/lesta/service-helper.sock"
+
+# applier_service_helper_unit: the service helper's unit on standard output. The helper is the one
+# process the sandboxed appliers ask to reload, restart, start or stop a service, from a fixed list
+# (agent/internal/servicehelper); it talks to systemd, so it is the one LESta unit beside the
+# maintenance applier that can. It writes nothing but its socket, keeps no Linux capability and
+# opens no network socket.
+applier_service_helper_unit() {
+    cat <<'UNIT'
+[Unit]
+Description=LESta service helper (reloads and restarts named services for the sandboxed appliers)
+After=local-fs.target
+Before=lesta-applier.service lesta-applier-identity.service lesta-applier-tenant.service lesta-applier-backup.service
+
+[Service]
+Type=simple
+ExecStart=/var/lib/lesta/agent/bin/lesta-agent service-helper
+Restart=on-failure
+RestartSec=2
+# Shared with the applier instances; one stopping must not remove the others' sockets.
+RuntimeDirectory=lesta
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+}
+
+# applier_ensure_service_helper: writes the helper's unit when it is missing or differs, and makes
+# sure it runs and listens. Called before any applier instance starts, so a sandboxed instance
+# never runs without the one thing that reloads services for it.
+applier_ensure_service_helper() {
+    local waited=0 changed=0
+
+    applier_service_helper_unit > "${SERVICE_HELPER_UNIT_PATH}.tmp"
+
+    if [ -f "${SERVICE_HELPER_UNIT_PATH}" ] && cmp -s "${SERVICE_HELPER_UNIT_PATH}.tmp" "${SERVICE_HELPER_UNIT_PATH}"; then
+        rm -f "${SERVICE_HELPER_UNIT_PATH}.tmp"
+    else
+        chmod 0644 "${SERVICE_HELPER_UNIT_PATH}.tmp"
+        chown root:root "${SERVICE_HELPER_UNIT_PATH}.tmp"
+        mv -f "${SERVICE_HELPER_UNIT_PATH}.tmp" "${SERVICE_HELPER_UNIT_PATH}" \
+            || fail_step "${EXIT_MUTATION_FAILURE}" write_failed "${SERVICE_HELPER_UNIT_PATH}" "failed to write the service helper unit"
+        changed=1
+        systemctl_daemon_reload_retry >/dev/null || agent_fail_selftest_with_rollback "${EXIT_HEALTH_FAILURE}" systemctl_failed "" "systemctl daemon-reload failed"
+    fi
+
+    if [ "${changed}" -eq 1 ] || ! systemctl is-active "${SERVICE_HELPER_UNIT_NAME}" >/dev/null 2>&1 || [ ! -S "${SERVICE_HELPER_SOCKET}" ]; then
+        systemctl reset-failed "${SERVICE_HELPER_UNIT_NAME}" >/dev/null 2>&1 || true
+        systemctl enable "${SERVICE_HELPER_UNIT_NAME}" >/dev/null 2>&1 || agent_fail_selftest_with_rollback "${EXIT_HEALTH_FAILURE}" systemctl_enable_failed "${SERVICE_HELPER_UNIT_PATH}" "systemctl enable ${SERVICE_HELPER_UNIT_NAME} failed"
+        systemctl restart "${SERVICE_HELPER_UNIT_NAME}" || agent_fail_selftest_with_rollback "${EXIT_HEALTH_FAILURE}" service_helper_start_failed "${SERVICE_HELPER_UNIT_PATH}" "systemctl restart ${SERVICE_HELPER_UNIT_NAME} failed with the agent binary just installed"
+    fi
+
+    while [ ! -S "${SERVICE_HELPER_SOCKET}" ]; do
+        waited=$((waited + 1))
+
+        if [ "${waited}" -gt 50 ]; then
+            agent_fail_selftest_with_rollback "${EXIT_HEALTH_FAILURE}" service_helper_socket_missing "${SERVICE_HELPER_SOCKET}" "the service helper started but its socket did not appear within five seconds"
+        fi
+
+        sleep 0.1
+    done
+}
+
 # applier_start enables the unit and restarts it so it runs the binary and drop-ins now on disk.
 applier_start() {
+    applier_ensure_service_helper
+
     # A failure here is a failed health check of the agent binary just installed (the applier is
     # that binary), so it rolls the binary back like a failed self-test does.
     systemctl_daemon_reload_retry >/dev/null || agent_fail_selftest_with_rollback "${EXIT_HEALTH_FAILURE}" systemctl_failed "" "systemctl daemon-reload failed"

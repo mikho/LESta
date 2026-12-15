@@ -8,6 +8,7 @@ import (
 	"log"
 	"net"
 	"os"
+	"os/exec"
 	"os/signal"
 	"os/user"
 	"path/filepath"
@@ -38,9 +39,12 @@ import (
 	"github.com/mikho/LESta/agent/internal/capability/sshaccess"
 	"github.com/mikho/LESta/agent/internal/catalog"
 	"github.com/mikho/LESta/agent/internal/idempotency"
+	"github.com/mikho/LESta/agent/internal/peercred"
 	"github.com/mikho/LESta/agent/internal/protocol"
+	"github.com/mikho/LESta/agent/internal/registry"
 	"github.com/mikho/LESta/agent/internal/release"
 	"github.com/mikho/LESta/agent/internal/replay"
+	"github.com/mikho/LESta/agent/internal/servicehelper"
 )
 
 // This file is the root applier's wiring: which capabilities it applies, which of its instances
@@ -74,61 +78,26 @@ type applierInstance struct {
 	timeout time.Duration
 }
 
-var applierInstances = []applierInstance{
-	{
-		name:   "",
-		socket: applierSocketDir + "/applier.sock",
-		hosted: map[string]bool{
-			dnsBind9Capability:       true,
-			webNginxCapability:       true,
-			webPhpFpmCapability:      true,
-			webApacheCapability:      true,
-			mailSmtpImapCapability:   true,
-			databaseTenantCapability: true,
-			tlsAcmeCapability:        true,
-			serviceControlCapability: true,
-		},
-	},
-	{
-		name:   "identity",
-		socket: applierSocketDir + "/applier-identity.sock",
-		hosted: map[string]bool{
-			systemAccountIdentityCapability: true,
-		},
-	},
-	{
-		name:   "tenant",
-		socket: applierSocketDir + "/applier-tenant.sock",
-		hosted: map[string]bool{
-			filesManagerCapability:  true,
-			schedulerCronCapability: true,
-			metricsUsageCapability:  true,
-		},
-		timeout: 15 * time.Minute,
-	},
-	{
-		name:   "backup",
-		socket: applierSocketDir + "/applier-backup.sock",
-		hosted: map[string]bool{
-			backupEncryptedArtifactsCapability: true,
-		},
-		// A backup or a restore of a large account takes a long time.
-		timeout: 3 * time.Hour,
-	},
-	{
-		// The one instance without a file-system sandbox: removing a service purges packages and
-		// deletes its configuration. It hosts nothing else.
-		name:   "maintenance",
-		socket: applierSocketDir + "/applier-maintenance.sock",
-		hosted: map[string]bool{
-			serviceUninstallCapability: true,
-			agentUpgradeCapability:     true,
-			sshAccessCapability:        true,
-			operationKeysCapability:    true,
-		},
-		timeout: 30 * time.Minute,
-	},
-}
+// applierInstances is built from internal/registry, the one list of capabilities and instances.
+var applierInstances = func() []applierInstance {
+	instances := make([]applierInstance, 0, len(registry.Instances))
+
+	for _, instance := range registry.Instances {
+		name, socket := instance.Name, applierSocketDir+"/applier-"+instance.Name+".sock"
+		if name == "default" {
+			name, socket = "", applierSocketDir+"/applier.sock"
+		}
+
+		instances = append(instances, applierInstance{
+			name:    name,
+			socket:  socket,
+			hosted:  registry.Hosted(instance.Name),
+			timeout: instance.Timeout(),
+		})
+	}
+
+	return instances
+}()
 
 // replayStorePath is where an applier instance records the operation IDs it ran: its own
 // StateDirectory (lib/applier.sh), /var/lib/lesta/applier/<instance>, "default" for the unnamed one.
@@ -318,7 +287,10 @@ func newHostedCapability(name string) (protocol.Capability, error) {
 	case databaseTenantCapability:
 		// The tenant database administrator's credential is read here, as root: it is a root-only
 		// file, and the unprivileged daemon never holds it.
-		return mariadb.New(mariadbProductionConfig()), nil
+		cfg := mariadbProductionConfig()
+		cfg.RestartCommand = serviceCommand("restart", "mariadb@tenant.service")
+
+		return mariadb.New(cfg), nil
 	case tlsAcmeCapability:
 		return acme.New(acmeProductionConfig()), nil
 	case serviceUninstallCapability:
@@ -330,7 +302,7 @@ func newHostedCapability(name string) (protocol.Capability, error) {
 	case operationKeysCapability:
 		return operationkeys.New(operationkeys.Config{}), nil
 	case serviceControlCapability:
-		return servicecontrol.New(servicecontrol.Config{AllowedUnits: servicecontrol.DefaultAllowedUnits}), nil
+		return servicecontrol.New(servicecontrol.Config{AllowedUnits: servicecontrol.DefaultAllowedUnits, ServiceCommand: serviceCommand()}), nil
 	case systemAccountIdentityCapability:
 		return identity.New(identityAppliedConfig()), nil
 	case filesManagerCapability:
@@ -385,8 +357,16 @@ func identityAppliedConfig() identity.Config {
 	cfg := identityProductionConfig()
 	cfg.SudoBinary = ""
 	cfg.AgentBinaryPath = ""
+	cfg.ReloadCommand = serviceCommand("reload", "ssh")
 
 	return cfg
+}
+
+// serviceCommand is how a sandboxed applier has systemd do something to a service: through the
+// service helper (internal/servicehelper), because its own unit cannot reach systemd. With no
+// arguments it is the prefix a capability adds an action and a unit to.
+func serviceCommand(args ...string) []string {
+	return append([]string{agentBinaryPath, "service"}, args...)
 }
 
 // nginxAppliedConfig is the nginx configuration for the applier: the same paths, with no sudo and
@@ -406,6 +386,7 @@ func nginxAppliedConfig() nginx.Config {
 func phpFpmAppliedConfig() phpfpm.Config {
 	cfg := phpFpmProductionConfig()
 	cfg.SudoBinary = ""
+	cfg.ServiceCommand = serviceCommand()
 
 	return cfg
 }
@@ -414,7 +395,7 @@ func phpFpmAppliedConfig() phpfpm.Config {
 // the document roots are made in this process.
 func apacheAppliedConfig() apache.Config {
 	cfg := apacheProductionConfig()
-	cfg.ReloadCommand = []string{"/usr/bin/systemctl", "reload", "apache2"}
+	cfg.ReloadCommand = serviceCommand("reload", "apache2")
 	cfg.EnsureDocroot = func(username, resourceID string) error {
 		return nginx.EnsureDocrootPrivileged(nginxAppliedConfig(), username, resourceID)
 	}
@@ -428,8 +409,8 @@ func apacheAppliedConfig() apache.Config {
 // written as root would otherwise be root's alone.
 func mailAppliedConfig() mail.Config {
 	cfg := mailProductionConfig()
-	cfg.EximReloadCommand = []string{"/usr/bin/systemctl", "reload", "exim4"}
-	cfg.DovecotReloadCommand = []string{"/usr/bin/systemctl", "reload", "dovecot"}
+	cfg.EximReloadCommand = serviceCommand("reload", "exim4")
+	cfg.DovecotReloadCommand = serviceCommand("reload", "dovecot")
 	cfg.SecretGroup = "lesta-mail"
 
 	return cfg
@@ -561,6 +542,114 @@ func runApplier(instanceName string) int {
 		fmt.Fprintf(os.Stderr, "lesta-agent applier: %v\n", err)
 
 		return 1
+	}
+
+	return 0
+}
+
+// runServiceHelper serves the service helper's socket until it is told to stop: the one process
+// the sandboxed appliers ask to reload or restart a service (internal/servicehelper). It returns
+// the process exit code.
+func runServiceHelper() int {
+	if os.Geteuid() != 0 {
+		fmt.Fprintln(os.Stderr, "lesta-agent service-helper: must run as root")
+
+		return 1
+	}
+
+	if err := os.Remove(servicehelper.SocketPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		fmt.Fprintf(os.Stderr, "lesta-agent service-helper: removing the old socket: %v\n", err)
+
+		return 1
+	}
+
+	// Root alone may connect: the socket is made 0600 from the start.
+	old := syscall.Umask(0o177)
+	l, err := net.Listen("unix", servicehelper.SocketPath)
+	syscall.Umask(old)
+
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "lesta-agent service-helper: listening on %s: %v\n", servicehelper.SocketPath, err)
+
+		return 1
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+
+	server := &servicehelper.Server{PeerUID: peercred.UID, Logf: log.Printf}
+
+	if err := server.Serve(ctx, l); err != nil {
+		fmt.Fprintf(os.Stderr, "lesta-agent service-helper: %v\n", err)
+
+		return 1
+	}
+
+	return 0
+}
+
+// runServiceClient is "lesta-agent service <action> <unit>": what a capability in a sandboxed
+// applier runs where it used to run systemctl. It asks the service helper, prints what systemctl
+// printed and returns its exit code. On a node whose installer has not set the helper up yet (the
+// binary was upgraded from the panel, the units are still the old ones and can reach systemd) it
+// runs systemctl itself, as before.
+func runServiceClient(args []string) int {
+	if len(args) != 2 {
+		fmt.Fprintln(os.Stderr, "usage: lesta-agent service <action> <unit>")
+
+		return 2
+	}
+
+	action, unit := args[0], args[1]
+
+	if !servicehelper.Allowed(action, unit) {
+		fmt.Fprintf(os.Stderr, "lesta-agent service: %s on %s is not allowed\n", action, unit)
+
+		return 126
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), servicehelper.ActionTimeout+15*time.Second)
+	defer cancel()
+
+	res, err := servicehelper.Ask(ctx, servicehelper.SocketPath, servicehelper.Request{Action: action, Unit: unit})
+	if errors.Is(err, servicehelper.ErrNoHelper) {
+		return runSystemctlDirectly(ctx, action, unit)
+	}
+
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "lesta-agent service: %v\n", err)
+
+		return 1
+	}
+
+	_, _ = os.Stdout.WriteString(res.Output)
+
+	if res.Error != "" {
+		fmt.Fprintf(os.Stderr, "lesta-agent service: %s\n", res.Error)
+	}
+
+	return res.Code
+}
+
+// runSystemctlDirectly is the client's way on a node without the helper.
+func runSystemctlDirectly(ctx context.Context, action, unit string) int {
+	args := []string{action, "--", unit}
+	if action == "state" {
+		args = []string{"show", "--property=ActiveState", "--value", "--", unit}
+	}
+
+	cmd := exec.CommandContext(ctx, "/usr/bin/systemctl", args...) //nolint:gosec // allow-listed action and unit
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+
+	var exit *exec.ExitError
+
+	switch err := cmd.Run(); {
+	case errors.As(err, &exit):
+		return exit.ExitCode()
+	case err != nil:
+		fmt.Fprintf(os.Stderr, "lesta-agent service: %v\n", err)
+
+		return 127
 	}
 
 	return 0

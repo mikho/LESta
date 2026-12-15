@@ -2,6 +2,29 @@
 
 Notable changes for people who run LESta. The agent version is the one `lesta-agent version` prints. Older history is in the git log.
 
+## Agent 1.0.105 (2026-12-15)
+
+The agent's structure, from the December 2026 security audit.
+
+### Upgrading
+
+1. Update the panel's checkout and run `install-signer.sh --apply` (the signer is rebuilt).
+2. On every node, as root from an updated checkout, run the installer of each service the node has and the agent-daemon installer, for example `./.install/scripts/install-selected.sh --apply --yes --web-server nginx --services nginx,php-fpm,bind9,mail,mariadb,cron,backups` and then `./.install/services/agent-daemon/install.sh --apply --yes --node-uuid <uuid> --control-plane-url <url>`. This is needed once: it writes the new sandbox into every applier unit and starts the new service helper.
+3. Run `sudo .install/scripts/check-applier-units.sh` on the node. It must say that every unit matches. A unit that still differs belongs to a service whose installer has not been run again.
+
+An upgrade started from the panel installs agent 1.0.105 and works, but it does not rewrite the units: such a node keeps the old sandbox until step 2 is done.
+
+### Security
+
+- **A sandboxed applier can no longer reach systemd.** The applier instances run as root in a sandbox. Until now they could still talk to systemd over the system bus, and root that can do that can start a process with no sandbox at all. The bus and systemd's own sockets are now hidden from the default, identity, tenant and backup instances. When a capability has to reload or restart a service, it asks a new small unit, `lesta-service-helper.service`, which accepts start, stop, restart, reload and a state query for a fixed list of services (nginx, apache2, named, mariadb@tenant, cron, exim4, dovecot, the PHP-FPM versions; for ssh only reload) and nothing else. The helper writes nothing, holds no Linux capability and has no network.
+- **The applier identifies its caller by a process handle, not a process number.** The check that keeps one applier instance from calling another now holds the caller through a pidfd from the socket, so a process number that is reused cannot be mistaken for the caller. Without that kernel support (Linux older than 6.5) the call is refused.
+- **Archive extraction is in one package with a fuzz test.** What unpacks a tenant's backup as root (`agent/internal/safepath`) is now shared by the account restore and the whole-node mail restore: every path goes through a directory handle the kernel will not let it leave, and no link on the way is followed.
+- **Bounded reads.** Replies from the panel and input to the root helpers are read up to a fixed size.
+
+### Structure
+
+- **One list of capabilities.** Which applier instance runs a capability, whether it is long-running, its deadline and whether it uses the fast lane are in `agent/internal/registry`, written out as `docs/protocol/capabilities.json` (`lesta-agent capabilities`). Tests on both sides fail when the agent and the panel disagree, which is how the backups once failed.
+
 ## Agent 1.0.104 (2026-12-15)
 
 The rest of the December 2026 security audit, package by package.

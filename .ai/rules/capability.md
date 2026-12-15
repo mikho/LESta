@@ -22,3 +22,9 @@ Apache connects to every pool socket as www-data, and a tenant's .htaccess can p
 
 ## Archive entries are written through os.Root, never by joined paths
 A restore that runs as root writes each entry through an os.Root opened on the destination, and checks with Lstat that every path component is a real folder (backup.extractEntry, mkdirInRoot). A lexical check of the name or link target is not enough: an archive can create a link and then write through it (audit 2026-12, C-01, wrote two levels above the mail folder). Never use the uid or gid an archive names; the mail part is owned by the mail root's owner and restores no links.
+
+## A sandboxed capability cannot call systemctl: go through the service helper
+The default, identity, tenant and backup applier units cannot reach D-Bus or /run/systemd, so systemctl, systemd-run and busctl fail there. To reload or restart a service, take the command from config and set it in cmd/lesta-agent/applier.go with serviceCommand(action, unit) (it runs `lesta-agent service ...`, which asks lesta-service-helper). A new unit or action must be added to the list in agent/internal/servicehelper, with a test. Only the maintenance instance may call systemd directly. A new capability goes in agent/internal/registry first; docs/protocol/capabilities.json is generated from it (`go run ./cmd/lesta-agent capabilities`).
+
+## Root code that writes names it was given uses safepath
+Anything that runs as root and creates files from an archive entry or a tenant-chosen path writes through agent/internal/safepath (os.Root, no link followed), never filepath.Join plus os.OpenFile. Code that acts on a tenant's own tree runs under fsid.RunAs instead. Run the Go suite on VM 102 as the user lestatest, not root: as root about 30 tests fail on the host (MariaDB, mail owner, nginx harness).

@@ -144,6 +144,10 @@ func (c *CronCapability) removeSidecar(runAs, resourceID string) error {
 	return nil
 }
 
+// maxPrivilegedInput bounds what a helper reads from standard input: a cron fragment or sidecar
+// is a few hundred bytes.
+const maxPrivilegedInput = 1 << 20
+
 // InstallFragment is this CLI mode's own entry point (see
 // cmd/lesta-agent/main.go's own "cron-install-fragment" dispatch),
 // invoked only via the sudoers rule .install/services/cron/install.sh
@@ -159,7 +163,7 @@ func InstallFragment(cfg Config, resourceID string, r io.Reader) int {
 		return 1
 	}
 
-	content, err := io.ReadAll(r)
+	content, err := io.ReadAll(io.LimitReader(r, maxPrivilegedInput))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "cron-install-fragment: reading content from stdin:", err)
 
@@ -214,7 +218,7 @@ func InstallSidecar(cfg Config, runAs, resourceID string, r io.Reader) int {
 		return 1
 	}
 
-	content, err := io.ReadAll(r)
+	content, err := io.ReadAll(io.LimitReader(r, maxPrivilegedInput))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "cron-install-sidecar: reading content from stdin:", err)
 

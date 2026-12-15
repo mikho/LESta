@@ -27,7 +27,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -384,19 +383,23 @@ func (s *Server) peerInApplier(conn net.Conn) bool {
 
 // InApplierUnit reports whether the process that connected conn runs inside a lesta-applier
 // unit, by its control group. ProtectControlGroups keeps a sandboxed instance from moving itself
-// out. A peer whose group cannot be read counts as inside.
+// out. The peer is held by the pidfd the kernel made when it connected (SO_PEERPIDFD), not by a
+// process ID: a peer that hands the socket to a child and exits, to let another process take its
+// ID, is found gone. A peer whose group cannot be read, or that has exited, counts as inside.
 func InApplierUnit(conn net.Conn) bool {
-	pid, err := peercred.PID(conn)
-	if err != nil || pid <= 0 {
-		return true
-	}
-
-	raw, err := os.ReadFile(fmt.Sprintf("/proc/%d/cgroup", pid))
+	peer, err := peercred.Process(conn)
 	if err != nil {
 		return true
 	}
 
-	return inApplierCgroup(string(raw))
+	defer func() { _ = peer.Close() }()
+
+	raw, err := peer.Cgroup()
+	if err != nil {
+		return true
+	}
+
+	return inApplierCgroup(raw)
 }
 
 // inApplierCgroup reads /proc/<pid>/cgroup ("id:controllers:path" lines): any path through a

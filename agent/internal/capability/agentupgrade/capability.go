@@ -570,7 +570,7 @@ func runVersion(ctx context.Context, binary string) (string, error) {
 // before the daemon has it) and restarts the agent's units onto the new binary. Whether the upgrade
 // stays is decided by lesta-agent-rollback.timer. The script's arguments are not used.
 const restartScript = `
-for u in lesta-applier lesta-applier-identity lesta-applier-tenant lesta-applier-backup lesta-agent-daemon lesta-applier-maintenance; do
+for u in lesta-service-helper lesta-applier lesta-applier-identity lesta-applier-tenant lesta-applier-backup lesta-agent-daemon lesta-applier-maintenance; do
   if systemctl is-enabled "$u" >/dev/null 2>&1; then systemctl restart "$u" >/dev/null 2>&1 || true; fi
 done
 `

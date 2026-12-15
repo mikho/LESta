@@ -1,0 +1,162 @@
+{
+  "instances": [
+    {
+      "name": "default",
+      "timeout_minutes": 0
+    },
+    {
+      "name": "identity",
+      "timeout_minutes": 0
+    },
+    {
+      "name": "tenant",
+      "timeout_minutes": 15
+    },
+    {
+      "name": "backup",
+      "timeout_minutes": 180
+    },
+    {
+      "name": "maintenance",
+      "timeout_minutes": 30
+    }
+  ],
+  "capabilities": [
+    {
+      "name": "dns.bind9.v1",
+      "instance": "default",
+      "long_running": false,
+      "deadline_minutes": 0,
+      "report_at_once": false,
+      "fast_lane": false
+    },
+    {
+      "name": "web.nginx.v1",
+      "instance": "default",
+      "long_running": false,
+      "deadline_minutes": 0,
+      "report_at_once": false,
+      "fast_lane": false
+    },
+    {
+      "name": "web.php-fpm.v1",
+      "instance": "default",
+      "long_running": false,
+      "deadline_minutes": 0,
+      "report_at_once": false,
+      "fast_lane": false
+    },
+    {
+      "name": "web.apache.v1",
+      "instance": "default",
+      "long_running": false,
+      "deadline_minutes": 0,
+      "report_at_once": false,
+      "fast_lane": false
+    },
+    {
+      "name": "mail.smtp-imap.v1",
+      "instance": "default",
+      "long_running": false,
+      "deadline_minutes": 0,
+      "report_at_once": false,
+      "fast_lane": false
+    },
+    {
+      "name": "database.tenant.v1",
+      "instance": "default",
+      "long_running": false,
+      "deadline_minutes": 0,
+      "report_at_once": false,
+      "fast_lane": false
+    },
+    {
+      "name": "tls.acme.v1",
+      "instance": "default",
+      "long_running": false,
+      "deadline_minutes": 0,
+      "report_at_once": false,
+      "fast_lane": true
+    },
+    {
+      "name": "node.service-control.v1",
+      "instance": "default",
+      "long_running": false,
+      "deadline_minutes": 0,
+      "report_at_once": false,
+      "fast_lane": false
+    },
+    {
+      "name": "system.account-identity.v1",
+      "instance": "identity",
+      "long_running": false,
+      "deadline_minutes": 0,
+      "report_at_once": false,
+      "fast_lane": false
+    },
+    {
+      "name": "files.manager.v1",
+      "instance": "tenant",
+      "long_running": false,
+      "deadline_minutes": 0,
+      "report_at_once": false,
+      "fast_lane": true
+    },
+    {
+      "name": "scheduler.account-cron.v1",
+      "instance": "tenant",
+      "long_running": false,
+      "deadline_minutes": 0,
+      "report_at_once": false,
+      "fast_lane": false
+    },
+    {
+      "name": "metrics.usage.v1",
+      "instance": "tenant",
+      "long_running": false,
+      "deadline_minutes": 0,
+      "report_at_once": false,
+      "fast_lane": false
+    },
+    {
+      "name": "backup.encrypted-artifacts.v1",
+      "instance": "backup",
+      "long_running": true,
+      "deadline_minutes": 200,
+      "report_at_once": false,
+      "fast_lane": false
+    },
+    {
+      "name": "node.service-uninstall.v1",
+      "instance": "maintenance",
+      "long_running": false,
+      "deadline_minutes": 0,
+      "report_at_once": false,
+      "fast_lane": false
+    },
+    {
+      "name": "node.agent-upgrade.v1",
+      "instance": "maintenance",
+      "long_running": false,
+      "deadline_minutes": 0,
+      "report_at_once": true,
+      "fast_lane": false
+    },
+    {
+      "name": "node.ssh-access.v1",
+      "instance": "maintenance",
+      "long_running": false,
+      "deadline_minutes": 0,
+      "report_at_once": false,
+      "fast_lane": false
+    },
+    {
+      "name": "node.operation-keys.v1",
+      "instance": "maintenance",
+      "long_running": false,
+      "deadline_minutes": 0,
+      "report_at_once": false,
+      "fast_lane": false
+    }
+  ]
+}

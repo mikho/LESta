@@ -56,7 +56,8 @@ func (c *ApacheCapability) waitHealthy(ctx context.Context, ip string, port int,
 		}
 		defer func() { _ = resp.Body.Close() }()
 
-		body, err := io.ReadAll(resp.Body)
+		// A health answer is a few bytes; a megabyte is a bound, not an expectation.
+		body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		if err != nil {
 			return err
 		}

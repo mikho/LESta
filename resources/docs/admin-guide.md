@@ -230,6 +230,8 @@ A failed probe (a unit still starting, say) is sent again, up to three probes, w
 
 **Upgrading to agent 1.0.104**: update the panel, then give it its own user and PHP pool, once (Chapter 9, "The panel's own user"). Nodes need nothing for this version's panel changes. Run the migrations (`sudo -u lesta-panel php artisan migrate --force`). Platform users without two-factor authentication get 7 days from the migration to turn it on.
 
+**Upgrading to agent 1.0.105**: run `install-signer.sh --apply` on the panel host. On every node run the installer of each service it has and the agent-daemon installer again, once, then `sudo .install/scripts/check-applier-units.sh`: this version hides systemd from the sandboxed applier instances and adds `lesta-service-helper.service`, and only an installer run writes that into the units. An upgrade from the panel alone leaves the old sandbox in place.
+
 Nodes on agent 1.0.100 or older verify upgrades with the browser-held upgrade key that 1.0.101 removed, so the panel cannot upgrade them. Run an installer on them once from an updated checkout (Installation Guide, Chapter 3). That installs 1.0.101, pins the release keys and removes `/etc/lesta/agent/upgrade-public-key`. A node installed from a checkout whose `.install/pins/release-keys` is empty pins nothing and refuses upgrades from the panel until it is run again from a checkout that lists a key.
 
 ### Web server templates
@@ -276,6 +278,8 @@ What each root applier instance may write, and with which Linux capabilities and
 ```
 sudo .install/scripts/check-applier-units.sh
 ```
+
+The sandboxed instances (default, identity, tenant, backup) cannot reach systemd: the system bus and systemd's sockets are hidden from them. To reload or restart a service they ask `lesta-service-helper.service`, which does that for a fixed list of services and nothing else. If reloads fail on a node, check that this unit is active (`systemctl status lesta-service-helper`); every installer run starts it. The maintenance instance, which removes services and upgrades the agent, has no sandbox by design. The tenant instance writes `/etc/cron.d`, so treat it as able to run commands as root through cron.
 
 It changes nothing. It prints one line an instance and exits 1 when a unit or drop-in differs, is missing, or is not in the file. A node that differs was installed from another checkout or changed by hand: run the agent-daemon installer and the service's installer again. CI runs the same check after installing.
 

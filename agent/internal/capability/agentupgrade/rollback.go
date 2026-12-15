@@ -53,7 +53,7 @@ const (
 var rollbackBackoff = []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute, time.Hour}
 
 // agentUnits are restarted onto a new binary and stopped and started around a rollback, in order.
-var agentUnits = []string{"lesta-applier", "lesta-applier-identity", "lesta-applier-tenant", "lesta-applier-backup", "lesta-agent-daemon", "lesta-applier-maintenance"}
+var agentUnits = []string{"lesta-service-helper", "lesta-applier", "lesta-applier-identity", "lesta-applier-tenant", "lesta-applier-backup", "lesta-agent-daemon", "lesta-applier-maintenance"}
 
 const rollbackServiceUnit = `[Unit]
 Description=LESta agent upgrade check (rolls back an upgrade the new agent did not confirm)

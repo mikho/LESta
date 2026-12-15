@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/mikho/LESta/agent/internal/protocol"
+	"github.com/mikho/LESta/agent/internal/safepath"
 )
 
 // mailCapability mirrors dump.go's own established pattern of locally
@@ -177,6 +179,25 @@ func (s *vmailStager) cleanup() {
 }
 
 func (s *vmailStager) addDir(f vmailFile) error {
+	return s.add(f, func(root *os.Root, own *safepath.Owner) (fs.FileMode, error) {
+		return f.mode & 0o770, safepath.MkdirAll(root, f.relPath, 0o750, own)
+	})
+}
+
+func (s *vmailStager) addFile(f vmailFile, content io.Reader) error {
+	if !strings.Contains(f.relPath, "/") {
+		// A file straight under the mail root belongs to no domain.
+		return nil
+	}
+
+	return s.add(f, func(root *os.Root, own *safepath.Owner) (fs.FileMode, error) {
+		return f.mode & 0o660, safepath.WriteFile(root, f.relPath, content, 0o600, own)
+	})
+}
+
+// add creates one entry in the staging folder through safepath (no path leaves the folder, no link
+// is passed through) and gives it the owner and the mode the archive recorded.
+func (s *vmailStager) add(f vmailFile, create func(root *os.Root, own *safepath.Owner) (fs.FileMode, error)) error {
 	if f.uid == 0 || f.gid == 0 {
 		return fmt.Errorf("refusing %s: mail is never owned by root", f.relPath)
 	}
@@ -184,63 +205,26 @@ func (s *vmailStager) addDir(f vmailFile) error {
 	domain, _, _ := strings.Cut(f.relPath, "/")
 	s.domains[domain] = struct{}{}
 
-	dest := filepath.Join(s.staging, f.relPath)
-
-	if err := os.MkdirAll(dest, 0o750); err != nil {
-		return fmt.Errorf("creating %s: %w", dest, err)
-	}
-
-	if err := os.Chown(dest, f.uid, f.gid); err != nil {
-		return fmt.Errorf("restoring ownership of %s: %w", dest, err)
-	}
-
-	if err := os.Chmod(dest, f.mode&0o770); err != nil {
-		return fmt.Errorf("restoring the mode of %s: %w", dest, err)
-	}
-
-	return nil
-}
-
-func (s *vmailStager) addFile(f vmailFile, content io.Reader) error {
-	if f.uid == 0 || f.gid == 0 {
-		return fmt.Errorf("refusing %s: mail is never owned by root", f.relPath)
-	}
-
-	domain, _, hasRest := strings.Cut(f.relPath, "/")
-	if !hasRest {
-		// A file straight under the mail root belongs to no domain.
-		return nil
-	}
-
-	s.domains[domain] = struct{}{}
-
-	dest := filepath.Join(s.staging, f.relPath)
-
-	if err := mkdirAllOwned(filepath.Dir(dest), s.staging, f.uid, f.gid); err != nil {
-		return err
-	}
-
-	out, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, f.mode&0o660)
+	root, err := os.OpenRoot(s.staging)
 	if err != nil {
-		return fmt.Errorf("writing %s: %w", dest, err)
+		return fmt.Errorf("opening the staging directory: %w", err)
 	}
 
-	_, err = io.Copy(out, content)
+	defer func() { _ = root.Close() }()
 
-	if closeErr := out.Close(); err == nil {
-		err = closeErr
-	}
+	rel := filepath.FromSlash(f.relPath)
 
+	mode, err := create(root, &safepath.Owner{UID: uint32(f.uid), GID: uint32(f.gid)}) //nolint:gosec // a uid read from a tar header, checked non-zero above
 	if err != nil {
-		return fmt.Errorf("writing %s: %w", dest, err)
+		return fmt.Errorf("writing %s: %w", f.relPath, err)
 	}
 
-	if err := os.Chmod(dest, f.mode&0o660); err != nil {
-		return fmt.Errorf("restoring the mode of %s: %w", dest, err)
+	if err := root.Lchown(rel, f.uid, f.gid); err != nil {
+		return fmt.Errorf("restoring ownership of %s: %w", f.relPath, err)
 	}
 
-	if err := os.Chown(dest, f.uid, f.gid); err != nil {
-		return fmt.Errorf("restoring ownership of %s: %w", dest, err)
+	if err := root.Chmod(rel, mode); err != nil {
+		return fmt.Errorf("restoring the mode of %s: %w", f.relPath, err)
 	}
 
 	return nil
@@ -329,33 +313,6 @@ func restoreSocketFrom(ctx context.Context, sudoBinary, socketPath, defaultsFile
 
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("%s: %w: %s", cmd.Path, err, strings.TrimSpace(stderr.String()))
-	}
-
-	return nil
-}
-
-// mkdirAllOwned creates dir and any missing parents below stop, giving each the
-// owner given, so a folder made only because a file needed it is not left owned
-// by the user running the restore.
-func mkdirAllOwned(dir, stop string, uid, gid int) error {
-	if dir == stop || dir == "." || dir == string(filepath.Separator) {
-		return nil
-	}
-
-	if info, err := os.Stat(dir); err == nil && info.IsDir() {
-		return nil
-	}
-
-	if err := mkdirAllOwned(filepath.Dir(dir), stop, uid, gid); err != nil {
-		return err
-	}
-
-	if err := os.Mkdir(dir, 0o750); err != nil && !os.IsExist(err) {
-		return fmt.Errorf("creating %s: %w", dir, err)
-	}
-
-	if err := os.Chown(dir, uid, gid); err != nil {
-		return fmt.Errorf("restoring ownership of %s: %w", dir, err)
 	}
 
 	return nil

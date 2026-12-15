@@ -26,6 +26,10 @@ type Config struct {
 	SystemctlBinary string
 	// AllowedUnits is the fixed list of units the panel may control.
 	AllowedUnits []string
+	// ServiceCommand, when set, is run as <ServiceCommand...> <action> <unit> in place of
+	// systemctl, with the action "state" for the unit's ActiveState: in a sandboxed applier, which
+	// cannot reach systemd, this is the service helper's client ("lesta-agent service").
+	ServiceCommand []string
 }
 
 // DefaultAllowedUnits are the customer-facing services: the web servers, DNS, every PHP version's
@@ -147,7 +151,7 @@ func (c *ServiceControlCapability) apply(ctx context.Context, op protocol.Operat
 	runCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 
-	out, err := exec.CommandContext(runCtx, c.cfg.SystemctlBinary, p.Action, "--", p.Unit).CombinedOutput() //nolint:gosec // allow-listed unit, fixed actions
+	out, err := c.command(runCtx, p.Action, p.Unit).CombinedOutput()
 	state := c.state(ctx, p.Unit)
 
 	if err != nil {
@@ -156,6 +160,15 @@ func (c *ServiceControlCapability) apply(ctx context.Context, op protocol.Operat
 	}
 
 	return c.envelopeWithData(op, protocol.StatusApplied, p.Unit, state, "", "")
+}
+
+// command runs action on unit: through ServiceCommand when set, with systemctl otherwise.
+func (c *ServiceControlCapability) command(ctx context.Context, action, unit string) *exec.Cmd {
+	if len(c.cfg.ServiceCommand) > 0 {
+		return exec.CommandContext(ctx, c.cfg.ServiceCommand[0], append(c.cfg.ServiceCommand[1:], action, unit)...) //nolint:gosec // fixed command, allow-listed unit, fixed actions
+	}
+
+	return exec.CommandContext(ctx, c.cfg.SystemctlBinary, action, "--", unit) //nolint:gosec // allow-listed unit, fixed actions
 }
 
 func (c *ServiceControlCapability) allowed(unit string) bool {
@@ -170,7 +183,12 @@ func (c *ServiceControlCapability) allowed(unit string) bool {
 
 // state is the unit's active state after the action, "unknown" if it cannot be read.
 func (c *ServiceControlCapability) state(ctx context.Context, unit string) string {
-	out, err := exec.CommandContext(ctx, c.cfg.SystemctlBinary, "show", "--property=ActiveState", "--value", "--", unit).Output() //nolint:gosec // allow-listed unit
+	cmd := exec.CommandContext(ctx, c.cfg.SystemctlBinary, "show", "--property=ActiveState", "--value", "--", unit) //nolint:gosec // allow-listed unit
+	if len(c.cfg.ServiceCommand) > 0 {
+		cmd = c.command(ctx, "state", unit)
+	}
+
+	out, err := cmd.Output()
 	if err != nil {
 		return "unknown"
 	}
