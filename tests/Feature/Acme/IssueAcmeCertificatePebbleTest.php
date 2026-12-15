@@ -465,7 +465,7 @@ test('IssueAcmeCertificate leaves dns_records byte-identical before and after a 
             'certificate_issued_at' => null,
         ]);
 
-    $dnsZone = DnsZone::factory()->for($node)->create(['domain' => 'dns01-fidelity.acme-test.invalid']);
+    $dnsZone = DnsZone::factory()->for($node)->for($webDomain->account)->create(['domain' => 'dns01-fidelity.acme-test.invalid']);
     DnsRecord::factory()->for($dnsZone)->create(['name' => '@', 'type' => 'A', 'value' => '203.0.113.5']);
     DnsRecord::factory()->for($dnsZone)->create(['name' => 'www', 'type' => 'CNAME', 'value' => 'dns01-fidelity.acme-test.invalid']);
 
