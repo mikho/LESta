@@ -45,6 +45,7 @@ An upgrade started from the panel installs agent 1.0.105 and works, but it does 
 - **Patterns end at the end of the value.** 45 patterns in the panel ended in `$`, which also matches before a trailing line break; they now end in `\z`.
 - **A backup download is a POST.** The one-time download of a node backup removed the prepared copy on a GET request, which a browser may make on its own. The Download button now posts a form.
 - **Smaller page files.** The node page, the account backups page and the website settings page are split into components (`resources/js/components/node-*.tsx`, `account-backup-*.tsx`, `domain-*.tsx`); nothing in them changed. The unused `PermissionPolicy` is removed.
+- **Dead code and packages removed.** `IdempotencyService`, `CreateNewUser` (registration is off) and five unused interface components are gone, with the packages only they used (`@radix-ui/react-collapsible`, `-toggle`, `-toggle-group`, `-navigation-menu`, `concurrently`). Build tools and Playwright are now `devDependencies`: keep installing with `npm ci` before `npm run build`, not `npm ci --omit=dev`.
 
 ## Agent 1.0.104 (2026-12-15)
 
