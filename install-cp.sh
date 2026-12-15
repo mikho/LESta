@@ -464,6 +464,19 @@ add rather than an automatic change to files it does not own:
      ExecStart=/usr/bin/php ${app_dir}/artisan queue:work --tries=3 --sleep=3
      Restart=always
      RestartSec=5
+     # The worker writes below storage and bootstrap/cache only.
+     NoNewPrivileges=yes
+     ProtectSystem=strict
+     ReadWritePaths=${app_dir}/storage ${app_dir}/bootstrap/cache
+     PrivateTmp=yes
+     PrivateDevices=yes
+     ProtectHome=yes
+     ProtectKernelTunables=yes
+     ProtectKernelModules=yes
+     ProtectControlGroups=yes
+     RestrictSUIDSGID=yes
+     LockPersonality=yes
+     RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 
      [Install]
      WantedBy=multi-user.target

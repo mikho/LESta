@@ -107,7 +107,8 @@ test('a member cannot read another account by naming it', function () {
     $membership = Membership::factory()->member()->create();
     $other = Account::factory()->create();
 
-    $this->actingAs($membership->user)->get(route('audit-log.index', ['account' => $other->public_id]))->assertForbidden();
+    $this->actingAs($membership->user)->get(route('audit-log.index', ['account' => $other->public_id]))->assertNotFound();
+    $this->actingAs($membership->user)->get(route('audit-log.index', ['account' => 'no-such-account']))->assertNotFound();
 });
 
 test('a user with no account and no permission sees an empty log, and the sidebar knows', function () {

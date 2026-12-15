@@ -151,11 +151,18 @@ class WebDomainController extends Controller
     {
         Gate::authorize('update', $webDomain);
 
-        // Backfills the identity for a web domain created before this feature existed -- safe
-        // and idempotent to call on every full page view, matching CreateWebDomain's own call site.
-        $resolved = null;
-        $identity = function () use (&$resolved, $webDomain): AccountNodeIdentity {
-            return $resolved ??= app(EnsuresAccountNodeIdentity::class)->handle($webDomain->account, $webDomain->node);
+        // Reads the identity, never creates it: a GET changes nothing. A web domain from before
+        // identities existed has none until its key is saved (updateSshKey creates it) or the
+        // next change to the domain; its username is known already, it follows from the account.
+        $looked = false;
+        $found = null;
+        $identity = function () use (&$looked, &$found, $webDomain): ?AccountNodeIdentity {
+            if (! $looked) {
+                $found = app(EnsuresAccountNodeIdentity::class)->find($webDomain->account, $webDomain->node);
+                $looked = true;
+            }
+
+            return $found;
         };
 
         // Every prop is a closure: the page polls 'webDomain' alone while a change is being
@@ -176,9 +183,9 @@ class WebDomainController extends Controller
                 'users' => $directory->users->sortBy('id')->map(fn (WebDomainProtectedDirUser $user): array => ['uuid' => $user->uuid, 'username' => $user->username])->values()->all(),
             ])->all(),
             'sftp' => fn (): array => [
-                'identityUuid' => $identity()->uuid,
-                'username' => $identity()->system_username,
-                'hasSshPublicKey' => $identity()->ssh_public_key !== null,
+                'identityUuid' => $identity()?->uuid,
+                'username' => $identity()->system_username ?? app(EnsuresAccountNodeIdentity::class)->deterministicUsername($webDomain->account),
+                'hasSshPublicKey' => $identity()?->ssh_public_key !== null,
             ],
             // The same domain's DNS zone and mail domain in this account, if it has them, so the
             // page can show how the pieces of one domain fit together and link between them.
@@ -200,10 +207,8 @@ class WebDomainController extends Controller
         // never causes the identity to be created.
         Gate::authorize('update', $webDomain);
 
-        // Backfills the identity exactly like edit() above -- a client may reasonably submit
-        // this route without ever having loaded the edit page first (a saved bookmark, a
-        // scripted client), and the identity is otherwise guaranteed to exist by the time any
-        // web domain does, per CreateWebDomain's own call site.
+        // Creates the identity when a web domain from before identities existed has none; any
+        // newer one has it from CreateWebDomain.
         $identity = app(EnsuresAccountNodeIdentity::class)->handle($webDomain->account, $webDomain->node);
 
         app(UpdateSshPublicKey::class)->handle($request->user(), $identity, $request->validated('ssh_public_key'));

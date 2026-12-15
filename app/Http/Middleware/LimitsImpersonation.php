@@ -12,7 +12,7 @@ use Symfony\Component\HttpFoundation\Response;
  * An admin signed in as a customer (StartImpersonation) can help with the customer's hosting, not
  * take over the customer's sign-in: everything that changes how the account signs in or reaches
  * the panel from outside (email, password, two-factor, passkeys, API tokens, webhooks, deleting
- * the profile, inviting members, webmail, Adminer, backup downloads, the data export) is refused,
+ * the profile, inviting members, webmail, Adminer, backup downloads, the data export, the SFTP key) is refused,
  * and the impersonation ends on its own after lifetimes.impersonation_minutes.
  */
 class LimitsImpersonation
@@ -30,6 +30,8 @@ class LimitsImpersonation
         'accounts.memberships.store', 'accounts.invitations.destroy',
         'mail.accounts.open-webmail', 'tenant-databases.open-adminer',
         'account-backups.prepare-download', 'account-backups.download', 'profile.export',
+        // A login key of the administrator's own choosing on the customer's files.
+        'domains.update-ssh-key',
     ];
 
     public function handle(Request $request, Closure $next): Response

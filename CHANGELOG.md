@@ -22,6 +22,10 @@ An upgrade started from the panel installs agent 1.0.105 and works, but it does 
 - **Bounded reads.** Replies from the panel and input to the root helpers are read up to a fixed size.
 - **An account's SFTP key and SFTP settings can be changed again.** Since 1.0.102 the identity applier kept all of `/etc/ssh` read-only, and with it the folder that holds each account's SFTP block (`/etc/ssh/sshd_config.d/lesta.d`). Setting up an account on a node and changing its SSH key failed on the node with "read-only file system". That one folder is writable again; the rest of `/etc/ssh` stays read-only. The agent-daemon installer applies it (step 2 above).
 - **A website on Apache works on a node that runs nginx in front of Apache.** With `--web-server both` Apache listens on `127.0.0.1:8080` alone, but the agent bound each site to the node's public address and checked it there. The check never connected, the operation ran until the node gave up after a minute, and no request reached the site. In that profile the agent now binds and checks sites on `127.0.0.1`. Sites created before need one change saved (or an `update` of `web.apache.v1`) to be rendered again.
+- **The file manager refuses a path outside the site on the form.** A path with `..`, a leading slash or a null byte was sent to the node, which refused it. The panel now refuses it first, on listing, upload, rename and delete.
+- **A suspension from above is not lifted from below.** The owner of an account that its provider suspended could lift the suspension of a single mailbox or DNS record. Both now follow the rule every other resource has: a suspension is lifted at its own level or above.
+- **No SFTP key while signed in as a customer.** An administrator signed in as a customer could set the SFTP key of the customer's site. It is refused like the other actions that open the customer's data.
+- **The audit log does not tell which account ids exist.** Filtering on another account answered 403 and on a missing one 404; both answer 404.
 
 ### Structure
 
@@ -41,6 +45,8 @@ An upgrade started from the panel installs agent 1.0.105 and works, but it does 
 - **Lifetimes in config** (`config/lifetimes.php`): the enrollment token (30 minutes), signing in as a customer (60 minutes), a passkey challenge (2 minutes) and the webmail and database hand-off (60 seconds), each with an environment variable.
 - **Ready for a second panel host, not there yet.** Every scheduled task runs on one server (`onOneServer`), and the panel's files go through one named disk (`PANEL_DISK`). The cache, the queue and the rate limits are still in the database.
 - **A new site, zone, database, mailbox or cron job goes to a server where the service runs.** The panel chose the first server that has the service on its list, also one where the service was added and never installed or is down. The operation then waited on a server that could not carry it out. With real nodes the panel now picks a server whose agent reports the service as running. If none does, the form says that no server is available. Resources that already exist stay on their server.
+- **Queue workers run sandboxed.** The worker units `install-cp.sh` prints have systemd hardening: a read-only file system except `storage` and `bootstrap/cache`, no new privileges, a private `/tmp`, no home folders. An existing panel gets it by adding the block to its two units (admin guide, "Queue workers and certificate orders").
+- **A site's page changes nothing when it is opened.** Opening a website's settings page created the account's login on the node when it was missing. The page now only reads; the login is created when the SFTP key is saved or the site is next changed.
 
 ### Validation and clean-up
 

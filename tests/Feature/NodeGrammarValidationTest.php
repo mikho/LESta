@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\CronJob;
 use App\Models\MailAccount;
 use App\Models\MailingList;
 use App\Models\Membership;
@@ -39,6 +40,20 @@ test('a cron job with a field outside its range is refused on the form', functio
         ->post(route('cron-jobs.store'), ['command' => "echo hello\necho more", 'hour' => '24', 'month' => '0', 'day_of_week' => '8'])
         ->assertSessionHasErrors(['command', 'hour', 'month', 'day_of_week']);
 });
+
+test('a cron command with a line break or a null byte is refused when it is added and when it is changed', function (string $command) {
+    $membership = Membership::factory()->owner()->create();
+    $cronJob = CronJob::factory()->for($membership->account)->create(['command' => 'echo original']);
+
+    $this->actingAs($membership->user)->post(route('cron-jobs.store'), ['command' => $command])->assertSessionHasErrors('command');
+    $this->actingAs($membership->user)->put(route('cron-jobs.update', $cronJob), ['command' => $command])->assertSessionHasErrors('command');
+
+    expect($cronJob->refresh()->command)->toBe('echo original');
+})->with([
+    'a line feed' => "echo a\necho b",
+    'a carriage return' => "echo a\recho b",
+    'a null byte' => "echo a\0b",
+]);
 
 test('a forward or catch-all address cannot carry what an Exim redirect list reads as more than an address', function (string $value, bool $valid) {
     expect(passesRule($value, 'regex:'.MailAccount::FORWARD_PATTERN))->toBe($valid);

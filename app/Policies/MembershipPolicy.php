@@ -39,8 +39,7 @@ class MembershipPolicy
      * seat) is never a valid impersonation target regardless of how many
      * permissions the acting admin holds, since there is no tenant identity
      * behind it to swap into.
-     */
-    /**
+     *
      * Only a customer's own sign-in may be borrowed: never the admin's own, never a user who holds
      * a node administrator grant or belongs to an account that is a reseller, since signing in as
      * one of those reaches far more than one customer's hosting. (A customer is never staff too:

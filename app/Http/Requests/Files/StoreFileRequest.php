@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Files;
 
+use App\Rules\ValidRelativeFilePath;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -23,17 +24,15 @@ class StoreFileRequest extends FormRequest
     }
 
     /**
-     * Only a coarse shape/length guard, matching StoreCronJobRequest's own precedent: real
-     * traversal/symlink-escape rejection happens agent-side at apply time
-     * (agent/internal/capability/files's own ParsePayload and resolveSafePath), never trusted to
-     * this layer alone.
+     * The path follows the node's own grammar (ValidRelativeFilePath); the node still resolves it
+     * against the web root and refuses a link that leaves it.
      *
      * @return array<string, ValidationRule|array<mixed>|string>
      */
     public function rules(): array
     {
         return [
-            'path' => ['sometimes', 'string', 'max:1024'],
+            'path' => ['sometimes', 'string', 'max:1024', new ValidRelativeFilePath],
             'is_directory' => ['sometimes', 'boolean'],
             'content_base64' => ['sometimes', 'string', 'max:'.self::maxContentBase64Length()],
         ];

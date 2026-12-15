@@ -133,7 +133,7 @@ Two capability-shaped strings deliberately don't appear here: `system.account-id
 
 **Status, not just a suspend toggle.** Each capability shows a real status, confirmed by the node's own agent, never just an admin's say-so:
 
-- **Not installed** — declared, but the agent has never confirmed it's actually running.
+- **Not installed** — declared, but the agent has never confirmed it's actually running. Nothing new is placed on it.
 - **Running**: the agent's heartbeat reported it installed **and every service behind it running** (for example nginx; exim4 and dovecot for mail). Only the agent's heartbeat can ever set this.
 - **Stopped**: the agent reported it, but a service behind it is down, or a later heartbeat no longer reports it. You can also set this by hand, or reset a capability back to **Not installed**. These two buttons only change what the panel records; they do nothing on the server.
 - **Suspended**: an admin's own suspend action, shown regardless of what the agent reports underneath; unsuspending reveals whatever the real status underneath actually is. Suspending is a hold inside the panel; it does not stop anything on the server.
@@ -374,9 +374,11 @@ The panel has one queue worker, `lesta-queue-worker.service`, which sends operat
 
 Until step 3 orders stay on the default queue, as before. Do step 3 only after the second worker runs: with `ACME_QUEUE=slow` and no worker for it, no certificate is issued.
 
+**Sandbox.** The worker units `install-cp.sh` prints run with systemd hardening: the file system is read-only for them except `storage` and `bootstrap/cache` in the checkout, they get no new privileges, a private `/tmp`, no home folders and no devices. For a panel installed earlier, add the block to both units (the lines from `NoNewPrivileges=yes` to `RestrictAddressFamilies=...`, with your checkout in `ReadWritePaths`), then `systemctl daemon-reload` and restart the workers. If `PANEL_DISK` points outside `storage`, add that folder to `ReadWritePaths`.
+
 A domain has one order at a time, however often it is saved. Orders are limited to `ACME_RATE_LIMIT_PER_HOUR` (20) in all and `ACME_RATE_LIMIT_PER_ACCOUNT_PER_HOUR` (5) for one account; an order over a limit waits in the queue and runs when there is room. A domain whose last order failed is left alone for `ACME_RETRY_AFTER_HOURS` (6) and uses none of the budget meanwhile. The daily renewal starts with the certificates that expire soonest.
 
-With real nodes, a new website, mail domain, DNS zone, database or cron job goes only to a node that has sent a heartbeat in the last two minutes. When none has, the customer sees "No server can take this right now".
+With real nodes, a new website, mail domain, DNS zone, database or cron job goes only to a node that has sent a heartbeat in the last two minutes and whose capability for it shows **Running** (Chapter 5, "Declaring capabilities"). A capability that is **Not installed** or **Stopped** takes nothing new; what is already on the node keeps getting its changes. When no node qualifies, the customer sees "No server can take this right now". So after you declare a capability and run its installer, wait for the node's next heartbeat (about a minute) before the first resource is created.
 
 ### The panel's host name and proxies
 

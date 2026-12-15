@@ -235,12 +235,15 @@ test('a test ping is sent, and switches a webhook back on', function () {
         ->and(WebhookDelivery::query()->sole()->status)->toBe('delivered');
 });
 
-test('an owner removes a webhook, a stranger cannot', function () {
+test('an owner removes a webhook, a stranger can neither remove nor test it', function () {
+    Http::fake();
     $membership = Membership::factory()->owner()->create();
     $webhook = Webhook::factory()->for($membership->account)->create();
     $stranger = Membership::factory()->owner()->create()->user;
 
     $this->actingAs($stranger)->delete(route('webhooks.destroy', $webhook))->assertForbidden();
+    $this->actingAs($stranger)->post(route('webhooks.test', $webhook))->assertForbidden();
+    expect(WebhookDelivery::query()->count())->toBe(0);
     $this->actingAs($membership->user)->delete(route('webhooks.destroy', $webhook))->assertRedirect();
 
     expect(Webhook::query()->count())->toBe(0);

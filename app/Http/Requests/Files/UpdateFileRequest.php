@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Files;
 
+use App\Rules\ValidRelativeFilePath;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Validator;
@@ -17,8 +18,8 @@ class UpdateFileRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'path' => ['required', 'string', 'max:1024'],
-            'new_path' => ['sometimes', 'string', 'max:1024'],
+            'path' => ['required', 'string', 'max:1024', new ValidRelativeFilePath],
+            'new_path' => ['sometimes', 'string', 'max:1024', new ValidRelativeFilePath],
             'content_base64' => ['sometimes', 'string', 'max:'.StoreFileRequest::maxContentBase64Length()],
         ];
     }

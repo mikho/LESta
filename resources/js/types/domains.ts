@@ -43,7 +43,7 @@ export type WebDomain = {
 };
 
 export type SftpAccess = {
-    identityUuid: string;
+    identityUuid: string | null;
     username: string;
     hasSshPublicKey: boolean;
 };

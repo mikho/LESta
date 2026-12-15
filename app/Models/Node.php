@@ -192,9 +192,6 @@ class Node extends Model implements ProviderAdminManaged
     }
 
     /**
-     * Whether this node has a non-suspended capability of the given type declared.
-     */
-    /**
      * The PHP versions a domain on this node can use: the ones its agent reported installed, or
      * every version the panel knows when the node has not reported any (an older agent, or PHP
      * not installed yet), so nothing is restricted without evidence.
@@ -226,6 +223,9 @@ class Node extends Model implements ProviderAdminManaged
         ]);
     }
 
+    /**
+     * Whether this node has a non-suspended capability of the given type declared.
+     */
     public function hasCapability(NodeCapabilityType $type): bool
     {
         // Read from the loaded relation: asked several times a request, one query in all.

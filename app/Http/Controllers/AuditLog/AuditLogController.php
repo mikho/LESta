@@ -38,11 +38,11 @@ class AuditLogController extends Controller
             'via' => in_array($request->string('via')->toString(), ['panel', 'api', 'system'], true) ? $request->string('via')->toString() : '',
         ];
 
-        $account = $filters['account'] === '' ? null : Account::query()->where('public_id', $filters['account'])->firstOrFail();
+        $account = $filters['account'] === '' ? null : Account::query()->where('public_id', $filters['account'])->first();
 
-        if ($account !== null) {
-            Gate::authorize('viewAccount', [AuditEvent::class, $account]);
-        }
+        // One answer for an account that does not exist and one the user may not read, so the
+        // filter does not tell which account ids are in use.
+        abort_if($filters['account'] !== '' && ($account === null || Gate::denies('viewAccount', [AuditEvent::class, $account])), 404);
 
         $events = AuditEvent::query()
             ->with(['actor'])

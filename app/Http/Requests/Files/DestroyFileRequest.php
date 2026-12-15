@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Files;
 
+use App\Rules\ValidRelativeFilePath;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -13,7 +14,7 @@ class DestroyFileRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'path' => ['required', 'string', 'max:1024'],
+            'path' => ['required', 'string', 'max:1024', new ValidRelativeFilePath],
             'recursive' => ['sometimes', 'boolean'],
         ];
     }

@@ -12,6 +12,7 @@ use App\Http\Requests\Files\StoreFileRequest;
 use App\Http\Requests\Files\UpdateFileRequest;
 use App\Models\ProvisioningOperation;
 use App\Models\WebDomain;
+use App\Rules\ValidRelativeFilePath;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -46,7 +47,7 @@ class FileManagerController extends Controller
      */
     public function observe(Request $request, WebDomain $webDomain): JsonResponse
     {
-        $path = (string) $request->string('path');
+        $path = (string) ($request->validate(['path' => ['sometimes', 'nullable', 'string', 'max:1024', new ValidRelativeFilePath]])['path'] ?? '');
 
         $operation = app(ObserveFiles::class)->handle($request->user(), $webDomain, $path);
 

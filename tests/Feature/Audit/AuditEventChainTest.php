@@ -3,6 +3,7 @@
 use App\Models\AuditEvent;
 use App\Models\Package;
 use App\Models\User;
+use Illuminate\Database\DeadlockException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -139,3 +140,28 @@ test('an event from a web request carries the source address and browser, in the
 test('an event written outside a request has no source address', function () {
     expect(AuditEvent::record(User::factory()->create(), 'user.tested', null)->ip_address)->toBeNull();
 });
+
+test('a second writer waits for the chain head while another holds it', function () {
+    // A second, real connection holds the head row as a writer in the middle of its insert does.
+    config(['database.connections.second_writer' => config('database.connections.'.config('database.default'))]);
+    $other = DB::connection('second_writer');
+    $other->beginTransaction();
+    $other->table('audit_chain_head')->where('id', 1)->lockForUpdate()->value('hash');
+
+    DB::statement('SET SESSION innodb_lock_wait_timeout = 1');
+
+    try {
+        expect(fn () => AuditEvent::create([
+            'auditable_type' => 'test',
+            'auditable_id' => 1,
+            'action' => 'test.concurrent',
+            'correlation_id' => (string) Str::uuid(),
+        ]))->toThrow(DeadlockException::class, 'for update');
+    } finally {
+        $other->rollBack();
+        DB::purge('second_writer');
+        DB::statement('SET SESSION innodb_lock_wait_timeout = DEFAULT');
+    }
+
+    expect(AuditEvent::where('action', 'test.concurrent')->exists())->toBeFalse();
+})->skip(fn (): bool => ! in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true), 'Needs row locks between two connections.');

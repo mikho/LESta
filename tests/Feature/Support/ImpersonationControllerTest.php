@@ -5,6 +5,7 @@ use App\Models\AuditEvent;
 use App\Models\Membership;
 use App\Models\NodeAdminGrant;
 use App\Models\User;
+use App\Models\WebDomain;
 use Illuminate\Support\Str;
 
 test('an admin with permission can start impersonation and lands on the dashboard', function () {
@@ -107,6 +108,7 @@ test('while signed in as a customer, the account security settings, tokens and w
     $this->put(route('user-password.update'), [])->assertForbidden();
     $this->post(route('two-factor.enable'))->assertForbidden();
     $this->get(route('profile.export'))->assertForbidden();
+    $this->put(route('domains.update-ssh-key', WebDomain::factory()->for(Account::query()->firstOrFail())->create()), ['ssh_public_key' => ''])->assertForbidden();
     $this->post(route('accounts.memberships.store', Account::query()->firstOrFail()), ['name' => 'x', 'email' => 'x@example.com', 'role' => 'owner'])->assertForbidden();
 
     $this->get(route('dashboard'))->assertOk();

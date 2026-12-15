@@ -2,6 +2,7 @@
 
 use App\Actions\Dns\UnsuspendDnsRecord;
 use App\Enums\ProvisioningVerb;
+use App\Enums\SuspensionSource;
 use App\Models\AuditEvent;
 use App\Models\DnsRecord;
 use App\Models\DnsZone;
@@ -57,3 +58,19 @@ test('a non-owner member cannot unsuspend a dns record', function () {
 
     app(UnsuspendDnsRecord::class)->handle($member, $dnsRecord);
 })->throws(AuthorizationException::class);
+
+test('an owner cannot lift a record suspension that came down from a provider suspension of the account', function () {
+    $node = Node::factory()->create();
+    NodeCapability::factory()->for($node)->create(['capability' => 'dns.bind9.v1']);
+    $dnsZone = DnsZone::factory()->for($node)->create();
+    $dnsRecord = DnsRecord::factory()->for($dnsZone)->create();
+    $owner = Membership::factory()->for($dnsZone->account)->owner()->create()->user;
+
+    $dnsZone->account->suspend(SuspensionSource::Provider);
+    $dnsZone->suspend(SuspensionSource::Cascade);
+    $dnsRecord->suspend(SuspensionSource::Cascade);
+
+    expect(fn () => app(UnsuspendDnsRecord::class)->handle($owner, $dnsRecord->refresh()))
+        ->toThrow(AuthorizationException::class)
+        ->and($dnsRecord->refresh()->isSuspended())->toBeTrue();
+});

@@ -228,3 +228,38 @@ test('an upload over the size limit is refused with a clear message, not a serve
 
     expect(ProvisioningOperation::where('capability', 'files.manager.v1')->where('resource_id', $webDomain->uuid)->exists())->toBeFalse();
 });
+
+test('an outsider and a plain member cannot rename, overwrite or delete a file', function (string $who) {
+    $node = Node::factory()->create();
+    $webDomain = WebDomain::factory()->for($node)->create();
+    AccountNodeIdentity::factory()->for($webDomain->account)->for($node)->create(['system_username' => 'lesta-t'.$webDomain->account_id]);
+    $user = $who === 'member'
+        ? Membership::factory()->for($webDomain->account)->member()->create()->user
+        : Membership::factory()->owner()->create()->user;
+
+    $this->actingAs($user)->putJson(route('domains.files.update', $webDomain), ['path' => 'old.html', 'new_path' => 'new.html'])->assertForbidden();
+    $this->actingAs($user)->putJson(route('domains.files.update', $webDomain), ['path' => 'old.html', 'content_base64' => 'YQ=='])->assertForbidden();
+    $this->actingAs($user)->deleteJson(route('domains.files.destroy', $webDomain), ['path' => 'old.html'])->assertForbidden();
+
+    expect(ProvisioningOperation::where('capability', 'files.manager.v1')->count())->toBe(0);
+})->with(['member', 'outsider']);
+
+test('a path the node would refuse is refused on the form, and nothing is sent', function (string $path) {
+    $node = Node::factory()->create();
+    $webDomain = WebDomain::factory()->for($node)->create();
+    AccountNodeIdentity::factory()->for($webDomain->account)->for($node)->create(['system_username' => 'lesta-t'.$webDomain->account_id]);
+    $owner = Membership::factory()->for($webDomain->account)->owner()->create()->user;
+
+    $this->actingAs($owner)->postJson(route('domains.files.observe', $webDomain), ['path' => $path])->assertJsonValidationErrors('path');
+    $this->actingAs($owner)->postJson(route('domains.files.store', $webDomain), ['path' => $path, 'content_base64' => 'YQ=='])->assertJsonValidationErrors('path');
+    $this->actingAs($owner)->putJson(route('domains.files.update', $webDomain), ['path' => $path, 'new_path' => 'ok.html'])->assertJsonValidationErrors('path');
+    $this->actingAs($owner)->putJson(route('domains.files.update', $webDomain), ['path' => 'ok.html', 'new_path' => $path])->assertJsonValidationErrors('new_path');
+    $this->actingAs($owner)->deleteJson(route('domains.files.destroy', $webDomain), ['path' => $path])->assertJsonValidationErrors('path');
+
+    expect(ProvisioningOperation::where('capability', 'files.manager.v1')->count())->toBe(0);
+})->with([
+    'a parent folder' => '../other/index.php',
+    'a parent folder inside' => 'a/../../b',
+    'an absolute path' => '/etc/passwd',
+    'a null byte' => "index.php\0.txt",
+]);

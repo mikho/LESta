@@ -66,7 +66,10 @@ class EnsuresAccountNodeIdentity
         });
     }
 
-    private function find(Account $account, Node $node): ?AccountNodeIdentity
+    /**
+     * The identity $account already has on $node, or null. Reads only: what a GET may call.
+     */
+    public function find(Account $account, Node $node): ?AccountNodeIdentity
     {
         return AccountNodeIdentity::query()
             ->where('account_id', $account->id)
@@ -82,7 +85,7 @@ class EnsuresAccountNodeIdentity
      * capability's own charset validation rejects outright at apply time; the immutable, always-
      * unique auto-increment id has neither hazard.
      */
-    private function deterministicUsername(Account $account): string
+    public function deterministicUsername(Account $account): string
     {
         return 'lesta-t'.$account->id;
     }

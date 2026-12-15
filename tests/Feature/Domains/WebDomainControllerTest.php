@@ -138,7 +138,7 @@ test('destroying a web domain redirects to the index', function () {
     expect(WebDomain::find($webDomain->id))->toBeNull();
 });
 
-test('the edit page backfills a missing account node identity and reports its sftp username', function () {
+test('the edit page reports the sftp username of a web domain without an identity and creates nothing', function () {
     [$account, $owner, $node] = actingAsOwnerWithWebCapableAccount();
     $webDomain = WebDomain::factory()->for($account)->for($node)->create();
 
@@ -153,7 +153,7 @@ test('the edit page backfills a missing account node identity and reports its sf
             ->where('sftp.hasSshPublicKey', false)
         );
 
-    expect(AccountNodeIdentity::query()->where('account_id', $account->id)->where('node_id', $node->id)->exists())->toBeTrue();
+    expect(AccountNodeIdentity::query()->where('account_id', $account->id)->where('node_id', $node->id)->exists())->toBeFalse();
 });
 
 test('the edit page reports the certificate status and its last error', function () {

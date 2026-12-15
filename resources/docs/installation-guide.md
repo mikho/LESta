@@ -212,6 +212,8 @@ sudo .install/scripts/install-selected.sh --dry-run --remove cron
 sudo .install/scripts/install-selected.sh --apply --yes --remove mariadb --confirm-data-loss mariadb
 ```
 
+**Run by hand, it does not know what the panel has on the node.** Removing a service removes its configuration with it, including what it holds for each website (seen with Apache: every site's virtual host), and the panel still lists those resources. Web roots stay. Installing the service again does not bring them back: "Resync" sends changes to resources the node already has, and the node rejects them as `unknown_resource`. Delete or move those resources in the panel first, or use the panel's own Uninstall, which refuses while customers still use the service.
+
 **From the panel.** `Nodes → [your node] → Installed services → Uninstall` runs exactly this on the node, through the maintenance applier (Admin Guide, Chapter 5). The panel refuses first while customers still use the service, confirms data loss for you on the four services that hold data, and removes the node's capabilities for the service by itself once the node reports success.
 
 Example — a node currently running nginx, bind9, and mariadb, dropping bind9 and the mariadb tenant instance, keeping only nginx:

@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\AuditEvent;
 use App\Models\User;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
@@ -68,4 +69,14 @@ test('no proxy is believed by default, and a forwarded host never is', function 
         ->and($response->headers->get('Location'))->not->toContain('evil.example');
 
     TrustProxies::at(config('app.trusted_proxies'));
+});
+
+test('a forged forwarded address is not what the audit log records', function () {
+    $user = User::factory()->create();
+
+    $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.9'])
+        ->withHeaders(['X-Forwarded-For' => '203.0.113.77'])
+        ->post('/login', ['email' => $user->email, 'password' => 'not-the-password']);
+
+    expect(AuditEvent::query()->latest('id')->value('ip_address'))->toBe('198.51.100.9');
 });
