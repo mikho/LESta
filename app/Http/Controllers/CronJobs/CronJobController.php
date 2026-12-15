@@ -10,6 +10,7 @@ use App\Actions\CronJobs\UpdateCronJob;
 use App\Concerns\ListsCustomerResources;
 use App\Concerns\PresentsProvisioningStatus;
 use App\Concerns\ResolvesCurrentAccount;
+use App\Exceptions\NoCronCapableNodeAvailableException;
 use App\Exceptions\ResourceQuotaExceededException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\CronJobs\StoreCronJobRequest;
@@ -105,6 +106,8 @@ class CronJobController extends Controller
             app(CreateCronJob::class)->handle($request->user(), $account, $request->validated());
         } catch (ResourceQuotaExceededException $e) {
             throw ValidationException::withMessages(['command' => $e->getMessage()]);
+        } catch (NoCronCapableNodeAvailableException) {
+            throw ValidationException::withMessages(['command' => __('No server can take this right now. Try again later or contact your provider.')]);
         }
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Cron job created.')]);

@@ -86,6 +86,21 @@ func TestSignProducesWhatANodeAccepts(t *testing.T) {
 	}
 }
 
+func TestSignNeverOutlivesTheDeadline(t *testing.T) {
+	req := request()
+	deadline := now.Add(2 * time.Minute)
+	req.Deadline = &deadline
+
+	_, op, refusal := testSigner().Sign(req)
+	if refusal != nil {
+		t.Fatalf("refused: %v", refusal)
+	}
+
+	if !op.ExpiresAt.Equal(deadline) {
+		t.Fatalf("expires at %s, want the deadline %s", op.ExpiresAt, deadline)
+	}
+}
+
 func TestSignNeverUsesAStagedKey(t *testing.T) {
 	staged := key(3)
 	staged.Staged = true
@@ -112,6 +127,7 @@ func TestSignRefuses(t *testing.T) {
 		"no node":               {func(r *Request) { r.NodeID = "" }, "invalid_node"},
 		"resource not a uuid":   {func(r *Request) { r.ResourceID = "../etc" }, "malformed"},
 		"no deadline":           {func(r *Request) { r.Deadline = nil }, "malformed"},
+		"deadline passed":       {func(r *Request) { passed := now; r.Deadline = &passed }, "deadline_passed"},
 		"unknown capability":    {func(r *Request) { r.Capability = "web.evil.v1" }, "unknown_operation"},
 		"unsupported operation": {func(r *Request) { r.Operation = protocol.OperationDelete }, "unknown_operation"},
 		"bad payload":           {func(r *Request) { r.Payload = json.RawMessage(`{"action":"reboot","unit":"nginx"}`) }, "invalid_payload"},

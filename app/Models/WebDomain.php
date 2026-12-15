@@ -175,7 +175,10 @@ class WebDomain extends Model
      */
     public function resolveDnsZone(): ?DnsZone
     {
-        return DnsZone::query()->where('domain', self::normalizeDomain($this->domain))->first();
+        return DnsZone::query()
+            ->where('account_id', $this->account_id)
+            ->where('domain', self::normalizeDomain($this->domain))
+            ->first();
     }
 
     /**

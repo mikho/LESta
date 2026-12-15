@@ -8,6 +8,7 @@ use App\Concerns\Suspendable;
 use App\Enums\SuspensionSource;
 use Database\Factories\TenantDatabaseFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -52,6 +53,7 @@ use InvalidArgumentException;
  * @property Carbon|null $updated_at
  */
 #[Fillable(['account_id', 'node_id', 'label', 'database_name', 'database_user', 'password', 'stats_user', 'stats_password', 'desired_state_version'])]
+#[Hidden(['password', 'stats_password'])]
 class TenantDatabase extends Model
 {
     /** @use HasFactory<TenantDatabaseFactory> */

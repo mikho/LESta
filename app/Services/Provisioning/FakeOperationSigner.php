@@ -56,7 +56,7 @@ final class FakeOperationSigner implements OperationSigner
             'key_id' => 1,
             'signature' => base64_encode(str_repeat("\0", 64)),
             'operation_id' => $operationId,
-            'expires_at' => now()->addMinutes(5)->utc()->format('Y-m-d\TH:i:s\Z'),
+            'expires_at' => min(now()->addMinutes(5), $operation->deadline ?? now()->addMinutes(5))->utc()->format('Y-m-d\TH:i:s\Z'),
         ];
     }
 

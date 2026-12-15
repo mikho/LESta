@@ -165,6 +165,21 @@ test('a delegated node admin sees only their own granted node on the index, neve
         );
 });
 
+test('a delegated node admin searching the index still sees only their own node', function () {
+    $node = Node::factory()->create(['name' => 'own-node']);
+    Node::factory()->create(['name' => 'other-node', 'hostname' => 'node-two.example.com']);
+    $delegatedAdmin = User::factory()->create();
+    NodeAdminGrant::factory()->for($delegatedAdmin)->for($node)->create();
+
+    $this->actingAs($delegatedAdmin)
+        ->get(route('nodes.index', ['search' => 'node']))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('nodes.data', 1)
+            ->where('nodes.data.0.name', 'own-node')
+        );
+});
+
 test('a provider admin can suspend and unsuspend a node', function () {
     $admin = actingAsProviderAdmin();
     $node = Node::factory()->create();

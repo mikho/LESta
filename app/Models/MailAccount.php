@@ -7,6 +7,7 @@ use App\Concerns\Suspendable;
 use App\Enums\SuspensionSource;
 use Database\Factories\MailAccountFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -38,6 +39,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $updated_at
  */
 #[Fillable(['mail_domain_id', 'local_part', 'password', 'quota_mb', 'forward_to', 'forward_only', 'autoreply_enabled', 'autoreply_message', 'spam_sensitivity', 'spam_allow', 'spam_block'])]
+#[Hidden(['password'])]
 class MailAccount extends Model
 {
     /** @use HasFactory<MailAccountFactory> */

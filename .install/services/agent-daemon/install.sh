@@ -263,6 +263,19 @@ validate_args() {
         *) fail_invocation "--control-plane-url must be an https address (got: '${CONTROL_PLANE_URL}')" ;;
     esac
 
+    # Without a token nothing proves that this node belongs to another panel or has another ID: a
+    # rerun keeps what it enrolled with. A node moves only by enrolling again.
+    if [ -z "${ENROLLMENT_TOKEN}" ] && [ -s "${DAEMON_CONFIG_PATH}" ]; then
+        local enrolled_config enrolled_url enrolled_uuid
+        enrolled_config=$(cat "${DAEMON_CONFIG_PATH}")
+        enrolled_url=$(enrollment_extract_field "${enrolled_config}" control_plane_url | sed 's|\\/|/|g')
+        enrolled_uuid=$(enrollment_extract_field "${enrolled_config}" node_uuid)
+        [ "${enrolled_uuid}" = "${NODE_UUID}" ] \
+            || fail_invocation "this node is enrolled as ${enrolled_uuid}, not ${NODE_UUID}: rerun with its own --node-uuid, or enroll again with LESTA_ENROLLMENT_TOKEN"
+        [ "${enrolled_url%/}" = "${CONTROL_PLANE_URL%/}" ] \
+            || fail_invocation "this node is enrolled with ${enrolled_url}, not ${CONTROL_PLANE_URL}: rerun with that --control-plane-url, or enroll again with LESTA_ENROLLMENT_TOKEN"
+    fi
+
     if [ "${MODE}" = "apply" ] && [ "${YES}" -ne 1 ]; then
         fail_invocation "--apply requires --yes"
     fi

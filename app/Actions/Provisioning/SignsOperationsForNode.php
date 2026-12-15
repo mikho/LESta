@@ -48,6 +48,11 @@ class SignsOperationsForNode
         $reachable = true;
 
         foreach ($operations as $operation) {
+            // Past its deadline an operation is about to be failed; a node must not start it now.
+            if ($operation->deadline?->isPast()) {
+                continue;
+            }
+
             // The signer signs such an operation only with a passkey's confirmation: it goes out
             // with the signature that confirmation produced, as long as that is valid, and not at
             // all before an administrator confirms it.

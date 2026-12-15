@@ -11,6 +11,7 @@ use App\Concerns\ListsCustomerResources;
 use App\Concerns\PresentsProvisioningStatus;
 use App\Concerns\ResolvesCurrentAccount;
 use App\Enums\NodeCapabilityType;
+use App\Exceptions\NoMailCapableNodeAvailableException;
 use App\Exceptions\ResourceQuotaExceededException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Mail\StoreMailDomainRequest;
@@ -115,6 +116,8 @@ class MailDomainController extends Controller
             app(CreateMailDomain::class)->handle($request->user(), $account, $request->validated());
         } catch (ResourceQuotaExceededException $e) {
             throw ValidationException::withMessages(['domain' => $e->getMessage()]);
+        } catch (NoMailCapableNodeAvailableException) {
+            throw ValidationException::withMessages(['domain' => __('No server can take this right now. Try again later or contact your provider.')]);
         }
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Mail domain created.')]);

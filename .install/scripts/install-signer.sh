@@ -8,7 +8,7 @@
 # every operation sent to a node is signed with (agent/cmd/lesta-signer). Run as root from the
 # panel's own checkout, after install-cp.sh:
 #
-#   sudo .install/scripts/install-signer.sh --apply [--panel-user www-data] [--origin https://HOST[:PORT]]
+#   sudo .install/scripts/install-signer.sh --apply [--panel-user lesta-panel] [--origin https://HOST[:PORT]]
 #
 # What it does, each step idempotent:
 #   - creates the system user lesta-signer and the group lesta-signer-clients, and puts the panel's
@@ -32,7 +32,7 @@ SIGNER_BIN="${SIGNER_BIN_DIR}/lesta-signer"
 SIGNER_KEY_DIR="/etc/lesta-signer"
 SIGNER_UNIT="/etc/systemd/system/lesta-signer.service"
 
-PANEL_USER="www-data"
+PANEL_USER=""
 ORIGIN=""
 APPLY=0
 
@@ -41,7 +41,8 @@ usage() {
 Usage: install-signer.sh --apply [--panel-user <user>] [--origin https://HOST[:PORT]]
 
   --apply         Install or update the operation signer on this control-plane host.
-  --panel-user    The user the panel runs as (PHP-FPM, queue worker, scheduler). Default www-data.
+  --panel-user    The user the panel runs as (PHP-FPM, queue worker, scheduler). Default lesta-panel
+                  (install-panel-user.sh) when it exists, otherwise www-data.
   --origin        The panel's origin, for passkey confirmations. Default: APP_URL from .env.
 USAGE
 }
@@ -113,6 +114,11 @@ case "${ORIGIN}" in
         printf 'install-signer.sh: (agent upgrade, service removal, opening ssh, key rotation, whole-node restore) can be confirmed\n' >&2
         ;;
 esac
+
+if [ -z "${PANEL_USER}" ]; then
+    PANEL_USER="www-data"
+    ! id -u lesta-panel >/dev/null 2>&1 || PANEL_USER="lesta-panel"
+fi
 
 panel_uid=$(id -u "${PANEL_USER}" 2>/dev/null) || fail "the panel user ${PANEL_USER} does not exist"
 [ "${panel_uid}" != "0" ] || fail "the panel may not run as root"

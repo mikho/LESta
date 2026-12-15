@@ -79,17 +79,14 @@ test('storing a dns zone over quota returns a validation error instead of a 500'
         ->assertSessionHasErrors('domain');
 });
 
-test('storing a dns zone with no dns-capable node available results in a server error', function () {
+test('storing a dns zone with no dns-capable node available returns a validation error instead of a 500', function () {
     $package = Package::factory()->withLimit('dns_zones', 5)->create();
     $account = Account::factory()->for($package)->create();
     $owner = Membership::factory()->for($account)->owner()->create()->user;
 
-    // Deliberately no Node/NodeCapability at all: CreateDnsZone::handle() lets
-    // NoDnsCapableNodeAvailableException bubble up uncaught, matching decision #4 of the plan
-    // (WebDomainController's store() does not catch NoWebCapableNodeAvailableException either).
     $this->actingAs($owner)
         ->post(route('dns.store'), ['domain' => 'example.com'])
-        ->assertServerError();
+        ->assertSessionHasErrors('domain');
 });
 
 test('a non-owner member is forbidden from the create page', function () {

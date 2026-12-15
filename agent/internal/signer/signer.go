@@ -219,6 +219,15 @@ func (s *Signer) Sign(req Request) (protocol.SignedOperation, protocol.Operation
 	issuedAt := s.now().UTC().Truncate(time.Millisecond)
 	expiresAt := issuedAt.Add(protocol.DefaultOperationLifetime)
 
+	// The panel fails an operation at its deadline; a node must not start it after that.
+	if deadline := req.Deadline.UTC().Truncate(time.Millisecond); deadline.Before(expiresAt) {
+		if !deadline.After(issuedAt) {
+			return protocol.SignedOperation{}, none, refuse("deadline_passed", "the operation's deadline %s has passed", deadline.Format(time.RFC3339))
+		}
+
+		expiresAt = deadline
+	}
+
 	op := protocol.OperationEnvelope{
 		ProtocolVersion:     protocol.SignedProtocolVersion,
 		Capability:          req.Capability,

@@ -25,6 +25,9 @@ class ResyncNodeWebDomains extends Command
      */
     protected $description = 'Render every web domain on the enrolled nodes again, after an upgrade that changes the web server templates.';
 
+    /** The agent version whose web server and PHP pool templates this run is meant to apply. */
+    private const string TEMPLATE_VERSION = '1.0.103';
+
     public function handle(ResyncNode $resync): int
     {
         /** @var list<string> $only */
@@ -43,6 +46,10 @@ class ResyncNodeWebDomains extends Command
         }
 
         foreach ($nodes as $node) {
+            if ($node->agent_version === null || version_compare($node->agent_version, self::TEMPLATE_VERSION, '<')) {
+                $this->warn("{$node->name}: runs agent ".($node->agent_version ?? 'unknown').', older than '.self::TEMPLATE_VERSION.'. It renders its own, older templates; upgrade it and run this again.');
+            }
+
             $resync->handleWebDomains($node);
             $this->line("{$node->name}: {$node->webDomains()->count()} web domain(s) sent to render again.");
         }

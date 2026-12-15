@@ -203,8 +203,25 @@ set_env_value() {
     mv "${ENV_FILE}.tmp" "${ENV_FILE}" || fail_mutation "failed to write ${ENV_FILE}"
 }
 
-# restrict_env_mode <file>: mode 0640, group www-data (the web server's) when it exists.
+# The panel's own user (.install/scripts/install-panel-user.sh) once it exists; before that, and on
+# an install that never ran that script, the web server's group.
+PANEL_USER="lesta-panel"
+
+panel_user_exists() {
+    id -u "${PANEL_USER}" >/dev/null 2>&1
+}
+
+# restrict_env_mode <file>: the panel's user alone (mode 0600), or mode 0640 with group www-data
+# while the panel still runs as the web server's user.
 restrict_env_mode() {
+    if panel_user_exists; then
+        if ! chown "${PANEL_USER}:${PANEL_USER}" "$1" || ! chmod 0600 "$1"; then
+            fail_mutation "failed to give $1 to ${PANEL_USER} alone"
+        fi
+
+        return 0
+    fi
+
     chmod 0640 "$1" || fail_mutation "failed to restrict $1 to mode 0640"
 
     if getent group www-data >/dev/null 2>&1; then
@@ -214,16 +231,19 @@ restrict_env_mode() {
 
 # The .env holds APP_KEY (which decrypts every encrypted column: backup keys, storage keys, tenant
 # database passwords) and the control-plane database password. Rewriting it with mv resets its mode
-# to the umask, so this runs after every step that rewrites it. The web server's group may read it;
-# nobody else, in particular no tenant account on a node that shares this host, may.
+# to the umask, so this runs after every step that rewrites it, and once more at the end: artisan
+# run by root leaves root's files in storage/. Nobody but the panel may read either, in particular
+# no tenant account on a node that shares this host.
 secure_env_file() {
     [ -f "${ENV_FILE}" ] || return 0
 
     restrict_env_mode "${ENV_FILE}"
 
-    # storage/ holds logs and staged backup files; the web server and queue worker run as www-data.
+    # storage/ holds logs and staged backup files; bootstrap/cache the compiled configuration.
     if [ -d storage ]; then
-        if getent group www-data >/dev/null 2>&1; then
+        if panel_user_exists; then
+            chown -R "${PANEL_USER}:${PANEL_USER}" storage bootstrap/cache 2>/dev/null || true
+        elif getent group www-data >/dev/null 2>&1; then
             chgrp -R www-data storage 2>/dev/null || true
         fi
 
@@ -327,9 +347,17 @@ print_next_steps() {
 
 install-cp.sh: done. The control-plane application is installed and its database is migrated.
 
-Three things this script deliberately does not touch -- they depend on your
+Three things this script deliberately does not touch (steps 1 to 3) -- they depend on your
 own web server, init system, and existing configuration, so here is what to
 add rather than an automatic change to files it does not own:
+
+0. The panel's own user and PHP-FPM pool, before anything else below: nothing
+   else on this host may read .env or run code in the panel's pool.
+
+     sudo ${app_dir}/.install/scripts/install-panel-user.sh --apply
+
+   It creates the user lesta-panel, gives it .env and storage/, and writes the
+   pool that listens on /run/php/lesta-panel.sock.
 
 1. Web server (nginx + php-fpm example; document root MUST be public/, never the repo root):
 
@@ -389,7 +417,7 @@ add rather than an automatic change to files it does not own:
              fastcgi_index index.php;
              include /etc/nginx/fastcgi_params;
              fastcgi_param SCRIPT_FILENAME \$document_root\$fastcgi_script_name;
-             fastcgi_pass unix:/run/php/php8.4-fpm.sock;
+             fastcgi_pass unix:/run/php/lesta-panel.sock;
              # The response headers (security policy, encrypted session cookies) can exceed
              # nginx's default FastCGI header buffer, which is a 502 for the visitor.
              fastcgi_buffer_size 16k;
@@ -423,7 +451,7 @@ add rather than an automatic change to files it does not own:
      StartLimitIntervalSec=0
 
      [Service]
-     User=www-data
+     User=lesta-panel
      WorkingDirectory=${app_dir}
      ExecStart=/usr/bin/php ${app_dir}/artisan queue:work --tries=3 --sleep=3
      Restart=always
@@ -432,9 +460,9 @@ add rather than an automatic change to files it does not own:
      [Install]
      WantedBy=multi-user.target
 
-3. Scheduler (one crontab line -- ACME renewal, usage metrics, backups, and
-   DKIM rotation are all real Schedule::command() entries in routes/console.php
-   that never run without this):
+3. Scheduler (one line in the crontab of lesta-panel, sudo crontab -u lesta-panel -e
+   -- ACME renewal, usage metrics, backups, and DKIM rotation are all real
+   Schedule::command() entries in routes/console.php that never run without this):
 
      * * * * * cd ${app_dir} && php artisan schedule:run >> /dev/null 2>&1
 
@@ -460,6 +488,7 @@ main() {
     ensure_app_key
     secure_env_file
     run_migrations
+    secure_env_file
     print_next_steps
 }
 

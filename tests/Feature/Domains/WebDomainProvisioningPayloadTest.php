@@ -245,9 +245,17 @@ test('toProvisioningPayload omits ssl certificate paths for web.apache.v1 until 
 test('resolveDnsZone finds the exact-match zone for this domain', function () {
     $node = Node::factory()->create();
     $webDomain = WebDomain::factory()->for($node)->create(['domain' => 'zone-match.example.com']);
-    $zone = DnsZone::factory()->for($node)->create(['domain' => 'zone-match.example.com']);
+    $zone = DnsZone::factory()->for($node)->for($webDomain->account)->create(['domain' => 'zone-match.example.com']);
 
     expect($webDomain->resolveDnsZone()?->id)->toBe($zone->id);
+});
+
+test('resolveDnsZone never finds another account\'s zone of the same name', function () {
+    $node = Node::factory()->create();
+    $webDomain = WebDomain::factory()->for($node)->create(['domain' => 'zone-match.example.com']);
+    DnsZone::factory()->for($node)->create(['domain' => 'zone-match.example.com']);
+
+    expect($webDomain->resolveDnsZone())->toBeNull();
 });
 
 test('resolveDnsZone returns null when no exact-match zone exists', function () {

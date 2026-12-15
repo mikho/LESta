@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Database\Factories\AcmeAccountFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
@@ -29,6 +30,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $updated_at
  */
 #[Fillable(['contact_email', 'directory_url', 'account_key'])]
+#[Hidden(['account_key'])]
 class AcmeAccount extends Model
 {
     /** @use HasFactory<AcmeAccountFactory> */

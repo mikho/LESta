@@ -10,6 +10,7 @@ use App\Actions\Dns\UpdateDnsZone;
 use App\Concerns\ListsCustomerResources;
 use App\Concerns\PresentsProvisioningStatus;
 use App\Concerns\ResolvesCurrentAccount;
+use App\Exceptions\NoDnsCapableNodeAvailableException;
 use App\Exceptions\ResourceQuotaExceededException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Dns\StoreDnsZoneRequest;
@@ -106,6 +107,8 @@ class DnsZoneController extends Controller
             app(CreateDnsZone::class)->handle($request->user(), $account, $request->validated());
         } catch (ResourceQuotaExceededException $e) {
             throw ValidationException::withMessages(['domain' => $e->getMessage()]);
+        } catch (NoDnsCapableNodeAvailableException) {
+            throw ValidationException::withMessages(['domain' => __('No server can take this right now. Try again later or contact your provider.')]);
         }
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('DNS zone created.')]);

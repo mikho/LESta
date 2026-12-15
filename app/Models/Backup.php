@@ -7,6 +7,7 @@ use App\Contracts\ProviderAdminManaged;
 use App\Enums\ProvisioningStatus;
 use Database\Factories\BackupFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -43,6 +44,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $updated_at
  */
 #[Fillable(['node_id', 'label', 'encryption_key', 'desired_state_version'])]
+#[Hidden(['encryption_key'])]
 class Backup extends Model implements ProviderAdminManaged
 {
     /** @use HasFactory<BackupFactory> */

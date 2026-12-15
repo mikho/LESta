@@ -11,13 +11,20 @@ This is a working manual for setting up a real infrastructure node — the actua
 - **Root or sudo access** on that server, since installers create system users, packages, and firewall rules.
 - **Outbound network access** to Ubuntu's package archives (or a pre-built offline bundle — see Chapter 4).
 - **The LESta control-plane app already running somewhere reachable over HTTPS.** The node's agent authenticates back to it with a bearer token, not mutual TLS (Chapter 3) — the control-plane URL you give the node **must** actually terminate real HTTPS, or the enrollment token and the long-lived credential it exchanges for both travel in plaintext. Not set up yet? `install-cp.sh`, at the repository root (see the repository's own README), walks through it: `.env`, dependencies, a production build, and migrations. In the ADR's own default single-node deployment, the control-plane app and this node's own MariaDB installation (Chapter 4) share the same physical machine — `install-cp.sh` picks up that installer's real generated database credentials automatically when they're present, instead of asking for them.
+- **The panel's own user and PHP pool.** After `install-cp.sh`, run once, as root, from the panel's checkout:
+
+    ```
+    sudo .install/scripts/install-panel-user.sh --apply
+    ```
+
+    It creates the system user `lesta-panel`, gives it `.env` and `storage/`, and writes the PHP-FPM pool the web server passes to (`/run/php/lesta-panel.sock`). Nothing else on the host, the web server's own user included, reads the panel's secrets or runs code in its pool (Admin Guide, Chapter 9).
 - **The operation signer running on the control-plane host.** Every operation the panel sends a node is signed by `lesta-signer`, a small service that holds the only signing key; a node runs nothing that is not signed with a key it pinned when it enrolled. After `install-cp.sh`, run once, as root, from the panel's checkout:
 
     ```
     sudo .install/scripts/install-signer.sh --apply
     ```
 
-    It creates the `lesta-signer` user and key (in `/etc/lesta-signer`, readable by that user only), starts `lesta-signer.service`, and lets the panel's user (`www-data`; pass `--panel-user` for another) ask it for signatures. Without it nodes cannot enroll, and the node pages say "Signer not reachable". It takes the panel's address from `APP_URL` in `.env` (or `--origin https://HOST[:PORT]`): passkeys confirm the most dangerous operations for that address only, so set `APP_URL` to the https address you use the panel at first, and run the script again when it changes. Then put your first passkey on the signer (Admin Guide, Chapter 5, "Passkey confirmation").
+    It creates the `lesta-signer` user and key (in `/etc/lesta-signer`, readable by that user only), starts `lesta-signer.service`, and lets the panel's user (`lesta-panel`, or `www-data` where that user does not exist; pass `--panel-user` for another) ask it for signatures. Without it nodes cannot enroll, and the node pages say "Signer not reachable". It takes the panel's address from `APP_URL` in `.env` (or `--origin https://HOST[:PORT]`): passkeys confirm the most dangerous operations for that address only, so set `APP_URL` to the https address you use the panel at first, and run the script again when it changes. Then put your first passkey on the signer (Admin Guide, Chapter 5, "Passkey confirmation").
 
 - **Getting `.install` onto the server:** there is no separate "LESta release bundle" artifact — see "Fetching `.install` onto the node" right below.
 

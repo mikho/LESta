@@ -134,6 +134,8 @@ class WebDomainController extends Controller
             app(CreateWebDomain::class)->handle($request->user(), $account, $request->validated());
         } catch (ResourceQuotaExceededException $e) {
             throw ValidationException::withMessages(['domain' => $e->getMessage()]);
+        } catch (NoWebCapableNodeAvailableException) {
+            throw ValidationException::withMessages(['domain' => __('No server can take this right now. Try again later or contact your provider.')]);
         }
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Web domain created.')]);

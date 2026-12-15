@@ -67,8 +67,9 @@ class NodeController extends Controller
             )
             ->when(
                 $search !== '',
-                fn ($query) => $query->where('name', 'like', '%'.$search.'%')
-                    ->orWhere('hostname', 'like', '%'.$search.'%')
+                fn ($query) => $query->where(fn ($query) => $query
+                    ->where('name', 'like', '%'.$search.'%')
+                    ->orWhere('hostname', 'like', '%'.$search.'%'))
             )
             ->orderBy('name')
             ->paginate(15)

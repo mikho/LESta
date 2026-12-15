@@ -25,6 +25,17 @@ test('reset password link can be requested', function () {
     Notification::assertSentTo($user, ResetPassword::class);
 });
 
+test('an unknown address is answered like a known one', function () {
+    Notification::fake();
+    $user = User::factory()->create();
+
+    $known = $this->from(route('password.request'))->post(route('password.email'), ['email' => $user->email]);
+    $unknown = $this->from(route('password.request'))->post(route('password.email'), ['email' => 'nobody@example.com']);
+
+    $unknown->assertSessionHasNoErrors()->assertRedirect($known->headers->get('Location'));
+    expect($unknown->getSession()->get('status'))->toBe($known->getSession()->get('status'));
+});
+
 test('reset password screen can be rendered', function () {
     Notification::fake();
 

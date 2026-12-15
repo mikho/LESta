@@ -80,17 +80,14 @@ test('storing a tenant database over quota returns a validation error instead of
         ->assertSessionHasErrors('label');
 });
 
-test('storing a tenant database with no capable node available results in a server error', function () {
+test('storing a tenant database with no capable node available returns a validation error instead of a 500', function () {
     $package = Package::factory()->withLimit('tenant_databases', 5)->create();
     $account = Account::factory()->for($package)->create();
     $owner = Membership::factory()->for($account)->owner()->create()->user;
 
-    // Deliberately no Node/NodeCapability at all: CreateTenantDatabase::handle() lets
-    // NoTenantDatabaseCapableNodeAvailableException bubble up uncaught, matching DnsZone's own
-    // controller precedent.
     $this->actingAs($owner)
         ->post(route('tenant-databases.store'), ['label' => 'app1'])
-        ->assertServerError();
+        ->assertSessionHasErrors('label');
 });
 
 test('a non-owner member is forbidden from the create page', function () {

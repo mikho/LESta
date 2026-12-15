@@ -11,6 +11,7 @@ use App\Actions\TenantDatabases\UnsuspendTenantDatabase;
 use App\Concerns\ListsCustomerResources;
 use App\Concerns\PresentsProvisioningStatus;
 use App\Concerns\ResolvesCurrentAccount;
+use App\Exceptions\NoTenantDatabaseCapableNodeAvailableException;
 use App\Exceptions\ResourceQuotaExceededException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\TenantDatabases\StoreTenantDatabaseRequest;
@@ -110,6 +111,8 @@ class TenantDatabaseController extends Controller
             [$tenantDatabase, $password] = app(CreateTenantDatabase::class)->handle($request->user(), $account, $request->validated());
         } catch (ResourceQuotaExceededException $e) {
             throw ValidationException::withMessages(['label' => $e->getMessage()]);
+        } catch (NoTenantDatabaseCapableNodeAvailableException) {
+            throw ValidationException::withMessages(['label' => __('No server can take this right now. Try again later or contact your provider.')]);
         }
 
         Inertia::flash('generatedPassword', $this->presentForCreated($tenantDatabase, $password));

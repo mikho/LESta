@@ -81,14 +81,14 @@ test('storing a mail domain over quota returns a validation error instead of a 5
         ->assertSessionHasErrors('domain');
 });
 
-test('storing a mail domain with no mail-capable node available results in a server error', function () {
+test('storing a mail domain with no mail-capable node available returns a validation error instead of a 500', function () {
     $package = Package::factory()->withLimit('mail_domains', 5)->create();
     $account = Account::factory()->for($package)->create();
     $owner = Membership::factory()->for($account)->owner()->create()->user;
 
     $this->actingAs($owner)
         ->post(route('mail.store'), ['domain' => 'example.com'])
-        ->assertServerError();
+        ->assertSessionHasErrors('domain');
 });
 
 test('a non-owner member is forbidden from the create page', function () {

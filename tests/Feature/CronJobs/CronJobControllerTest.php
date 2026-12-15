@@ -81,17 +81,14 @@ test('storing a cron job over quota returns a validation error instead of a 500'
         ->assertSessionHasErrors('command');
 });
 
-test('storing a cron job with no capable node available results in a server error', function () {
+test('storing a cron job with no capable node available returns a validation error instead of a 500', function () {
     $package = Package::factory()->withLimit('cron_jobs', 5)->create();
     $account = Account::factory()->for($package)->create();
     $owner = Membership::factory()->for($account)->owner()->create()->user;
 
-    // Deliberately no Node/NodeCapability at all: CreateCronJob::handle() lets
-    // NoCronCapableNodeAvailableException bubble up uncaught, matching DnsZone's own
-    // controller precedent.
     $this->actingAs($owner)
         ->post(route('cron-jobs.store'), ['command' => 'echo hello'])
-        ->assertServerError();
+        ->assertSessionHasErrors('command');
 });
 
 test('a non-owner member is forbidden from the create page', function () {

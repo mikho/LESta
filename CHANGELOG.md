@@ -2,6 +2,34 @@
 
 Notable changes for people who run LESta. The agent version is the one `lesta-agent version` prints. Older history is in the git log.
 
+## Agent 1.0.104 (2026-12-15)
+
+The rest of the December 2026 security audit, package by package.
+
+### Upgrading
+
+1. Update the panel from git as usual (`composer install --no-dev`, `npm ci`, `npm run build`, `php artisan optimize:clear`).
+2. Give the panel its own user and PHP pool, once, as root from the panel's checkout: `sudo .install/scripts/install-panel-user.sh --apply --nginx-vhost <the panel's nginx server file>`. It creates the user `lesta-panel`, gives it `.env` and `storage/`, writes the pool on `/run/php/lesta-panel.sock`, points the nginx file at it, moves the queue worker and the scheduler's crontab line to the new user, runs `install-signer.sh` again and disables the PHP version's stock `www` pool when nothing uses it. Without `--nginx-vhost` it prints the `fastcgi_pass` line to change by hand. Take a snapshot or an escrow file first.
+3. From now on run artisan as the new user: `sudo -u lesta-panel php artisan ...`.
+4. `install-signer.sh --apply` installs the new signer (it is run by step 2; run it yourself if you skip step 2).
+
+### Security
+
+- The panel no longer shares the web server's user. `.env` (with `APP_KEY` and the database password) and `storage/` belong to `lesta-panel` alone, and the panel's PHP pool runs only files inside the checkout, with its own temp folder. This closes what 1.0.103 left open on a host where Apache serves customer sites: a customer's rewrite rule that reaches the panel's pool can no longer run the customer's own file there, and `www-data` cannot read the panel's secrets
+- A node admin with a grant on one node saw every node when searching the node list. The search is now inside the grant filter
+- The signer never signs an operation to be valid past its deadline, and refuses one whose deadline has passed (`deadline_passed`). Before, a node could start an operation up to five minutes after the panel had failed it
+- A rerun of the agent-daemon installer without a token refuses another `--node-uuid` or `--control-plane-url` than the node enrolled with. Before, it rewrote both, and the node then sent its credential to the new address
+- "Forgot password" answers the same for an unknown address as for a known one
+- The private disk no longer has a file-serving route (`serve` off); nothing used it
+- Models that decrypt a secret hide it from serialization (mail and database passwords, backup key, ACME account key, signed hand-out)
+- `WebDomain::resolveDnsZone()` only finds a zone of the domain's own account
+
+### Fixes
+
+- A scheduler lock left by a killed run expires after 5 minutes for the per-minute commands (60 for hourly, 720 for daily), not after 24 hours
+- Adding a cron job, DNS zone, mail domain, database or web domain when no server can take it shows a form error, not a 500 page
+- `lesta:nodes:resync-web-domains` warns for a node whose agent is older than 1.0.103, which renders its own older templates
+
 ## Agent 1.0.103 (2026-12-15)
 
 The five first fixes from the second and third passes of the December 2026 security audit, and dependency updates.
