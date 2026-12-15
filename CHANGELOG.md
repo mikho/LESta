@@ -40,6 +40,7 @@ An upgrade started from the panel installs agent 1.0.105 and works, but it does 
 - **A production `.env` template**, `.env.production.example`, which `install-cp.sh` copies for a new panel.
 - **Lifetimes in config** (`config/lifetimes.php`): the enrollment token (30 minutes), signing in as a customer (60 minutes), a passkey challenge (2 minutes) and the webmail and database hand-off (60 seconds), each with an environment variable.
 - **Ready for a second panel host, not there yet.** Every scheduled task runs on one server (`onOneServer`), and the panel's files go through one named disk (`PANEL_DISK`). The cache, the queue and the rate limits are still in the database.
+- **A new site, zone, database, mailbox or cron job goes to a server where the service runs.** The panel chose the first server that has the service on its list, also one where the service was added and never installed or is down. The operation then waited on a server that could not carry it out. With real nodes the panel now picks a server whose agent reports the service as running. If none does, the form says that no server is available. Resources that already exist stay on their server.
 
 ### Validation and clean-up
 

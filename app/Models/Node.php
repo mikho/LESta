@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Concerns\Suspendable;
 use App\Contracts\ProviderAdminManaged;
+use App\Enums\NodeCapabilityStatus;
 use App\Enums\NodeCapabilityType;
 use App\Enums\NodeEnrollmentStatus;
 use App\Enums\PhpVersion;
@@ -167,16 +168,25 @@ class Node extends Model implements ProviderAdminManaged
 
     /**
      * The first node that is not suspended, has a non-suspended capability of the given type and
-     * (with real nodes) a recent heartbeat: where a new resource goes when nothing has placed it yet.
+     * (with real nodes) a recent heartbeat that reported the capability running: where a new
+     * resource goes when nothing has placed it yet. A capability an admin declared and never
+     * installed, or one whose service is down, takes no new resources.
      */
     public static function firstWithActiveCapability(NodeCapabilityType $type): ?self
     {
+        $realNodes = config('provisioning.driver') === 'daemon';
+
         return static::query()
             ->whereNull('suspended_at')
-            ->whereHas('capabilities', fn ($query) => $query->where('capability', $type->value)->whereNull('suspended_at'))
+            ->whereHas('capabilities', fn ($query) => $query
+                ->where('capability', $type->value)
+                ->whereNull('suspended_at')
+                // The fake provisioner has no agent to report a status, and a capability without
+                // status tracking never leaves "not installed".
+                ->when($realNodes && $type->supportsStatusTracking(), fn ($query) => $query->where('status', NodeCapabilityStatus::Running->value)))
             // With real nodes, only one whose agent is heard from: a resource placed on a dead
             // node waits for ever. The fake provisioner has no agents, so nothing to hear from.
-            ->when(config('provisioning.driver') === 'daemon', fn ($query) => $query->where('last_seen_at', '>=', now()->subSeconds(self::AGENT_UNREACHABLE_AFTER_SECONDS)))
+            ->when($realNodes, fn ($query) => $query->where('last_seen_at', '>=', now()->subSeconds(self::AGENT_UNREACHABLE_AFTER_SECONDS)))
             ->orderBy('id')
             ->first();
     }

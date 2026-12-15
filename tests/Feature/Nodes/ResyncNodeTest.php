@@ -1,6 +1,7 @@
 <?php
 
 use App\Actions\Nodes\ResyncNode;
+use App\Enums\WebServer;
 use App\Models\AccountNodeIdentity;
 use App\Models\AuditEvent;
 use App\Models\CronJob;
@@ -32,6 +33,27 @@ test('resync dispatches a real update for a web domain, a dns zone, and a cron j
     expect($webDomain->refresh()->desired_state_version)->toBe(2)
         ->and($dnsZone->refresh()->desired_state_version)->toBe(2)
         ->and($cronJob->refresh()->desired_state_version)->toBe(2);
+});
+
+test('resync renders an Apache site behind nginx again on Apache, nginx and its PHP pool', function () {
+    $node = Node::factory()->create();
+    NodeCapability::factory()->for($node)->create(['capability' => 'web.nginx.v1']);
+    NodeCapability::factory()->for($node)->create(['capability' => 'web.apache.v1']);
+    NodeCapability::factory()->for($node)->create(['capability' => 'web.php-fpm.v1']);
+
+    $webDomain = WebDomain::factory()->for($node)->create(['web_server' => WebServer::Apache, 'php_version' => '8.4']);
+    AccountNodeIdentity::factory()->for($webDomain->account)->for($node)->create(['system_username' => 'lesta-t'.$webDomain->account_id]);
+
+    app(ResyncNode::class)->handleWebDomains($node);
+
+    $sent = ProvisioningOperation::where('provisionable_type', $webDomain->getMorphClass())
+        ->where('provisionable_id', $webDomain->id)
+        ->where('operation', 'update')
+        ->orderBy('id')
+        ->pluck('capability')
+        ->all();
+
+    expect($sent)->toBe(['web.apache.v1', 'web.nginx.v1', 'web.php-fpm.v1']);
 });
 
 test('resync dispatches an update for every mail domain on the node, embedding every account own real current password', function () {
