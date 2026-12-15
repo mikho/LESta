@@ -21,7 +21,8 @@ type operationResultsRequest struct {
 
 // reportOperationResults hands each of pending's signed operations to its applier via
 // cfg.Dispatch, then POSTs the signed results in one request. An operation of a long-running
-// capability goes to the long lane instead, which reports it on its own. An operation that expired while the
+// capability goes to the long lane instead, which reports it on its own. The result of a capability in
+// cfg.ReportAtOnce is posted as soon as it exists. An operation that expired while the
 // ones before it ran is skipped without a result: it stays Dispatched and the panel signs it again
 // on the next heartbeat. An operation the applier gives no result for (a forged signature, a
 // replay, an applier that cannot be reached) is only logged; the panel times it out. A non-2xx
@@ -31,17 +32,31 @@ func reportOperationResults(client *http.Client, cfg Config, credential string, 
 	results := make([]protocol.SignedResult, 0, len(pending))
 
 	for _, signed := range pending {
-		if cfg.longLane != nil {
-			if envelope, ok := unverifiedEnvelope(signed); ok && cfg.LongRunning[envelope.Capability] {
-				cfg.longLane.offer(signed, envelope.IdempotencyKey)
+		envelope, readable := unverifiedEnvelope(signed)
 
-				continue
-			}
+		if cfg.longLane != nil && readable && cfg.LongRunning[envelope.Capability] {
+			cfg.longLane.offer(signed, envelope.IdempotencyKey)
+
+			continue
 		}
 
 		result, ok := applySigned(cfg, signed, true)
-		if ok {
-			results = append(results, result)
+		if !ok {
+			continue
+		}
+
+		results = append(results, result)
+
+		// An operation that restarts this daemon a moment after it answers (an agent upgrade) is
+		// reported at once, with what came before it. Waiting for the rest of the batch would let
+		// the restart come first: the result would be lost and the panel would never confirm the
+		// upgrade.
+		if readable && cfg.ReportAtOnce[envelope.Capability] {
+			if err := postOperationResults(client, cfg, credential, results); err != nil {
+				return err
+			}
+
+			results = results[:0]
 		}
 	}
 

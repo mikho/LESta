@@ -2,6 +2,7 @@
 
 use App\Actions\Provisioning\SignsOperationsForNode;
 use App\Contracts\Provisioner;
+use App\Enums\ProvisioningStatus;
 use App\Jobs\DispatchProvisioningOperation;
 use App\Models\Node;
 use App\Models\OperationHandout;
@@ -37,4 +38,34 @@ test('an operation is never handed out past its deadline, or valid beyond it', f
     expect($handed['signed'])->toHaveCount(1)
         ->and(OperationHandout::where('provisioning_operation_id', $passed->id)->exists())->toBeFalse()
         ->and(OperationHandout::where('provisioning_operation_id', $closing->id)->sole()->expires_at->equalTo(now()->addMinute()))->toBeTrue();
+});
+
+test('a confirmed long operation is held back while the node runs another long one, then delivered', function () {
+    $node = Node::factory()->create();
+    $running = ProvisioningOperation::factory()->create(['node_id' => $node->id, 'capability' => 'backup.encrypted-artifacts.v1', 'status' => ProvisioningStatus::Dispatched, 'deadline' => now()->addHours(3)]);
+    OperationHandout::create(['operation_id' => 'op-running', 'provisioning_operation_id' => $running->id, 'node_id' => $node->id, 'expires_at' => now()->addMinutes(5)]);
+
+    $restore = ProvisioningOperation::factory()->create(['node_id' => $node->id, 'capability' => 'backup.encrypted-artifacts.v1', 'status' => ProvisioningStatus::Dispatched, 'deadline' => now()->addHours(3)]);
+    $restore->forceFill(['confirmation_required' => true])->save();
+    $confirmed = OperationHandout::create(['operation_id' => 'op-restore', 'provisioning_operation_id' => $restore->id, 'node_id' => $node->id, 'expires_at' => now()->addMinutes(20), 'signed' => ['signed' => 'x', 'key_id' => 1, 'signature' => 'y']]);
+
+    expect(app(SignsOperationsForNode::class)->handle($node, [$restore])['signed'])->toBe([])
+        ->and($confirmed->refresh()->delivered_at)->toBeNull();
+
+    $running->forceFill(['status' => ProvisioningStatus::Applied])->save();
+
+    expect(app(SignsOperationsForNode::class)->handle($node, [$restore->refresh()])['signed'])->toHaveCount(1)
+        ->and($confirmed->refresh()->delivered_at)->not->toBeNull();
+});
+
+test('a confirmed short operation is not held back by a running long one', function () {
+    $node = Node::factory()->create();
+    $running = ProvisioningOperation::factory()->create(['node_id' => $node->id, 'capability' => 'backup.encrypted-artifacts.v1', 'status' => ProvisioningStatus::Dispatched, 'deadline' => now()->addHours(3)]);
+    OperationHandout::create(['operation_id' => 'op-running', 'provisioning_operation_id' => $running->id, 'node_id' => $node->id, 'expires_at' => now()->addMinutes(5)]);
+
+    $ssh = ProvisioningOperation::factory()->create(['node_id' => $node->id, 'capability' => 'node.ssh-access.v1', 'status' => ProvisioningStatus::Dispatched, 'deadline' => now()->addMinutes(30)]);
+    $ssh->forceFill(['confirmation_required' => true])->save();
+    OperationHandout::create(['operation_id' => 'op-ssh', 'provisioning_operation_id' => $ssh->id, 'node_id' => $node->id, 'expires_at' => now()->addMinutes(20), 'signed' => ['signed' => 'x', 'key_id' => 1, 'signature' => 'y']]);
+
+    expect(app(SignsOperationsForNode::class)->handle($node, [$ssh])['signed'])->toHaveCount(1);
 });

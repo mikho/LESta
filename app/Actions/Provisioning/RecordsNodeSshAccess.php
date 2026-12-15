@@ -2,6 +2,7 @@
 
 namespace App\Actions\Provisioning;
 
+use App\Contracts\OperationCompletionHandler;
 use App\Enums\ProvisioningStatus;
 use App\Models\Node;
 use App\Models\NodeServiceAction;
@@ -11,7 +12,7 @@ use App\Models\ProvisioningOperation;
  * When the node reports that it opened or closed its ssh port, the panel shows the port as the node
  * left it. A failed attempt changes nothing: the node did not say it had.
  */
-class RecordsNodeSshAccess
+class RecordsNodeSshAccess implements OperationCompletionHandler
 {
     public function handle(ProvisioningOperation $operation): void
     {

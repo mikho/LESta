@@ -3,6 +3,7 @@
 namespace App\Actions\Provisioning;
 
 use App\Actions\Nodes\ResyncNode;
+use App\Contracts\OperationCompletionHandler;
 use App\Enums\ProvisioningStatus;
 use App\Enums\ProvisioningVerb;
 use App\Models\Backup;
@@ -16,7 +17,7 @@ use App\Models\ProvisioningOperation;
  * success: a rejected or failed restore has put nothing back, so there is nothing new to resync
  * against, and resyncing anyway would just be a same-state no-op at best.
  */
-class CascadesRestoreIntoResync
+class CascadesRestoreIntoResync implements OperationCompletionHandler
 {
     public function __construct(private ResyncNode $resyncNode) {}
 

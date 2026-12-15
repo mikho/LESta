@@ -105,6 +105,35 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Per-Account Rate Limit
+    |--------------------------------------------------------------------------
+    |
+    | Issuance attempts one account may make per hour, so one customer with
+    | domains that never validate cannot use up the global budget. A job over
+    | either limit waits in the queue until there is room.
+    |
+    */
+
+    'rate_limit_per_account_per_hour' => (int) env('ACME_RATE_LIMIT_PER_ACCOUNT_PER_HOUR', 5),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Queue
+    |--------------------------------------------------------------------------
+    |
+    | The queue certificate orders run on. An order waits on the certificate
+    | authority for minutes, and on the default queue it holds the worker that
+    | also dispatches operations, webhooks and mail. Set ACME_QUEUE=slow once
+    | a second worker runs with --queue=slow (install-cp.sh prints its unit);
+    | without that worker nothing would process the orders, so the default
+    | stays the default queue.
+    |
+    */
+
+    'queue' => env('ACME_QUEUE', 'default'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Renewal Window
     |--------------------------------------------------------------------------
     |

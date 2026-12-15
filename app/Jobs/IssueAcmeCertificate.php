@@ -22,6 +22,7 @@ use App\Models\WebDomain;
 use App\Services\Acme\AcmeClientFactory;
 use App\Services\Provisioning\ProvisioningResult;
 use App\Services\Provisioning\RequestDigest;
+use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -54,18 +55,34 @@ use Throwable;
  * node's disk in cleartext for nginx to terminate TLS, so it travels through
  * a normal ProvisioningOperation payload like any other desired-state field.
  */
-class IssueAcmeCertificate implements ShouldQueue
+class IssueAcmeCertificate implements ShouldBeUnique, ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
     /**
      * One run waits on the certificate authority (acme.challenge_timeout and acme.order_timeout)
-     * and on the node for each of its steps (acme.operation_timeout). Failures are retried by
-     * the renewal schedule's own backoff (isInBackoffWindow), never by the queue.
+     * and on the node for each of its steps (acme.operation_timeout): 420 seconds at the defaults.
+     * The timeout leaves room beyond that, so the job ends by itself and removes its challenge;
+     * a job the worker has to kill leaves the challenge behind.
      */
-    public int $timeout = 420;
+    public int $timeout = 540;
 
-    public int $tries = 1;
+    /**
+     * Attempts are spent only by a release() when a rate limit is reached. A failed order is
+     * retried by the renewal schedule's own backoff (isInBackoffWindow), never by the queue, so one
+     * exception or one timeout ends the job.
+     */
+    public int $tries = 30;
+
+    public int $maxExceptions = 1;
+
+    public bool $failOnTimeout = true;
+
+    /**
+     * One job a domain at a time: a domain saved twenty times is still one order. The lock is
+     * freed when the job ends, and by itself after this many seconds if the job was lost.
+     */
+    public int $uniqueFor = 3600;
 
     private Provisioner $provisioner;
 
@@ -78,22 +95,39 @@ class IssueAcmeCertificate implements ShouldQueue
     public function __construct(
         public WebDomain $webDomain,
         public bool $preferDns01 = false,
-    ) {}
+    ) {
+        // Its own queue when one is configured (acme.queue), so an order that waits on the
+        // certificate authority holds no worker that operations, webhooks and mail need.
+        $this->onQueue(config('acme.queue'));
+    }
+
+    public function uniqueId(): string
+    {
+        return (string) $this->webDomain->getKey();
+    }
 
     public function handle(EnsuresAcmeAccountExists $ensuresAcmeAccountExists, AcmeClientFactory $clientFactory, Provisioner $provisioner): void
     {
         $this->provisioner = $provisioner;
 
-        if (! $this->passesGlobalRateLimit()) {
-            return;
-        }
-
+        // Everything that costs nothing first, so a job that has no order to place never uses up
+        // the hourly budget every other domain shares.
         $webDomain = $this->webDomain->fresh();
         if ($webDomain === null || $webDomain->ssl_mode !== SslMode::LetsEncrypt) {
             return;
         }
 
-        if ($this->isInBackoffWindow($webDomain)) {
+        if ($this->isInBackoffWindow($webDomain) || $this->hasFreshCertificate($webDomain)) {
+            return;
+        }
+
+        // Out of budget: wait for it, in the queue, and try again. Nothing is recorded on the
+        // domain, the order is only late.
+        $wait = $this->secondsUntilWithinRateLimits($webDomain);
+
+        if ($wait > 0) {
+            $this->release($wait);
+
             return;
         }
 
@@ -110,7 +144,7 @@ class IssueAcmeCertificate implements ShouldQueue
             // scheduled attempt like any other failure, never left to
             // propagate uncaught and fail the job outright (which would
             // defeat this job's own bounded-retry design -- see
-            // passesGlobalRateLimit/isInBackoffWindow).
+            // secondsUntilWithinRateLimits/isInBackoffWindow).
             $account = $ensuresAcmeAccountExists->handle();
             $client = $clientFactory->forAccount($account);
 
@@ -175,7 +209,7 @@ class IssueAcmeCertificate implements ShouldQueue
             // handle() uncaught -- that would let the queue worker mark this
             // job "failed" and retry it per Laravel's own queue semantics,
             // defeating this job's own bounded-retry design (see
-            // passesGlobalRateLimit/isInBackoffWindow) entirely.
+            // secondsUntilWithinRateLimits/isInBackoffWindow) entirely.
             try {
                 if ($cleanup !== null) {
                     $cleanup();
@@ -187,21 +221,40 @@ class IssueAcmeCertificate implements ShouldQueue
     }
 
     /**
-     * Bounds total issuance attempts (across every domain) per hour, the
-     * ADR's own "per-account and per-node rate limits" gate.
+     * The ADR's "per-account and per-node rate limits": issuance attempts an hour for one account
+     * (so one customer cannot use up everyone's) and across every domain. Counts this attempt
+     * against both and returns 0, or returns the seconds until the fuller of the two has room.
      */
-    private function passesGlobalRateLimit(): bool
+    private function secondsUntilWithinRateLimits(WebDomain $webDomain): int
     {
-        $key = 'acme-issuance';
-        $max = (int) config('acme.rate_limit_per_hour', 20);
+        $limits = [
+            'acme-issuance:account:'.$webDomain->account_id => (int) config('acme.rate_limit_per_account_per_hour', 5),
+            'acme-issuance' => (int) config('acme.rate_limit_per_hour', 20),
+        ];
 
-        if (RateLimiter::tooManyAttempts($key, $max)) {
-            return false;
+        foreach ($limits as $key => $max) {
+            if (RateLimiter::tooManyAttempts($key, $max)) {
+                return max(60, RateLimiter::availableIn($key));
+            }
         }
 
-        RateLimiter::hit($key, 3600);
+        foreach (array_keys($limits) as $key) {
+            RateLimiter::hit($key, 3600);
+        }
 
-        return true;
+        return 0;
+    }
+
+    /**
+     * A certificate that is not yet inside the renewal window. A second job for a domain that
+     * just got its certificate (a save while the first was running) has nothing to do.
+     */
+    private function hasFreshCertificate(WebDomain $webDomain): bool
+    {
+        return $webDomain->certificate_issued_at !== null
+            && $webDomain->last_certificate_error === null
+            && $webDomain->certificate_expires_at !== null
+            && $webDomain->certificate_expires_at->gt(now()->addDays((int) config('acme.renew_within_days', 30)));
     }
 
     /**

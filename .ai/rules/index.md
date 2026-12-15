@@ -4,6 +4,7 @@ Before planning or editing, check every row for a glob matching the file's path 
 
 | Applies to | Rule file |
 | --- | --- |
+| agent/internal/capability/agentupgrade/** | .ai/rules/agentupgrade.md |
 | bootstrap/** | .ai/rules/bootstrap.md |
 | tests/Browser/** | .ai/rules/browser.md |
 | agent/internal/capability/** | .ai/rules/capability.md |

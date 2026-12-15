@@ -61,6 +61,15 @@ class SignsOperationsForNode
 
                 if ($confirmed !== null && $confirmed->signed !== null) {
                     if ($confirmed->delivered_at === null) {
+                        // The node runs long operations one at a time, and this signature cannot
+                        // be made again without the administrator. Handed out behind a running
+                        // backup it would expire in the node's queue, be counted as delivered
+                        // and never run. So it waits here; if it expires first, the
+                        // administrator is asked to confirm again.
+                        if ($this->nodeIsBusyWithALongOperation($node, $operation)) {
+                            continue;
+                        }
+
                         $confirmed->update(['delivered_at' => now()]);
                     }
 
@@ -106,6 +115,28 @@ class SignsOperationsForNode
         }
 
         return ['signed' => $signed, 'unsigned' => $unsigned];
+    }
+
+    /**
+     * Whether $operation is of a long-running capability and the node already holds another one
+     * of those: handed out, not finished.
+     */
+    private function nodeIsBusyWithALongOperation(Node $node, ProvisioningOperation $operation): bool
+    {
+        $longRunning = array_keys((array) config('provisioning.capability_deadline_minutes', []));
+
+        if (! in_array($operation->capability, $longRunning, true)) {
+            return false;
+        }
+
+        return ProvisioningOperation::query()
+            ->where('node_id', $node->id)
+            ->whereKeyNot($operation->id)
+            ->whereIn('capability', $longRunning)
+            ->where('status', ProvisioningStatus::Dispatched)
+            ->where(fn ($query) => $query->whereNull('deadline')->orWhere('deadline', '>', now()))
+            ->whereHas('handouts', fn ($query) => $query->whereNull('signed')->orWhereNotNull('delivered_at'))
+            ->exists();
     }
 
     /**

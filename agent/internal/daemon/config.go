@@ -62,6 +62,9 @@ type Config struct {
 	// interval (production: the backup capability). They run in the long lane (longlane.go), so
 	// the heartbeat keeps going while they work.
 	LongRunning map[string]bool
+	// ReportAtOnce names the capabilities whose result is posted the moment it exists, not with
+	// the rest of the batch: an agent upgrade restarts this daemon three seconds after it answers.
+	ReportAtOnce map[string]bool
 	// longLane is set by Run when LongRunning names any capability.
 	longLane *longLane
 	// OperationKeys returns the operation keys this node pinned at enrollment

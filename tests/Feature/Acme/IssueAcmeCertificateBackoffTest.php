@@ -9,6 +9,7 @@ use App\Models\IpAllocation;
 use App\Models\Node;
 use App\Models\WebDomain;
 use App\Services\Acme\AcmeClientFactory;
+use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Support\Facades\RateLimiter;
 
 /*
@@ -92,4 +93,78 @@ test('handle proceeds past the backoff window once retry_after_hours has elapsed
     // URL, and that failure is recorded as a *new* last_certificate_error
     // (proving the code path was really entered, not skipped).
     expect($webDomain->fresh()->last_certificate_error)->not->toBeNull();
+});
+
+/**
+ * A Let's Encrypt domain with no certificate yet.
+ *
+ * @param  array<string, mixed>  $attributes
+ */
+function domainWaitingForCertificate(array $attributes = []): WebDomain
+{
+    $node = Node::factory()->create();
+
+    return WebDomain::factory()->for($node)->for(IpAllocation::factory()->for($node))->create([
+        'ssl_mode' => SslMode::LetsEncrypt,
+        'certificate_issued_at' => null,
+        ...$attributes,
+    ]);
+}
+
+function runIssuance(IssueAcmeCertificate $job): void
+{
+    $job->handle(app(EnsuresAcmeAccountExists::class), app(AcmeClientFactory::class), app(Provisioner::class));
+}
+
+test('a job over the global limit waits in the queue and is tried again', function () {
+    RateLimiter::clear('acme-issuance');
+    for ($i = 0; $i < (int) config('acme.rate_limit_per_hour'); $i++) {
+        RateLimiter::hit('acme-issuance', 3600);
+    }
+
+    $job = (new IssueAcmeCertificate(domainWaitingForCertificate()))->withFakeQueueInteractions();
+    runIssuance($job);
+
+    $job->assertReleased();
+    expect(AcmeAccount::query()->count())->toBe(0);
+});
+
+test('one account over its own limit waits, and leaves the shared budget alone', function () {
+    RateLimiter::clear('acme-issuance');
+    $webDomain = domainWaitingForCertificate();
+    $key = 'acme-issuance:account:'.$webDomain->account_id;
+    RateLimiter::clear($key);
+    for ($i = 0; $i < (int) config('acme.rate_limit_per_account_per_hour'); $i++) {
+        RateLimiter::hit($key, 3600);
+    }
+
+    $job = (new IssueAcmeCertificate($webDomain))->withFakeQueueInteractions();
+    runIssuance($job);
+
+    $job->assertReleased();
+    expect(RateLimiter::attempts('acme-issuance'))->toBe(0);
+});
+
+test('a job with nothing to order uses none of the budget', function (array $attributes) {
+    RateLimiter::clear('acme-issuance');
+
+    runIssuance(new IssueAcmeCertificate(domainWaitingForCertificate($attributes)));
+
+    expect(RateLimiter::attempts('acme-issuance'))->toBe(0)
+        ->and(AcmeAccount::query()->count())->toBe(0);
+})->with([
+    'in its backoff window' => [['last_certificate_error' => 'failed a moment ago']],
+    'no longer on Let\'s Encrypt' => [['ssl_mode' => SslMode::None]],
+    'a certificate that is not due' => [['certificate_issued_at' => now(), 'certificate_expires_at' => now()->addDays(80)]],
+]);
+
+test('a domain has one issuance job at a time, on the configured queue', function () {
+    config(['acme.queue' => 'slow']);
+    $webDomain = domainWaitingForCertificate();
+
+    $job = new IssueAcmeCertificate($webDomain);
+
+    expect($job)->toBeInstanceOf(ShouldBeUnique::class)
+        ->and($job->uniqueId())->toBe((string) $webDomain->id)
+        ->and($job->queue)->toBe('slow');
 });

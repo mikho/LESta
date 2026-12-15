@@ -3,6 +3,7 @@
 namespace App\Actions\Provisioning;
 
 use App\Actions\Backups\DeleteBackup;
+use App\Contracts\OperationCompletionHandler;
 use App\Enums\ProvisioningStatus;
 use App\Enums\ProvisioningVerb;
 use App\Models\Backup;
@@ -18,7 +19,7 @@ use App\Models\ProvisioningOperation;
  * metadata to record; those are handled by DeleteBackup's own row removal and this hook's own
  * error_message/status/completed_at bookkeeping respectively.
  */
-class RecordsBackupArtifact
+class RecordsBackupArtifact implements OperationCompletionHandler
 {
     /**
      * How many completed backups are retained per node; the oldest beyond this count is deleted

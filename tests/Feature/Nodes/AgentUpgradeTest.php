@@ -409,3 +409,19 @@ test('an installed upgrade blocks another until it is confirmed or rolled back',
     $this->travel(FollowAgentUpgrade::ROLLED_BACK_AFTER_MINUTES * 2 + 1)->minutes();
     $this->actingAs($admin)->getJson(route('nodes.agent-upgrade.show', $node))->assertJsonPath('upgradeable', true);
 });
+
+test('an install whose result was lost is still probed once the node reports the new version, and confirmed', function () {
+    ['credential' => $credential, 'upgrade' => $upgrade] = installedUpgrade();
+    upgradeOperation($upgrade)->forceFill(['status' => ProvisioningStatus::Dispatched, 'completed_at' => null, 'dispatched_at' => now()])->save();
+
+    upgradeHeartbeat($credential, '1.0.89');
+    expect(upgradeProbes($upgrade))->toHaveCount(0);
+
+    upgradeHeartbeat($credential, '1.0.90');
+    $probe = upgradeProbes($upgrade)->sole();
+
+    app(CompletesProvisioningOperation::class)->handle($probe, new ProvisioningResult(ProvisioningStatus::Applied, 2, null, 'none', [], now(), ['version' => '1.0.90', 'confirmed' => true]));
+
+    expect($upgrade->refresh()->confirmed_at)->not->toBeNull()
+        ->and(upgradeOperation($upgrade)->status)->toBe(ProvisioningStatus::Applied);
+});

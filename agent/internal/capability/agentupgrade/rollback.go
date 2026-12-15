@@ -39,10 +39,18 @@ const (
 	// come right after a switch, and the run the switch armed covers that upgrade.
 	markerMinAge = 290 * time.Second
 
+	// attemptsSuffix names the file beside the marker that counts failed rollbacks.
+	attemptsSuffix = ".rollback-attempts"
+
 	rollbackUnitDir = "/etc/systemd/system"
 	rollbackService = "lesta-agent-rollback.service"
 	rollbackTimer   = "lesta-agent-rollback.timer"
 )
+
+// rollbackBackoff is how long update-check waits after the first, second, third and every later
+// failed rollback before it stops and starts the agent units again. The timer still runs each
+// minute; the checks in between do nothing.
+var rollbackBackoff = []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute, time.Hour}
 
 // agentUnits are restarted onto a new binary and stopped and started around a rollback, in order.
 var agentUnits = []string{"lesta-applier", "lesta-applier-identity", "lesta-applier-tenant", "lesta-applier-backup", "lesta-agent-daemon", "lesta-applier-maintenance"}
@@ -226,7 +234,9 @@ func (c Checker) check() (string, error) {
 
 	fields := fmt.Sprintf("from=%s to=%s", marker.From, marker.To)
 
-	if confirmed, _ := os.ReadFile(c.ConfirmPath); bytes.Equal(confirmed, confirmationText(marker.To)) {
+	// The confirmation counts only when it was written after this marker: one left by an earlier
+	// upgrade to the same version says nothing about this one.
+	if confirmed, _ := os.ReadFile(c.ConfirmPath); bytes.Equal(confirmed, confirmationText(marker.To)) && c.confirmedSince(marker.At) {
 		c.clear()
 		c.Log("event=" + OutcomeConfirmed + " " + fields)
 
@@ -243,7 +253,12 @@ func (c Checker) check() (string, error) {
 		return OutcomeReplaced, nil
 	}
 
+	if c.rollbackMustWait() {
+		return OutcomeTooEarly, nil
+	}
+
 	if err := c.rollBack(); err != nil {
+		c.noteFailedRollback()
 		c.Log("event=upgrade_rollback_failed " + fields + " error=" + strconv.Quote(err.Error()))
 
 		return "", err
@@ -304,6 +319,51 @@ func UnitsRunning(systemctl func(args ...string) error) string {
 func (c Checker) clear() {
 	_ = os.Remove(c.MarkerPath)
 	_ = os.Remove(c.ConfirmPath)
+	_ = os.Remove(c.MarkerPath + attemptsSuffix)
+}
+
+// confirmedSince reports whether the confirmation file was written at or after at (to the
+// second, which is what every file system keeps).
+func (c Checker) confirmedSince(at time.Time) bool {
+	info, err := os.Stat(c.ConfirmPath)
+
+	return err == nil && !info.ModTime().Before(at.Truncate(time.Second))
+}
+
+// failedRollbacks reads how many rollbacks have failed for this marker and when the last one did.
+func (c Checker) failedRollbacks() (int, time.Time) {
+	raw, err := os.ReadFile(c.MarkerPath + attemptsSuffix)
+	if err != nil {
+		return 0, time.Time{}
+	}
+
+	count, at, ok := strings.Cut(strings.TrimSpace(string(raw)), " ")
+	n, errCount := strconv.Atoi(count)
+	ms, errAt := strconv.ParseInt(at, 10, 64)
+
+	if !ok || errCount != nil || errAt != nil || n < 1 {
+		return 0, time.Time{}
+	}
+
+	return n, time.UnixMilli(ms)
+}
+
+// rollbackMustWait reports whether the last failed rollback is too recent to try again.
+func (c Checker) rollbackMustWait() bool {
+	count, at := c.failedRollbacks()
+	if count == 0 {
+		return false
+	}
+
+	wait := rollbackBackoff[min(count, len(rollbackBackoff))-1]
+
+	return c.Now().Sub(at) < wait
+}
+
+func (c Checker) noteFailedRollback() {
+	count, _ := c.failedRollbacks()
+
+	_ = atomicfile.Write(c.MarkerPath+attemptsSuffix, []byte(fmt.Sprintf("%d %d\n", count+1, c.Now().UnixMilli())), 0o644)
 }
 
 func fileSHA256(path string) (string, error) {
@@ -365,10 +425,17 @@ func EnsureRollbackUnits(unitDir string, systemctl func(args ...string) error) e
 }
 
 // armRollback writes the marker and (re)starts the timer, so update-check runs five minutes from
-// now.
-func armRollback(unitDir, markerPath string, marker Marker, systemctl func(args ...string) error) error {
+// now. What an earlier upgrade left (its confirmation, its count of failed rollbacks) is removed
+// first: it belongs to another marker.
+func armRollback(unitDir, markerPath, confirmPath string, marker Marker, systemctl func(args ...string) error) error {
 	if err := EnsureRollbackUnits(unitDir, systemctl); err != nil {
 		return err
+	}
+
+	for _, stale := range []string{confirmPath, markerPath + attemptsSuffix} {
+		if err := os.Remove(stale); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("removing %s: %w", stale, err)
+		}
 	}
 
 	if err := atomicfile.Write(markerPath, marker.Encode(), 0o644); err != nil {

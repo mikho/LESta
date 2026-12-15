@@ -2,6 +2,7 @@
 
 namespace App\Actions\Provisioning;
 
+use App\Contracts\OperationCompletionHandler;
 use App\Enums\ProvisioningStatus;
 use App\Enums\ProvisioningVerb;
 use App\Models\MailAccount;
@@ -20,7 +21,7 @@ use App\Models\WebDomain;
  * every other resource's real data" design. Only resources on the node the collection ran on
  * are recorded: a node reporting another node's resource ids is ignored for those.
  */
-class RecordsUsageSnapshot
+class RecordsUsageSnapshot implements OperationCompletionHandler
 {
     public function handle(ProvisioningOperation $operation): void
     {

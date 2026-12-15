@@ -166,14 +166,18 @@ class Node extends Model implements ProviderAdminManaged
     }
 
     /**
-     * The first node that is not suspended and has a non-suspended capability of the given type:
-     * where a new resource goes when nothing has placed it yet.
+     * The first node that is not suspended, has a non-suspended capability of the given type and
+     * (with real nodes) a recent heartbeat: where a new resource goes when nothing has placed it yet.
      */
     public static function firstWithActiveCapability(NodeCapabilityType $type): ?self
     {
         return static::query()
             ->whereNull('suspended_at')
             ->whereHas('capabilities', fn ($query) => $query->where('capability', $type->value)->whereNull('suspended_at'))
+            // With real nodes, only one whose agent is heard from: a resource placed on a dead
+            // node waits for ever. The fake provisioner has no agents, so nothing to hear from.
+            ->when(config('provisioning.driver') === 'daemon', fn ($query) => $query->where('last_seen_at', '>=', now()->subSeconds(self::AGENT_UNREACHABLE_AFTER_SECONDS)))
+            ->orderBy('id')
             ->first();
     }
 

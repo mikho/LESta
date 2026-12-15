@@ -2,6 +2,7 @@
 
 namespace App\Actions\Provisioning;
 
+use App\Contracts\OperationCompletionHandler;
 use App\Enums\ProvisioningStatus;
 use App\Enums\ProvisioningVerb;
 use App\Enums\SslMode;
@@ -19,7 +20,7 @@ use App\Models\WebDomain;
  * explicitly in an Action class), so this follows that same house
  * convention rather than introducing the first observer.
  */
-class TriggersAcmeCertificateIssuance
+class TriggersAcmeCertificateIssuance implements OperationCompletionHandler
 {
     /**
      * Dispatch IssueAcmeCertificate once $operation reaches a successful

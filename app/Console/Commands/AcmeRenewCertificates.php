@@ -36,6 +36,12 @@ class AcmeRenewCertificates extends Command
                 $query->whereNull('certificate_expires_at')
                     ->orWhere('certificate_expires_at', '<=', $expiresBefore);
             })
+            // Soonest to expire first, so the hourly budget goes to the certificates that need it;
+            // a domain that never got one comes last.
+            ->orderByRaw('certificate_expires_at is null')
+            ->orderBy('certificate_expires_at')
+            ->orderBy('id')
+            ->cursor()
             ->each(function (WebDomain $webDomain): void {
                 IssueAcmeCertificate::dispatch($webDomain);
             });

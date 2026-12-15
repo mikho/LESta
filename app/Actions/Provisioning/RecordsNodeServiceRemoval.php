@@ -3,6 +3,7 @@
 namespace App\Actions\Provisioning;
 
 use App\Actions\Nodes\ResolvesNodeServiceRemoval;
+use App\Contracts\OperationCompletionHandler;
 use App\Enums\ProvisioningStatus;
 use App\Models\NodeCapability;
 use App\Models\NodeServiceAction;
@@ -12,7 +13,7 @@ use App\Models\ProvisioningOperation;
  * When a node reports a service removed, removes the node's capabilities for that service, so the
  * panel no longer places anything there or expects a heartbeat for it.
  */
-class RecordsNodeServiceRemoval
+class RecordsNodeServiceRemoval implements OperationCompletionHandler
 {
     public function handle(ProvisioningOperation $operation): void
     {

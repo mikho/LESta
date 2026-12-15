@@ -2,6 +2,7 @@
 
 namespace App\Actions\Webhooks;
 
+use App\Contracts\OperationCompletionHandler;
 use App\Enums\ProvisioningStatus;
 use App\Enums\ProvisioningVerb;
 use App\Http\Resources\Api\V1\AccountBackupResource;
@@ -18,7 +19,7 @@ use App\Models\ProvisioningOperation;
  * restore.finished when a restore is done or failed (also when its safety backup failed, which
  * fails the restore). The payloads are the API's own representations.
  */
-class QueuesFinishedWebhookEvents
+class QueuesFinishedWebhookEvents implements OperationCompletionHandler
 {
     public function __construct(private QueuesWebhookEvent $queue) {}
 

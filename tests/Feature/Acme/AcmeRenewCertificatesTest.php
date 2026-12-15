@@ -33,3 +33,16 @@ test('only lets_encrypt domains within the renewal window (or never issued) are 
     Queue::assertNotPushed(IssueAcmeCertificate::class, fn ($job) => $job->webDomain->is($freshlyIssued));
     Queue::assertNotPushed(IssueAcmeCertificate::class, fn ($job) => $job->webDomain->is($notLetsEncrypt));
 });
+
+test('renewals are dispatched soonest to expire first, never-issued domains last', function () {
+    Queue::fake([IssueAcmeCertificate::class]);
+
+    $neverIssued = acmeRenewalWebDomain(['certificate_issued_at' => null, 'certificate_expires_at' => null]);
+    $inTenDays = acmeRenewalWebDomain(['certificate_issued_at' => now()->subDays(80), 'certificate_expires_at' => now()->addDays(10)]);
+    $inTwoDays = acmeRenewalWebDomain(['certificate_issued_at' => now()->subDays(88), 'certificate_expires_at' => now()->addDays(2)]);
+
+    $this->artisan('acme:renew-certificates')->assertExitCode(0);
+
+    expect(Queue::pushed(IssueAcmeCertificate::class)->map(fn ($job) => $job->webDomain->id)->all())
+        ->toBe([$inTwoDays->id, $inTenDays->id, $neverIssued->id]);
+});

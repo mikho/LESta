@@ -350,6 +350,20 @@ It creates the user, writes the pool, changes owners, points the one `fastcgi_pa
 
 Afterwards, run artisan as the panel's user (`sudo -u lesta-panel php artisan ...`). A command run as root leaves root's files in `storage/`, which the panel then cannot write; `install-cp.sh` puts the owners right at its end, and so does another run of `install-panel-user.sh`.
 
+### Queue workers and certificate orders
+
+The panel has one queue worker, `lesta-queue-worker.service`, which sends operations to nodes, delivers webhooks and sends mail. A Let's Encrypt order waits on the certificate authority for minutes, and on that worker it would hold everything else. Give certificate orders their own worker:
+
+1. Copy `/etc/systemd/system/lesta-queue-worker.service` to `lesta-queue-slow.service` and change its command to `ExecStart=/usr/bin/php <checkout>/artisan queue:work --queue=slow --sleep=5 --timeout=600` (`install-cp.sh` prints the unit).
+2. `systemctl daemon-reload && systemctl enable --now lesta-queue-slow`.
+3. Set `ACME_QUEUE=slow` in `.env`, then `php artisan optimize:clear` and restart both workers.
+
+Until step 3 orders stay on the default queue, as before. Do step 3 only after the second worker runs: with `ACME_QUEUE=slow` and no worker for it, no certificate is issued.
+
+A domain has one order at a time, however often it is saved. Orders are limited to `ACME_RATE_LIMIT_PER_HOUR` (20) in all and `ACME_RATE_LIMIT_PER_ACCOUNT_PER_HOUR` (5) for one account; an order over a limit waits in the queue and runs when there is room. A domain whose last order failed is left alone for `ACME_RETRY_AFTER_HOURS` (6) and uses none of the budget meanwhile. The daily renewal starts with the certificates that expire soonest.
+
+With real nodes, a new website, mail domain, DNS zone, database or cron job goes only to a node that has sent a heartbeat in the last two minutes. When none has, the customer sees "No server can take this right now".
+
 ### The panel's host name and proxies
 
 The panel answers only for the host name in `APP_URL`. A request with another `Host` header gets a 400, because the panel builds the links it mails (a password reset among them) from the host it was asked for. If nodes, a monitoring check or people reach the panel under a second name or an IP address, list it in `.env` as `TRUSTED_HOSTS=name1,name2` (exact names) and run `php artisan optimize:clear`. Check before you upgrade that each node's `--control-plane-url` uses the `APP_URL` host or a listed one, or the node's requests will be refused.

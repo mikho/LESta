@@ -15,6 +15,8 @@ The rest of the December 2026 security audit, package by package.
 5. Run the migrations: `sudo -u lesta-panel php artisan migrate --force` (invitations, pending email addresses, the two-factor grace date, mail domain verification). Mail domains that exist already stay on and are marked verified; look through them once. The migration that encrypts read-back data re-writes every operation row that has data; on a large panel it takes a while.
 6. Tell your staff: two-factor authentication becomes mandatory for platform users 7 days after the migration (`AUTH_STAFF_TWO_FACTOR_GRACE_DAYS`).
 7. The panel host needs outbound HTTPS to the resolver in `DOMAIN_VERIFICATION_RESOLVER` (Cloudflare's DNS over HTTPS by default), to check mail domains' TXT records.
+8. Optional, recommended: give certificate orders their own queue worker. Create `lesta-queue-slow.service` (a copy of `lesta-queue-worker.service` with `queue:work --queue=slow --sleep=5 --timeout=600`), start it, then set `ACME_QUEUE=slow`. The admin guide has the steps. Without it everything works as before.
+9. Run the agent-daemon installer on every node for the new agent build (the version stays 1.0.104 through this audit work; the binary changes).
 
 ### Security
 
@@ -55,6 +57,16 @@ The rest of the December 2026 security audit, package by package.
 - **Encrypted at rest:** what a node reads back (file contents opened in the file manager, web log lines) and passkey-confirmed signatures, which carry the signed payload. The migration re-writes existing rows
 - **Retention** (`RETENTION_*`, see the admin guide): read-back data is cleared after 24 hours, operations after 90 days (the newest of a living resource stays), cron runs after 30 days, audit events after 2 years (the chain keeps an anchor and still verifies), hand-off tokens after 1 day, failed jobs after 30 days, expired reset tokens daily. Before, none of these was ever removed
 - Deleting an account deletes the logins of members who have no other account. Deleting a login removes its sessions on every device. The data export adds sessions and the events about the login. The privacy page states the real retention times, from the configuration
+
+### Queue and operations
+
+- **Certificate orders can run on their own queue worker** (`ACME_QUEUE=slow` and a second unit, see step 8 above). On the one worker, a tenant with a few domains whose DNS pointed elsewhere delayed every change on the platform by minutes
+- A domain has one certificate order at a time. An order with nothing to do (wrong mode, in its backoff, certificate not due) uses none of the hourly budget, an order over the budget waits in the queue, one account is limited to 5 orders an hour (`ACME_RATE_LIMIT_PER_ACCOUNT_PER_HOUR`), and the daily renewal starts with the certificates that expire soonest. Before, one tenant could use up the hour's budget and a job stopped by it vanished without a trace
+- **Agent upgrades:** the daemon reports an upgrade's result at once, not after the rest of its batch (the agent restarts three seconds later, and a slow batch lost the result). The panel also probes an upgrade whose result never came once the node reports the new version, and marks the install applied when the probe confirms it. Before, such an upgrade was rolled back after five minutes for no visible reason
+- A rollback check accepts only a confirmation written after its own upgrade started, an upgrade removes what an earlier one left, and a rollback that keeps failing is retried after 1, 5 and 15 minutes and then hourly, not every minute. These apply from the next upgrade on, since the check runs from the previous binary
+- A passkey-confirmed restore or whole-node restore is not handed to a node that is still running another backup or restore. It waits, and asks for the passkey again if its signature runs out first. Before, it expired unseen in the node's queue and failed after 230 minutes
+- An operation's result and everything that follows from it (the backup row, the DKIM record, the webhook event) are stored in one transaction, so a crash between them cannot leave an operation finished and its resource pending
+- With real nodes, new resources are placed only on a node with a recent heartbeat
 
 ### Fixes
 

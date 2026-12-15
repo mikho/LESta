@@ -14,7 +14,8 @@ use Illuminate\Support\Facades\DB;
 /**
  * Runs on every heartbeat and follows the node's latest agent upgrade once it is installed. When
  * the node reports the new version, the panel sends the signed probe the new agent confirms the
- * upgrade with (RecordsAgentUpgradeConfirmation records its answer). A probe that failed (an agent
+ * upgrade with (RecordsAgentUpgradeConfirmation records its answer); it does so too when the
+ * install's own result never arrived, since the reported version shows the install happened. A probe that failed (an agent
  * unit was not running yet, or the panel could not reach the node in time) is sent again, up to
  * PROBE_ATTEMPTS in all, while the node's window lasts. When the node reports another version after
  * that window has passed, it rolled the upgrade back.
@@ -43,15 +44,26 @@ class FollowAgentUpgrade
 
         $install = $upgrade->upgradeOperation;
 
-        if ($install === null
-            || $install->completed_at === null
-            || ! in_array($install->status, [ProvisioningStatus::Applied, ProvisioningStatus::AlreadyApplied], true)) {
+        if ($install === null) {
             return;
         }
 
-        if ($node->agent_version === $upgrade->to_version) {
+        $installed = $install->completed_at !== null
+            && in_array($install->status, [ProvisioningStatus::Applied, ProvisioningStatus::AlreadyApplied], true);
+
+        // The node runs the new version, so the install happened, whether or not its result got
+        // through: the agent restarts three seconds after it answers, and a result lost in that
+        // restart must not leave the upgrade unprobed and rolled back five minutes later.
+        $resultLost = in_array($install->status, [ProvisioningStatus::Pending, ProvisioningStatus::Dispatched], true)
+            && $install->dispatched_at !== null;
+
+        if ($node->agent_version === $upgrade->to_version && ($installed || $resultLost)) {
             $this->requestProbe($upgrade, $install);
 
+            return;
+        }
+
+        if (! $installed) {
             return;
         }
 
@@ -92,7 +104,7 @@ class FollowAgentUpgrade
 
             if ($last !== null && ($last->status !== ProvisioningStatus::Failed
                 || $probes->count() >= self::PROBE_ATTEMPTS
-                || $install->completed_at?->lessThan(now()->subMinutes(self::CONFIRMATION_WINDOW_MINUTES)))) {
+                || ($install->completed_at ?? $install->dispatched_at)?->lessThan(now()->subMinutes(self::CONFIRMATION_WINDOW_MINUTES)))) {
                 return;
             }
 

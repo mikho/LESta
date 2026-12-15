@@ -2,6 +2,7 @@
 
 namespace App\Actions\Provisioning;
 
+use App\Contracts\OperationCompletionHandler;
 use App\Enums\ProvisioningStatus;
 use App\Enums\ProvisioningVerb;
 use App\Models\Backup;
@@ -21,7 +22,7 @@ use Illuminate\Support\Facades\Storage;
  * malformed or undecryptable report is a logged warning, leaving the backup's own download
  * fields untouched (the admin can simply prepare again).
  */
-class PreparesBackupDownload
+class PreparesBackupDownload implements OperationCompletionHandler
 {
     /**
      * How long a decrypted, downloadable copy is allowed to sit on local storage before

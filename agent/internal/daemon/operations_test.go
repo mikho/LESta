@@ -59,6 +59,52 @@ func TestReportOperationResultsPostsTheResultTheApplierSigned(t *testing.T) {
 	}
 }
 
+// An agent upgrade restarts the daemon three seconds after it answers, so its result goes out
+// before the operations after it are applied.
+func TestReportOperationResultsPostsAnUpgradeResultBeforeTheRestOfTheBatch(t *testing.T) {
+	var events []string
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body operationResultsRequest
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatalf("decoding request body: %v", err)
+		}
+
+		for _, result := range body.Results {
+			events = append(events, "posted "+result.Signature)
+		}
+
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	dispatch := func(ctx context.Context, signed protocol.SignedOperation, capability string) (protocol.SignedResult, error) {
+		events = append(events, "applied "+capability)
+
+		return routedDispatch(ctx, signed, capability)
+	}
+
+	upgrade := testEnvelope("44444444-4444-4444-4444-444444444444")
+	upgrade.Capability = "node.agent-upgrade.v1"
+
+	pending := []protocol.SignedOperation{
+		signTestOperation(t, testEnvelope("33333333-3333-3333-3333-333333333333")),
+		signTestOperation(t, upgrade),
+		signTestOperation(t, testEnvelope("55555555-5555-5555-5555-555555555555")),
+	}
+
+	cfg := *withSigning(&Config{ControlPlaneURL: server.URL, Dispatch: dispatch, ReportAtOnce: map[string]bool{"node.agent-upgrade.v1": true}})
+
+	if err := reportOperationResults(server.Client(), cfg, "credential", pending); err != nil {
+		t.Fatalf("reportOperationResults returned error: %v", err)
+	}
+
+	want := "applied web.nginx.v1;applied node.agent-upgrade.v1;posted applied:web.nginx.v1;posted applied:node.agent-upgrade.v1;applied web.nginx.v1;posted applied:web.nginx.v1"
+	if got := strings.Join(events, ";"); got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+}
+
 // The daemon never makes a result up: an applier that gives none leaves nothing to report.
 func TestReportOperationResultsReportsNothingWhenTheApplierGivesNoResult(t *testing.T) {
 	posted := false

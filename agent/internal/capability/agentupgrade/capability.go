@@ -333,7 +333,7 @@ func (c *AgentUpgradeCapability) apply(ctx context.Context, op protocol.Operatio
 	// update-check drops the marker; if the restart is never scheduled, the unconfirmed upgrade is
 	// rolled back.
 	marker := Marker{From: c.cfg.CurrentVersion, To: p.Version, ToSHA256: manifest.SHA256, At: c.cfg.Now()}
-	if err := armRollback(c.cfg.UnitDir, c.cfg.MarkerPath, marker, c.cfg.Systemctl); err != nil {
+	if err := armRollback(c.cfg.UnitDir, c.cfg.MarkerPath, c.cfg.ConfirmPath, marker, c.cfg.Systemctl); err != nil {
 		return c.fail(op, "rollback_not_armed", err.Error())
 	}
 

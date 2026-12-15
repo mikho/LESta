@@ -1009,6 +1009,8 @@ func daemonProductionConfig() daemon.Config {
 		Dispatch:            dispatchSigned,
 		// A backup or restore runs for up to its instance's three hours; the heartbeat keeps going.
 		LongRunning: map[string]bool{backupEncryptedArtifactsCapability: true},
+		// The upgrade restarts this daemon three seconds after it answers.
+		ReportAtOnce: map[string]bool{agentUpgradeCapability: true},
 		OperationKeys: func() (protocol.OperationKeys, error) {
 			return protocol.LoadOperationKeys(protocol.OperationKeysPath)
 		},

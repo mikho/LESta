@@ -460,6 +460,12 @@ add rather than an automatic change to files it does not own:
      [Install]
      WantedBy=multi-user.target
 
+   And a second worker for certificate orders, which wait on the certificate
+   authority for minutes and must not hold the first one. The same unit as
+   lesta-queue-slow.service with this line, then ACME_QUEUE=slow in .env:
+
+     ExecStart=/usr/bin/php ${app_dir}/artisan queue:work --queue=slow --sleep=5 --timeout=600
+
 3. Scheduler (one line in the crontab of lesta-panel, sudo crontab -u lesta-panel -e
    -- ACME renewal, usage metrics, backups, and DKIM rotation are all real
    Schedule::command() entries in routes/console.php that never run without this):

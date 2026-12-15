@@ -122,6 +122,13 @@ func (c *checkFixture) mark(age time.Duration) {
 	writeMarker(c.t, c.dir, Marker{From: "1.0.89", To: "1.0.90", ToSHA256: hex.EncodeToString(sum[:]), At: c.now.Add(-age)})
 }
 
+// confirm writes the confirmation of 1.0.90 as if it had been written at the given time.
+func (c *checkFixture) confirm(at time.Time) {
+	path := filepath.Join(c.dir, "upgrade-confirmed")
+	must(c.t, os.WriteFile(path, confirmationText("1.0.90"), 0o644))
+	must(c.t, os.Chtimes(path, at, at))
+}
+
 func (c *checkFixture) run() string {
 	c.t.Helper()
 
@@ -193,7 +200,7 @@ func TestUpdateCheckWaitsUntilTheNewVersionHasHadItsTime(t *testing.T) {
 func TestUpdateCheckKeepsAConfirmedUpgrade(t *testing.T) {
 	c := newCheckFixture(t)
 	c.mark(RollbackDelay)
-	must(t, os.WriteFile(filepath.Join(c.dir, "upgrade-confirmed"), confirmationText("1.0.90"), 0o644))
+	c.confirm(c.now.Add(-time.Minute))
 
 	if outcome := c.run(); outcome != OutcomeConfirmed || c.changes() != stopTimer || c.file("lesta-agent") != "new" {
 		t.Fatalf("outcome %s systemctl %v", outcome, c.systemctl)
@@ -271,6 +278,83 @@ func TestAFailedRollbackStartsTheUnitsAgainAndKeepsTheMarker(t *testing.T) {
 	want := "stop lesta-applier-maintenance;stop lesta-agent-daemon;stop lesta-applier;start lesta-applier;start lesta-agent-daemon;start lesta-applier-maintenance"
 	if c.changes() != want || c.file("upgrade-pending") == "<none>" {
 		t.Fatalf("systemctl %v marker %q", c.changes(), c.file("upgrade-pending"))
+	}
+}
+
+func TestAConfirmationFromBeforeTheMarkerDoesNotKeepTheUpgrade(t *testing.T) {
+	c := newCheckFixture(t)
+	c.mark(RollbackDelay)
+	// Left by an earlier upgrade to the same version.
+	c.confirm(c.now.Add(-time.Hour))
+
+	if outcome := c.run(); outcome != OutcomeRolledBack || c.file("lesta-agent") != "old" {
+		t.Fatalf("outcome %s binary %q", outcome, c.file("lesta-agent"))
+	}
+}
+
+func TestAFailingRollbackIsTriedAgainLessAndLessOften(t *testing.T) {
+	c := newCheckFixture(t)
+	c.mark(RollbackDelay)
+	must(t, os.Remove(filepath.Join(c.dir, "lesta-agent")))
+	must(t, os.MkdirAll(filepath.Join(c.dir, "lesta-agent", "x"), 0o755))
+
+	// attempts reports whether a check at this moment tried the rollback (it stops units when it does).
+	attempts := func(after time.Duration) bool {
+		c.now = c.now.Add(after)
+		c.systemctl = nil
+		_, _ = c.check()
+
+		return strings.Contains(c.changes(), "stop lesta-agent-daemon")
+	}
+
+	steps := []struct {
+		after time.Duration
+		tried bool
+	}{
+		{0, true},                 // first failure
+		{30 * time.Second, false}, // within the first minute
+		{31 * time.Second, true},  // second failure, a minute after the first
+		{4 * time.Minute, false},  // five minutes must pass now
+		{61 * time.Second, true},  // third failure
+		{14 * time.Minute, false}, // fifteen minutes must pass now
+		{61 * time.Second, true},  // fourth failure
+		{59 * time.Minute, false}, // from here on, an hour
+		{61 * time.Second, true},
+		{59 * time.Minute, false},
+	}
+
+	for i, step := range steps {
+		if tried := attempts(step.after); tried != step.tried {
+			t.Fatalf("step %d: tried %v, want %v", i, tried, step.tried)
+		}
+	}
+
+	if c.file("upgrade-pending") == "<none>" {
+		t.Fatal("the marker was dropped")
+	}
+}
+
+func TestArmingRemovesWhatAnEarlierUpgradeLeft(t *testing.T) {
+	dir := t.TempDir()
+	marker, confirm := filepath.Join(dir, "upgrade-pending"), filepath.Join(dir, "upgrade-confirmed")
+	must(t, os.WriteFile(confirm, confirmationText("1.0.90"), 0o644))
+	must(t, os.WriteFile(marker+attemptsSuffix, []byte("3 1\n"), 0o644))
+
+	sum := sha256.Sum256([]byte("new"))
+	m := Marker{From: "1.0.89", To: "1.0.90", ToSHA256: hex.EncodeToString(sum[:]), At: time.UnixMilli(1_800_000_000_000)}
+
+	if err := armRollback(dir, marker, confirm, m, func(...string) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, gone := range []string{confirm, marker + attemptsSuffix} {
+		if _, err := os.Stat(gone); !os.IsNotExist(err) {
+			t.Fatalf("%s was left", gone)
+		}
+	}
+
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatal("no marker was written")
 	}
 }
 

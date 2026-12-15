@@ -5,6 +5,7 @@ namespace App\Actions\Provisioning;
 use App\Actions\AccountBackups\CopyAccountBackupOffNode;
 use App\Actions\AccountBackups\DeleteAccountBackup;
 use App\Actions\AccountBackups\RestoreAccountBackup;
+use App\Contracts\OperationCompletionHandler;
 use App\Enums\ProvisioningStatus;
 use App\Enums\ProvisioningVerb;
 use App\Models\AccountBackup;
@@ -19,7 +20,7 @@ use Illuminate\Support\Facades\Storage;
  * a safety snapshot was taken for, records a restore's outcome, and prunes the oldest backups
  * beyond the per-kind limits in AccountBackup::KEEP_BY_KIND.
  */
-class RecordsAccountBackupResult
+class RecordsAccountBackupResult implements OperationCompletionHandler
 {
     public function handle(ProvisioningOperation $operation): void
     {
