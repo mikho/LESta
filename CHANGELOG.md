@@ -34,6 +34,8 @@ An upgrade started from the panel installs agent 1.0.105 and works, but it does 
 
 ### Operations
 
+- **Removing Adminer or webmail no longer stops PHP on Ubuntu 26.04.** The removal looked for the tool's PHP pool under PHP 8.3 only, so on a node with PHP 8.5 the pool file stayed behind without its socket folder, and PHP-FPM failed at its next restart: every PHP site on the node was down until the file was removed by hand. The removal now deletes the pool under every PHP version. If you removed Adminer or webmail from a 26.04 node before this, check for `/etc/php/8.5/fpm/pool.d/lesta-adminer.conf` or `lesta-webmail.conf` and delete it, then restart `php8.5-fpm`.
+- **A removal takes the last path a service owns too.** The last entry of a service's owned paths was skipped: Adminer's and webmail's `tmpfiles.d` rule, the backup service's applier drop-ins (which carry its extra privileges), and the `acme` and `statistics` folders stayed after a removal. No agent release is needed; nodes get the fix with the checkout.
 - **Log files by day.** New panels log to one file a day and keep 14 (`LOG_STACK=daily`, `LOG_DAILY_DAYS`). `install-cp.sh` changes `LOG_STACK=single` to `daily`; on an existing panel change the line in `.env` yourself. To be told about errors, add a second channel: `LOG_STACK=daily,slack` with `LOG_SLACK_WEBHOOK_URL` and, if you want, `LOG_ALERT_LEVEL` (default `error`).
 - **Panel status on the dashboard.** A provider admin sees whether the scheduler and each queue worker ran in the last five minutes, and how many jobs have failed.
 - **`/up` checks something.** It answers 500 when the database does not answer or lesta-signer does not accept a connection on its socket. Point your monitoring at it.

@@ -142,7 +142,9 @@ uninstall_service_owned_roots() {
     local manifest="$1"
     local service_id="$2"
 
-    manifest_extract_array "${manifest}" owned_roots | while IFS= read -r path; do
+    # The array's last item comes without a newline, which read reports as end of input while
+    # still setting the variable: without the second test the last owned root is never removed.
+    manifest_extract_array "${manifest}" owned_roots | while IFS= read -r path || [ -n "${path}" ]; do
         [ -n "${path}" ] || continue
 
         if [ "${service_id}" = "mariadb" ]; then
@@ -278,6 +280,12 @@ uninstall_remove_service() {
     case "${service_id}" in
         php-fpm | adminer | webmail)
             [ "${service_id}" = "php-fpm" ] && uninstall_remove_php_fpm_pools
+            # The manifest names the pool under one PHP version; the installer writes it under
+            # the release's own (8.5 on Ubuntu 26.04). A pool left behind has no socket folder
+            # and stops php-fpm from starting again.
+            if [ "${service_id}" != "php-fpm" ]; then
+                rm -f /etc/php/*/fpm/pool.d/"lesta-${service_id}.conf"
+            fi
             uninstall_reload_php_fpm
             ;;
     esac
