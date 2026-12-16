@@ -485,8 +485,8 @@ add rather than an automatic change to files it does not own:
      [Install]
      WantedBy=multi-user.target
 
-   And a second worker for certificate orders, which wait on the certificate
-   authority for minutes and must not hold the first one. The same unit as
+   And a second worker for certificate orders, so many orders placed at once
+   stay apart from everything else. The same unit as
    lesta-queue-slow.service with this line, then ACME_QUEUE=slow in .env:
 
      ExecStart=/usr/bin/php ${app_dir}/artisan queue:work --queue=slow --sleep=5 --timeout=600

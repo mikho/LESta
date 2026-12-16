@@ -2,20 +2,27 @@
 
 namespace App\Jobs;
 
+use AcmePhp\Core\AcmeClient;
 use AcmePhp\Core\Challenge\Dns\DnsDataExtractor;
 use AcmePhp\Core\Challenge\Http\HttpDataExtractor;
+use AcmePhp\Core\Exception\Protocol\CertificateRequestFailedException;
+use AcmePhp\Core\Exception\Protocol\ChallengeTimedOutException;
 use AcmePhp\Core\Protocol\AuthorizationChallenge;
+use AcmePhp\Core\Protocol\CertificateOrder;
 use AcmePhp\Ssl\Certificate;
 use AcmePhp\Ssl\CertificateRequest;
 use AcmePhp\Ssl\CertificateResponse;
 use AcmePhp\Ssl\DistinguishedName;
 use AcmePhp\Ssl\Generator\KeyPairGenerator;
+use AcmePhp\Ssl\KeyPair;
+use AcmePhp\Ssl\PrivateKey;
 use App\Actions\Acme\EnsuresAcmeAccountExists;
 use App\Actions\Provisioning\ResolvesDnsCapableNode;
 use App\Contracts\Provisioner;
 use App\Enums\ProvisioningStatus;
 use App\Enums\ProvisioningVerb;
 use App\Enums\SslMode;
+use App\Models\AcmeAccount;
 use App\Models\DnsZone;
 use App\Models\ProvisioningOperation;
 use App\Models\WebDomain;
@@ -32,7 +39,6 @@ use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
-use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -41,11 +47,11 @@ use Throwable;
  * because a real challenge/validation round trip is a multi-step,
  * multi-minute process the strictly one-shot node protocol cannot itself
  * wait on (see internal/capability/acme's own package doc comment on the Go
- * side). This job has normal DB access and unbounded wall-clock time; the Go
- * tls.acme.v1 capability it drives never renders a template, never invokes
- * an external binary, and never health-checks anything -- it only ever
- * writes (or, for a challenge, removes) plain files under its own owned
- * root.
+ * side). This job has normal DB access and takes the order one step a run
+ * (see $timeout): it never waits inside a worker. The Go tls.acme.v1
+ * capability it drives never renders a template, never invokes an external
+ * binary, and never health-checks anything -- it only ever writes (or, for a
+ * challenge, removes) plain files under its own owned root.
  *
  * The ACME *account* key that signs every request this job makes to the CA
  * never appears anywhere this job touches a queue: it lives only in
@@ -59,20 +65,38 @@ class IssueAcmeCertificate implements ShouldBeUnique, ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-    /**
-     * One run waits on the certificate authority (acme.challenge_timeout and acme.order_timeout)
-     * and on the node for each of its steps (acme.operation_timeout): 420 seconds at the defaults.
-     * The timeout leaves room beyond that, so the job ends by itself and removes its challenge;
-     * a job the worker has to kill leaves the challenge behind.
-     */
-    public int $timeout = 540;
+    private const string PHASE_ORDER = 'order';
+
+    private const string PHASE_STAGING = 'staging';
+
+    private const string PHASE_VALIDATING = 'validating';
+
+    private const string PHASE_FINALIZE = 'finalize';
+
+    private const string PHASE_FINALIZING = 'finalizing';
+
+    private const string PHASE_INSTALLING = 'installing';
+
+    /** Seconds before the next look at an operation the node has not reported yet (its fast lane runs every two). */
+    private const int NODE_POLL_SECONDS = 2;
+
+    /** Seconds before the certificate authority is asked again. */
+    private const int AUTHORITY_POLL_SECONDS = 3;
 
     /**
-     * Attempts are spent only by a release() when a rate limit is reached. A failed order is
-     * retried by the renewal schedule's own backoff (isInBackoffWindow), never by the queue, so one
-     * exception or one timeout ends the job.
+     * One run never waits: it does the next step of the order and, when the node or the
+     * certificate authority has not answered yet, puts the job back in the queue (release) and
+     * looks again a few seconds later. A run is a handful of requests, so it holds its worker for
+     * seconds. Where the order stands is kept on the domain (acme_order_state, encrypted).
      */
-    public int $tries = 30;
+    public int $timeout = 120;
+
+    /**
+     * Every release() counts as an attempt, and an order is released many times, so the limit is
+     * a time (retryUntil), not a count. A failed order is retried by the renewal schedule's own
+     * backoff (isInBackoffWindow), never by the queue, so one exception or one timeout ends the job.
+     */
+    public int $tries = 0;
 
     public int $maxExceptions = 1;
 
@@ -96,8 +120,7 @@ class IssueAcmeCertificate implements ShouldBeUnique, ShouldQueue
         public WebDomain $webDomain,
         public bool $preferDns01 = false,
     ) {
-        // Its own queue when one is configured (acme.queue), so an order that waits on the
-        // certificate authority holds no worker that operations, webhooks and mail need.
+        // Its own queue when one is configured (acme.queue).
         $this->onQueue(config('acme.queue'));
     }
 
@@ -106,118 +129,314 @@ class IssueAcmeCertificate implements ShouldBeUnique, ShouldQueue
         return (string) $this->webDomain->getKey();
     }
 
+    /**
+     * A job that waits for room in the hourly budget is released for up to an hour at a time;
+     * after this it gives up and failed() ends the order.
+     */
+    public function retryUntil(): \DateTimeInterface
+    {
+        return now()->addHours(6);
+    }
+
     public function handle(EnsuresAcmeAccountExists $ensuresAcmeAccountExists, AcmeClientFactory $clientFactory, Provisioner $provisioner): void
     {
         $this->provisioner = $provisioner;
 
-        // Everything that costs nothing first, so a job that has no order to place never uses up
-        // the hourly budget every other domain shares.
         $webDomain = $this->webDomain->fresh();
-        if ($webDomain === null || $webDomain->ssl_mode !== SslMode::LetsEncrypt) {
+        if ($webDomain === null) {
             return;
         }
 
-        if ($this->isInBackoffWindow($webDomain) || $this->hasFreshCertificate($webDomain)) {
-            return;
-        }
+        $state = $webDomain->acme_order_state;
 
-        // Out of budget: wait for it, in the queue, and try again. Nothing is recorded on the
-        // domain, the order is only late.
-        $wait = $this->secondsUntilWithinRateLimits($webDomain);
-
-        if ($wait > 0) {
-            $this->release($wait);
+        if ($webDomain->ssl_mode !== SslMode::LetsEncrypt) {
+            // Switched away from Let's Encrypt while an order was under way: the order is dropped.
+            if ($state !== null) {
+                $this->endOrder($webDomain, $state);
+            }
 
             return;
         }
 
-        $dnsZone = $this->preferDns01 ? $webDomain->resolveDnsZone() : null;
-        $useDns01 = $dnsZone !== null;
+        if ($state === null) {
+            // Everything that costs nothing first, so a job that has no order to place never uses
+            // up the hourly budget every other domain shares.
+            if ($this->isInBackoffWindow($webDomain) || $this->hasFreshCertificate($webDomain)) {
+                return;
+            }
 
-        $cleanup = null;
-        $account = null;
+            // Out of budget: wait for it, in the queue, and try again. Nothing is recorded on the
+            // domain, the order is only late.
+            $wait = $this->secondsUntilWithinRateLimits($webDomain);
+
+            if ($wait > 0) {
+                $this->release($wait);
+
+                return;
+            }
+
+            $state = ['phase' => self::PHASE_ORDER];
+        }
 
         try {
-            // Account setup lives inside this same try block: a
-            // registration failure (network error, CA rejection) must be
-            // recorded as last_certificate_error and left for the next
-            // scheduled attempt like any other failure, never left to
-            // propagate uncaught and fail the job outright (which would
-            // defeat this job's own bounded-retry design -- see
-            // secondsUntilWithinRateLimits/isInBackoffWindow).
+            // Account setup lives inside this same try block: a registration failure (network
+            // error, CA rejection) must be recorded as last_certificate_error and left for the
+            // next scheduled attempt like any other failure, never left to fail the job outright.
             $account = $ensuresAcmeAccountExists->handle();
             $client = $clientFactory->forAccount($account);
 
-            // Deliberately requestOrder()+finalizeOrder() on the SAME
-            // CertificateOrder object throughout, never the
-            // requestAuthorization()/requestCertificate() convenience pair:
-            // requestCertificate() creates a *second*, brand-new order
-            // internally, which is not guaranteed to inherit this order's
-            // own just-validated authorization (confirmed against a real
-            // Pebble instance: the second order's own authorization comes
-            // back "pending" again, and finalizing it fails with
-            // "Order's status ... was not ready"). Keeping and finalizing
-            // the exact order whose authorization was actually validated is
-            // the correct ACME v2 flow.
-            $order = $client->requestOrder([$webDomain->domain]);
-            $challenges = $order->getAuthorizationChallenges($webDomain->domain);
-            $challenge = $this->selectChallenge($challenges, $useDns01);
+            do {
+                $wait = $this->advance($webDomain, $state, $client, $account);
 
-            $cleanup = $useDns01
-                ? $this->stageDns01($dnsZone, $challenge)
-                : $this->stageHttp01($webDomain, $challenge);
+                if ($state === null) {
+                    return;
+                }
 
-            $client->challengeAuthorization($challenge, (int) config('acme.challenge_timeout', 90));
+                $webDomain->forceFill(['acme_order_state' => $state])->save();
+            } while ($wait === 0);
 
-            $domainKeyPair = (new KeyPairGenerator)->generateKeyPair();
-            $csr = new CertificateRequest(new DistinguishedName($webDomain->domain), $domainKeyPair);
-            $response = $client->finalizeOrder($order, $csr, (int) config('acme.order_timeout', 90));
-
-            $this->installCertificate($webDomain, $response);
-
-            $webDomain->forceFill([
-                'certificate_authority' => (string) parse_url($account->directory_url, PHP_URL_HOST),
-                'certificate_issued_at' => now(),
-                'certificate_expires_at' => $this->certificateExpiry($response->getCertificate()),
-                'last_certificate_error' => null,
-            ])->save();
-
-            // Deliberately its own try/catch, never allowed to fall through
-            // to the outer catch's plain error: the certificate is already
-            // issued and installed by this point. Telling the web server is
-            // its own retried job (see UpdateWebCapabilityCertificate), which
-            // records an "issued, but not served" error if it never succeeds;
-            // the same error is recorded here if it can't even be dispatched.
-            try {
-                UpdateWebCapabilityCertificate::dispatch($webDomain);
-            } catch (Throwable $webCapabilityDispatchError) {
-                $webDomain->forceFill([
-                    'last_certificate_error' => Str::limit(UpdateWebCapabilityCertificate::ERROR_PREFIX.$webCapabilityDispatchError->getMessage(), 500, ''),
-                ])->save();
-
-                report($webCapabilityDispatchError);
-            }
+            $this->release($wait);
         } catch (Throwable $e) {
             $webDomain->forceFill([
                 'last_certificate_error' => Str::limit($e->getMessage(), 500, ''),
             ])->save();
 
             report($e);
-        } finally {
-            // Deliberately its own try/catch too: a cleanup failure (e.g. a
-            // network error removing the challenge file) must never escape
-            // handle() uncaught -- that would let the queue worker mark this
-            // job "failed" and retry it per Laravel's own queue semantics,
-            // defeating this job's own bounded-retry design (see
-            // secondsUntilWithinRateLimits/isInBackoffWindow) entirely.
-            try {
-                if ($cleanup !== null) {
-                    $cleanup();
-                }
-            } catch (Throwable $cleanupError) {
-                report($cleanupError);
-            }
+
+            $this->endOrder($webDomain, $state);
         }
+    }
+
+    /**
+     * The queue gave the job up (killed at its timeout, or past retryUntil): the order ends here,
+     * with its challenge removed, and the renewal schedule places a new one later.
+     */
+    public function failed(?Throwable $exception): void
+    {
+        $webDomain = $this->webDomain->fresh();
+        $state = $webDomain?->acme_order_state;
+
+        if ($webDomain === null || $state === null) {
+            return;
+        }
+
+        $this->provisioner = app(Provisioner::class);
+
+        $webDomain->forceFill([
+            'last_certificate_error' => Str::limit('The certificate order was given up: '.($exception?->getMessage() ?? 'the job failed'), 500, ''),
+        ])->save();
+
+        $this->endOrder($webDomain, $state);
+    }
+
+    /**
+     * Does the next step of the order and says how long to wait before the one after it: 0 to go
+     * on at once, otherwise the seconds to stay in the queue. Sets $state to null when the
+     * certificate is installed and the order is over.
+     *
+     * @param  array<string, mixed>|null  $state
+     */
+    private function advance(WebDomain $webDomain, ?array &$state, AcmeClient $client, AcmeAccount $account): int
+    {
+        switch ($state['phase']) {
+            case self::PHASE_ORDER:
+                $dnsZone = $this->preferDns01 ? $webDomain->resolveDnsZone() : null;
+
+                $order = $client->requestOrder([$webDomain->domain]);
+                $challenge = $this->selectChallenge($order->getAuthorizationChallenges($webDomain->domain), $dnsZone !== null);
+
+                // Deliberately this one order from here to finalizeOrder(), never the
+                // requestAuthorization()/requestCertificate() convenience pair: that pair makes a
+                // second order, which does not inherit this one's validated authorization
+                // (confirmed against a real Pebble instance).
+                $state = [
+                    'phase' => self::PHASE_STAGING,
+                    'order' => $order->getOrderEndpoint(),
+                    'challenge' => $challenge->toArray(),
+                    'dns_zone_id' => $dnsZone?->getKey(),
+                    'authority' => (string) parse_url($account->directory_url, PHP_URL_HOST),
+                ];
+
+                $state['operation_id'] = $dnsZone !== null
+                    ? $this->stageDns01($dnsZone, $challenge)
+                    : $this->stageHttp01($webDomain, $challenge);
+                $state['staged'] = true;
+                $state['wait_until'] = $this->secondsFromNow('acme.operation_timeout', 60);
+
+                return 0;
+
+            case self::PHASE_STAGING:
+                $result = $this->operationResult($state);
+
+                if ($result === null) {
+                    return self::NODE_POLL_SECONDS;
+                }
+
+                if (! $this->isSuccessResult($result)) {
+                    throw new \RuntimeException(($state['dns_zone_id'] !== null ? 'Failed to stage the DNS-01 ephemeral TXT record: ' : 'Failed to stage the HTTP-01 challenge via tls.acme.v1: ').$this->describeErrors($result));
+                }
+
+                try {
+                    // With no time to wait this asks the authority to validate and looks once.
+                    $client->challengeAuthorization(AuthorizationChallenge::fromArray($state['challenge']), 0);
+                } catch (ChallengeTimedOutException) {
+                    $state['phase'] = self::PHASE_VALIDATING;
+                    $state['wait_until'] = $this->secondsFromNow('acme.challenge_timeout', 90);
+
+                    return self::AUTHORITY_POLL_SECONDS;
+                }
+
+                $state['phase'] = self::PHASE_FINALIZE;
+
+                return 0;
+
+            case self::PHASE_VALIDATING:
+                $challenge = AuthorizationChallenge::fromArray($state['challenge']);
+                $status = $client->reloadAuthorization($challenge)->getStatus();
+
+                if (in_array($status, ['pending', 'processing'], true)) {
+                    if (now()->getTimestamp() > $state['wait_until']) {
+                        throw new \RuntimeException('The certificate authority did not validate the challenge within '.config('acme.challenge_timeout', 90).' seconds.');
+                    }
+
+                    return self::AUTHORITY_POLL_SECONDS;
+                }
+
+                if ($status !== 'valid') {
+                    // Asked this way the library throws with the authority's own reason.
+                    $client->challengeAuthorization($challenge, 0);
+
+                    throw new \RuntimeException("The certificate authority refused the challenge (status {$status}).");
+                }
+
+                $state['phase'] = self::PHASE_FINALIZE;
+
+                return 0;
+
+            case self::PHASE_FINALIZE:
+                // The key is stored before the request that names it is sent: a run that died
+                // after sending would otherwise meet a certificate for a key it no longer has.
+                $state['private_key'] = (new KeyPairGenerator)->generateKeyPair()->getPrivateKey()->getPEM();
+                $state['phase'] = self::PHASE_FINALIZING;
+                $state['wait_until'] = $this->secondsFromNow('acme.order_timeout', 90);
+
+                return 0;
+
+            case self::PHASE_FINALIZING:
+                $order = new CertificateOrder([], $state['order']);
+                $status = $client->reloadOrder($order)->getStatus();
+
+                if ($status === 'invalid') {
+                    throw new \RuntimeException('The certificate authority refused the order.');
+                }
+
+                // "processing" means the request was sent and the certificate is being made;
+                // sending it again would be refused. Any other status: send it, or collect.
+                if ($status !== 'processing') {
+                    $privateKey = new PrivateKey($state['private_key']);
+                    $csr = new CertificateRequest(new DistinguishedName($webDomain->domain), new KeyPair($privateKey->getPublicKey(), $privateKey));
+
+                    try {
+                        $response = $client->finalizeOrder($order, $csr, 0);
+                    } catch (CertificateRequestFailedException) {
+                        $response = null;
+                    }
+
+                    if ($response !== null) {
+                        $state['operation_id'] = $this->installCertificate($webDomain, $response);
+                        $state['expires_at'] = $this->certificateExpiry($response->getCertificate())->getTimestamp();
+                        $state['phase'] = self::PHASE_INSTALLING;
+                        $state['wait_until'] = $this->secondsFromNow('acme.operation_timeout', 60);
+                        unset($state['private_key']);
+
+                        return 0;
+                    }
+                }
+
+                if (now()->getTimestamp() > $state['wait_until']) {
+                    throw new \RuntimeException('The certificate authority did not issue the certificate within '.config('acme.order_timeout', 90).' seconds.');
+                }
+
+                return self::AUTHORITY_POLL_SECONDS;
+
+            case self::PHASE_INSTALLING:
+                $result = $this->operationResult($state);
+
+                if ($result === null) {
+                    return self::NODE_POLL_SECONDS;
+                }
+
+                if (! $this->isSuccessResult($result)) {
+                    throw new \RuntimeException('Failed to install the issued certificate via tls.acme.v1: '.$this->describeErrors($result));
+                }
+
+                $webDomain->forceFill([
+                    'certificate_authority' => $state['authority'],
+                    'certificate_issued_at' => now(),
+                    'certificate_expires_at' => Carbon::createFromTimestamp($state['expires_at']),
+                    'last_certificate_error' => null,
+                ])->save();
+
+                // Deliberately its own try/catch, never allowed to reach handle()'s catch: the
+                // certificate is already issued and installed by this point. Telling the web
+                // server is its own retried job (see UpdateWebCapabilityCertificate), which
+                // records an "issued, but not served" error if it never succeeds; the same error
+                // is recorded here if it can't even be dispatched.
+                try {
+                    UpdateWebCapabilityCertificate::dispatch($webDomain);
+                } catch (Throwable $webCapabilityDispatchError) {
+                    $webDomain->forceFill([
+                        'last_certificate_error' => Str::limit(UpdateWebCapabilityCertificate::ERROR_PREFIX.$webCapabilityDispatchError->getMessage(), 500, ''),
+                    ])->save();
+
+                    report($webCapabilityDispatchError);
+                }
+
+                $this->endOrder($webDomain, $state);
+                $state = null;
+
+                return 0;
+        }
+
+        throw new \RuntimeException('The certificate order is in a state this version does not know.');
+    }
+
+    /**
+     * Ends an order, finished or failed: asks the node to remove the challenge (the file, or the
+     * TXT record by sending the zone as dns_records holds it) and forgets where the order stood.
+     * The removal is not waited for, and its failure never escapes: the order's own outcome is
+     * already recorded.
+     *
+     * @param  array<string, mixed>|null  $state
+     */
+    private function endOrder(WebDomain $webDomain, ?array $state): void
+    {
+        try {
+            if ($state['staged'] ?? false) {
+                $dnsZone = ($state['dns_zone_id'] ?? null) !== null ? DnsZone::query()->whereKey((int) $state['dns_zone_id'])->first() : null;
+
+                if ($dnsZone !== null) {
+                    $this->startOperation($dnsZone, app(ResolvesDnsCapableNode::class)->resolveFor($dnsZone->node), ProvisioningVerb::Update, $dnsZone->toProvisioningPayload(), $dnsZone->desired_state_version);
+                } elseif (($state['dns_zone_id'] ?? null) === null) {
+                    $challenge = AuthorizationChallenge::fromArray($state['challenge']);
+
+                    $this->startOperation($webDomain, 'tls.acme.v1', ProvisioningVerb::Delete, [
+                        'kind' => 'http01_challenge',
+                        'token' => $challenge->getToken(),
+                        'key_authorization' => (new HttpDataExtractor)->getCheckContent($challenge),
+                    ], $webDomain->desired_state_version);
+                }
+            }
+        } catch (Throwable $cleanupError) {
+            report($cleanupError);
+        }
+
+        $webDomain->forceFill(['acme_order_state' => null])->save();
+    }
+
+    private function secondsFromNow(string $configKey, int $default): int
+    {
+        return now()->addSeconds((int) config($configKey, $default))->getTimestamp();
     }
 
     /**
@@ -292,75 +511,42 @@ class IssueAcmeCertificate implements ShouldBeUnique, ShouldQueue
     }
 
     /**
-     * Stages an HTTP-01 challenge by dispatching a real tls.acme.v1 `create`
-     * operation directly (bypassing the queue -- this job already *is* the
-     * queued context). Returns the cleanup closure that removes the
-     * challenge file again, always run in handle()'s own finally block.
+     * Stages an HTTP-01 challenge: a tls.acme.v1 `create` operation on the domain's own node.
+     * Returns the operation to wait for.
      */
-    private function stageHttp01(WebDomain $webDomain, AuthorizationChallenge $challenge): \Closure
+    private function stageHttp01(WebDomain $webDomain, AuthorizationChallenge $challenge): int
     {
-        $extractor = new HttpDataExtractor;
-        $token = $challenge->getToken();
-        $keyAuthorization = $extractor->getCheckContent($challenge);
-
-        $payload = [
+        return $this->startOperation($webDomain, 'tls.acme.v1', ProvisioningVerb::Create, [
             'kind' => 'http01_challenge',
-            'token' => $token,
-            'key_authorization' => $keyAuthorization,
-        ];
-
-        $result = $this->applyDirect($webDomain, 'tls.acme.v1', ProvisioningVerb::Create, $payload, $webDomain->desired_state_version);
-
-        if (! $this->isSuccessResult($result)) {
-            throw new \RuntimeException('Failed to stage the HTTP-01 challenge via tls.acme.v1: '.$this->describeErrors($result));
-        }
-
-        return function () use ($webDomain, $token, $keyAuthorization): void {
-            $this->applyDirect($webDomain, 'tls.acme.v1', ProvisioningVerb::Delete, [
-                'kind' => 'http01_challenge',
-                'token' => $token,
-                'key_authorization' => $keyAuthorization,
-            ], $webDomain->desired_state_version);
-        };
+            'token' => $challenge->getToken(),
+            'key_authorization' => (new HttpDataExtractor)->getCheckContent($challenge),
+        ], $webDomain->desired_state_version);
     }
 
     /**
-     * Stages a DNS-01 challenge. The `_acme-challenge` TXT value is
-     * ephemeral, system-owned metadata -- it never becomes a real, persisted
-     * DnsRecord row a tenant could see or edit. Instead, the zone's own
-     * current toProvisioningPayload() is submitted directly with the
-     * challenge record injected, applied, then re-submitted without it,
-     * restoring the zone to exactly what dns_records itself still holds.
+     * Stages a DNS-01 challenge. The `_acme-challenge` TXT value is ephemeral, system-owned
+     * metadata: it never becomes a persisted DnsRecord row a tenant could see or edit. The zone's
+     * own toProvisioningPayload() is sent with the challenge record added; endOrder() sends the
+     * zone again without it, as dns_records itself holds it. Returns the operation to wait for.
      */
-    private function stageDns01(DnsZone $dnsZone, AuthorizationChallenge $challenge): \Closure
+    private function stageDns01(DnsZone $dnsZone, AuthorizationChallenge $challenge): int
     {
-        $extractor = new DnsDataExtractor;
-        $recordValue = $extractor->getRecordValue($challenge);
-
-        $capability = app(ResolvesDnsCapableNode::class)->resolveFor($dnsZone->node);
-        $restorePayload = $dnsZone->toProvisioningPayload();
-
-        $ephemeralPayload = $restorePayload;
-        $ephemeralPayload['records'][] = [
+        $payload = $dnsZone->toProvisioningPayload();
+        $payload['records'][] = [
             'name' => '_acme-challenge',
             'type' => 'TXT',
             'priority' => null,
-            'value' => $recordValue,
+            'value' => (new DnsDataExtractor)->getRecordValue($challenge),
             'suspended' => false,
         ];
 
-        $result = $this->applyDirect($dnsZone, $capability, ProvisioningVerb::Update, $ephemeralPayload, $dnsZone->desired_state_version);
-
-        if (! $this->isSuccessResult($result)) {
-            throw new \RuntimeException('Failed to stage the DNS-01 ephemeral TXT record: '.$this->describeErrors($result));
-        }
-
-        return function () use ($dnsZone, $capability, $restorePayload): void {
-            $this->applyDirect($dnsZone, $capability, ProvisioningVerb::Update, $restorePayload, $dnsZone->desired_state_version);
-        };
+        return $this->startOperation($dnsZone, app(ResolvesDnsCapableNode::class)->resolveFor($dnsZone->node), ProvisioningVerb::Update, $payload, $dnsZone->desired_state_version);
     }
 
-    private function installCertificate(WebDomain $webDomain, CertificateResponse $response): void
+    /**
+     * Sends the issued certificate and its key to the node. Returns the operation to wait for.
+     */
+    private function installCertificate(WebDomain $webDomain, CertificateResponse $response): int
     {
         $certificate = $response->getCertificate();
 
@@ -369,20 +555,12 @@ class IssueAcmeCertificate implements ShouldBeUnique, ShouldQueue
             $fullChainPem .= $issuer->getPEM();
         }
 
-        $privateKeyPem = $response->getCertificateRequest()->getKeyPair()->getPrivateKey()->getPEM();
-
-        $payload = [
+        return $this->startOperation($webDomain, 'tls.acme.v1', ProvisioningVerb::Update, [
             'kind' => 'certificate',
             'domain' => $webDomain->domain,
             'full_chain_pem' => $fullChainPem,
-            'private_key_pem' => $privateKeyPem,
-        ];
-
-        $result = $this->applyDirect($webDomain, 'tls.acme.v1', ProvisioningVerb::Update, $payload, $webDomain->desired_state_version);
-
-        if (! $this->isSuccessResult($result)) {
-            throw new \RuntimeException('Failed to install the issued certificate via tls.acme.v1: '.$this->describeErrors($result));
-        }
+            'private_key_pem' => $response->getCertificateRequest()->getKeyPair()->getPrivateKey()->getPEM(),
+        ], $webDomain->desired_state_version);
     }
 
     private function certificateExpiry(Certificate $certificate): Carbon
@@ -397,17 +575,15 @@ class IssueAcmeCertificate implements ShouldBeUnique, ShouldQueue
     }
 
     /**
-     * Applies one operation this job needs on the domain's own node and returns its result: the
-     * challenge, the certificate, or the cleanup, each a step the next one depends on. The row is
-     * recorded and committed with its node and Dispatched first. A provisioner that answers at
-     * once (the fake one) gives the result directly; the real one never does: the node takes the
-     * operation through its fast lane (ProvisioningOperation::FAST_LANE, every two seconds) and
-     * reports back over agent/v1/operation-results, so this waits for that report, at most
-     * acme.operation_timeout seconds.
+     * Records one operation this job needs on a node, committed with its node and Dispatched, and
+     * returns its id. A provisioner that answers at once (the fake one) has its result saved
+     * here; the real one never does: the node takes the operation through its fast lane
+     * (ProvisioningOperation::FAST_LANE, every two seconds) and reports back over
+     * agent/v1/operation-results, which operationResult() reads on a later run.
      *
      * @param  array<string, mixed>  $payload
      */
-    private function applyDirect(Model $provisionable, string $capability, ProvisioningVerb $operation, array $payload, int $desiredStateVersion): ProvisioningResult
+    private function startOperation(Model $provisionable, string $capability, ProvisioningVerb $operation, array $payload, int $desiredStateVersion): int
     {
         $row = DB::transaction(function () use ($provisionable, $capability, $operation, $payload, $desiredStateVersion): ProvisioningOperation {
             $resourceId = $provisionable->uuid; // @phpstan-ignore property.notFound
@@ -449,30 +625,37 @@ class IssueAcmeCertificate implements ShouldBeUnique, ShouldQueue
                 'errors' => $result->errors,
                 'completed_at' => $result->completedAt,
             ])->save();
-
-            return $result;
         }
 
-        $waitUntil = now()->addSeconds((int) config('acme.operation_timeout', 60));
+        return (int) $row->getKey();
+    }
 
-        while (now()->lt($waitUntil)) {
-            $row->refresh();
+    /**
+     * The result of the operation the order waits on, or null while the node has not reported it.
+     * Past the order's own wait (acme.operation_timeout) that is an error.
+     *
+     * @param  array<string, mixed>  $state
+     */
+    private function operationResult(array $state): ?ProvisioningResult
+    {
+        $row = ProvisioningOperation::query()->whereKey((int) $state['operation_id'])->firstOrFail();
 
-            if (! in_array($row->status, [ProvisioningStatus::Pending, ProvisioningStatus::Dispatched], true)) {
-                return new ProvisioningResult(
-                    $row->status,
-                    $row->observed_state_version,
-                    $row->observed_state_digest,
-                    $row->generation_id,
-                    $row->errors ?? [],
-                    $row->completed_at ?? now(),
-                );
+        if (in_array($row->status, [ProvisioningStatus::Pending, ProvisioningStatus::Dispatched], true)) {
+            if (now()->getTimestamp() > $state['wait_until']) {
+                throw new \RuntimeException("The node did not apply the {$row->capability} {$row->operation->value} within ".config('acme.operation_timeout', 60).' seconds.');
             }
 
-            Sleep::for(1)->second();
+            return null;
         }
 
-        throw new \RuntimeException("The node did not apply the {$capability} {$operation->value} within ".config('acme.operation_timeout', 60).' seconds.');
+        return new ProvisioningResult(
+            $row->status,
+            $row->observed_state_version,
+            $row->observed_state_digest,
+            $row->generation_id,
+            $row->errors ?? [],
+            $row->completed_at ?? now(),
+        );
     }
 
     private function isSuccessResult(ProvisioningResult $result): bool

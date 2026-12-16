@@ -11,6 +11,7 @@ use App\Models\OperationHandout;
 use App\Models\ProvisioningOperation;
 use App\Models\TenantDatabase;
 use App\Models\User;
+use App\Models\WebDomain;
 use App\Models\Webhook;
 use Illuminate\Console\Command;
 use Illuminate\Contracts\Encryption\DecryptException;
@@ -45,6 +46,7 @@ class ReencryptSecrets extends Command
         OperationHandout::class,
         ProvisioningOperation::class,
         TenantDatabase::class,
+        WebDomain::class,
         Webhook::class,
     ];
 

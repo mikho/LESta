@@ -375,6 +375,26 @@ class RecordingTestProvisioner implements Provisioner
     }
 }
 
+/**
+ * Runs the job as the queue would: a run that put itself back in the queue (release) is followed
+ * by another, until one ends without waiting. The job never waits inside a run.
+ */
+function runOrderToItsEnd(WebDomain $webDomain, Provisioner $provisioner, bool $preferDns01 = false): void
+{
+    for ($run = 0; $run < 120; $run++) {
+        $job = (new IssueAcmeCertificate($webDomain, $preferDns01))->withFakeQueueInteractions();
+        $job->handle(app(EnsuresAcmeAccountExists::class), app(AcmeClientFactory::class), $provisioner);
+
+        if (! $job->job->isReleased()) {
+            return;
+        }
+
+        usleep(250_000);
+    }
+
+    throw new RuntimeException('The order did not end in 120 runs.');
+}
+
 beforeAll(function () {
     AcmePebbleHarness::start();
 });
@@ -422,11 +442,7 @@ test('IssueAcmeCertificate completes the full real HTTP-01 happy path against a 
         ]);
     AccountNodeIdentity::factory()->for($webDomain->account)->for($node)->create(['system_username' => 'lesta-t'.$webDomain->account_id]);
 
-    (new IssueAcmeCertificate($webDomain))->handle(
-        app(EnsuresAcmeAccountExists::class),
-        app(AcmeClientFactory::class),
-        $this->provisioner,
-    );
+    runOrderToItsEnd($webDomain, $this->provisioner);
 
     $webDomain->refresh();
 
@@ -471,11 +487,7 @@ test('IssueAcmeCertificate leaves dns_records byte-identical before and after a 
 
     $recordsBefore = DnsRecord::query()->where('dns_zone_id', $dnsZone->id)->orderBy('id')->get()->toArray();
 
-    (new IssueAcmeCertificate($webDomain, preferDns01: true))->handle(
-        app(EnsuresAcmeAccountExists::class),
-        app(AcmeClientFactory::class),
-        $this->provisioner,
-    );
+    runOrderToItsEnd($webDomain, $this->provisioner, preferDns01: true);
 
     $webDomain->refresh();
 
@@ -524,11 +536,7 @@ test('IssueAcmeCertificate dispatches the update to web.apache.v1 when apache is
         ]);
     AccountNodeIdentity::factory()->for($webDomain->account)->for($node)->create(['system_username' => 'lesta-t'.$webDomain->account_id]);
 
-    (new IssueAcmeCertificate($webDomain))->handle(
-        app(EnsuresAcmeAccountExists::class),
-        app(AcmeClientFactory::class),
-        $this->provisioner,
-    );
+    runOrderToItsEnd($webDomain, $this->provisioner);
 
     $webDomain->refresh();
 

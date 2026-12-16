@@ -51,9 +51,10 @@ return [
     | Protocol Timeouts
     |--------------------------------------------------------------------------
     |
-    | Seconds IssueAcmeCertificate waits for the CA to validate a challenge,
-    | and separately for an order to reach a terminal status after
-    | finalization.
+    | Seconds the CA gets to validate a challenge, and separately to issue
+    | the certificate after finalization. IssueAcmeCertificate does not wait
+    | inside a worker: it goes back in the queue and asks again every few
+    | seconds, and fails the order once this time has passed.
     |
     */
 
@@ -66,9 +67,9 @@ return [
     | Node Operation Timeout
     |--------------------------------------------------------------------------
     |
-    | Seconds IssueAcmeCertificate waits for the node to apply each of its
-    | steps (the challenge, the certificate, the cleanup). The node takes
-    | them through its fast lane, polled every two seconds.
+    | Seconds the node gets to apply each step the order waits on (the
+    | challenge, the certificate). The node takes them through its fast lane;
+    | the job looks again every two seconds from the queue.
     |
     */
 
@@ -121,12 +122,13 @@ return [
     | Queue
     |--------------------------------------------------------------------------
     |
-    | The queue certificate orders run on. An order waits on the certificate
-    | authority for minutes, and on the default queue it holds the worker that
-    | also dispatches operations, webhooks and mail. Set ACME_QUEUE=slow once
-    | a second worker runs with --queue=slow (install-cp.sh prints its unit);
-    | without that worker nothing would process the orders, so the default
-    | stays the default queue.
+    | The queue certificate orders run on. An order holds a worker for a few
+    | seconds a run and waits in the queue between runs, so it no longer
+    | blocks operations, webhooks and mail on the default queue. A queue of
+    | its own still keeps many orders at once apart from them: set
+    | ACME_QUEUE=slow once a second worker runs with --queue=slow
+    | (install-cp.sh prints its unit); without that worker nothing would
+    | process the orders, so the default stays the default queue.
     |
     */
 

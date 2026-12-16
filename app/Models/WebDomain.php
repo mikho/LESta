@@ -12,6 +12,7 @@ use App\Enums\SuspensionSource;
 use App\Enums\WebServer;
 use Database\Factories\WebDomainFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -40,6 +41,7 @@ use RuntimeException;
  * @property Carbon|null $certificate_issued_at
  * @property Carbon|null $certificate_expires_at
  * @property string|null $last_certificate_error
+ * @property array<string, mixed>|null $acme_order_state
  * @property int $desired_state_version
  * @property Carbon|null $suspended_at
  * @property SuspensionSource|null $suspension_source
@@ -47,6 +49,7 @@ use RuntimeException;
  * @property Carbon|null $updated_at
  */
 #[Fillable(['account_id', 'node_id', 'ip_allocation_id', 'domain', 'web_template', 'web_server', 'php_version', 'ssl_mode', 'waf_mode', 'waf_excluded_rules', 'waf_preset', 'hotlink_protection', 'hotlink_allowed_hosts', 'certificate_authority', 'certificate_issued_at', 'certificate_expires_at', 'last_certificate_error', 'desired_state_version'])]
+#[Hidden(['acme_order_state'])]
 class WebDomain extends Model
 {
     /** @use HasFactory<WebDomainFactory> */
@@ -78,6 +81,7 @@ class WebDomain extends Model
             'hotlink_allowed_hosts' => 'array',
             'certificate_issued_at' => 'datetime',
             'certificate_expires_at' => 'datetime',
+            'acme_order_state' => 'encrypted:array',
             'suspended_at' => 'datetime',
             'suspension_source' => SuspensionSource::class,
         ];

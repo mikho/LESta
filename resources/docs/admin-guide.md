@@ -366,7 +366,7 @@ Afterwards, run artisan as the panel's user (`sudo -u lesta-panel php artisan ..
 
 ### Queue workers and certificate orders
 
-The panel has one queue worker, `lesta-queue-worker.service`, which sends operations to nodes, delivers webhooks and sends mail. A Let's Encrypt order waits on the certificate authority for minutes, and on that worker it would hold everything else. Give certificate orders their own worker:
+The panel has one queue worker, `lesta-queue-worker.service`, which sends operations to nodes, delivers webhooks and sends mail. A Let's Encrypt order takes minutes, but it holds no worker while it waits: it goes back in the queue and asks the node or the certificate authority again every few seconds. A worker of its own still keeps many orders placed at once apart from everything else:
 
 1. Copy `/etc/systemd/system/lesta-queue-worker.service` to `lesta-queue-slow.service` and change its command to `ExecStart=/usr/bin/php <checkout>/artisan queue:work --queue=slow --sleep=5 --timeout=600` (`install-cp.sh` prints the unit).
 2. `systemctl daemon-reload && systemctl enable --now lesta-queue-slow`.
