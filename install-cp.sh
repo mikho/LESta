@@ -316,7 +316,11 @@ configure_env_file() {
 install_dependencies() {
     printf 'install-cp.sh: composer install --no-dev --optimize-autoloader\n'
     composer install --no-dev --optimize-autoloader || fail_mutation "composer install failed"
+}
 
+# After ensure_app_key: the build runs "php artisan wayfinder:generate", which starts the
+# application and fails on a new host while APP_KEY is still empty.
+build_frontend() {
     printf 'install-cp.sh: npm ci && npm run build\n'
     npm ci || fail_mutation "npm ci failed"
     npm run build || fail_mutation "npm run build failed"
@@ -493,7 +497,12 @@ add rather than an automatic change to files it does not own:
 
      * * * * * cd ${app_dir} && php artisan schedule:run >> /dev/null 2>&1
 
-4. Escrow the secrets (after install-signer.sh, and again after every key
+4. The operation signer: it signs everything the panel sends a node, and
+   /up answers 500 until it runs.
+
+     sudo ${app_dir}/.install/scripts/install-signer.sh --apply
+
+5. Escrow the secrets (after install-signer.sh, and again after every key
    change): without them a lost panel disk makes every backup unreadable.
 
      sudo ${app_dir}/.install/scripts/escrow-panel-secrets.sh export --out /root/lesta-escrow.enc
@@ -514,6 +523,7 @@ main() {
     install_dependencies
     ensure_app_key
     secure_env_file
+    build_frontend
     run_migrations
     secure_env_file
     print_next_steps

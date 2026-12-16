@@ -257,6 +257,13 @@ uninstall_remove_service() {
     uninstall_service_owned_roots "${manifest}" "${service_id}" | while IFS= read -r path; do
         [ -n "${path}" ] || continue
         [ "${path}" = "${data_root}" ] && continue
+        # An applier unit only this service owns stops with it; its process ran on without a
+        # unit file otherwise.
+        case "${path}" in
+            /etc/systemd/system/lesta-applier*.service)
+                systemctl disable --now "$(basename "${path}")" >/dev/null 2>&1 || true
+                ;;
+        esac
         rm -rf "${path}"
     done
 

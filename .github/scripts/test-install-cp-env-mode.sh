@@ -13,6 +13,11 @@ for fn in restrict_env_mode secure_env_file set_env_value; do
     grep -q "^${fn}() {" "${WORK}/fn.sh" || { echo "FAIL: ${fn} not found in install-cp.sh" >&2; exit 1; }
 done
 
+# The frontend build runs "php artisan wayfinder:generate", which starts the application: on a new
+# host it failed while APP_KEY was still empty. main must make the key before it builds.
+order=$(awk '/^main\(\) \{/{p=1} p && /^    (ensure_app_key|build_frontend)$/{printf "%s ", $1}' "${REPO}/install-cp.sh")
+[ "${order}" = "ensure_app_key build_frontend " ] || { echo "FAIL: install-cp.sh must run ensure_app_key before build_frontend (found: ${order})" >&2; exit 1; }
+
 cd "${WORK}"
 mkdir -p storage/logs
 : > .env
