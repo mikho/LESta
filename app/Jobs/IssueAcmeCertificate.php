@@ -37,6 +37,7 @@ use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
@@ -67,6 +68,8 @@ class IssueAcmeCertificate implements ShouldBeUnique, ShouldQueue
 
     private const string PHASE_ORDER = 'order';
 
+    private const string PHASE_STAGE = 'stage';
+
     private const string PHASE_STAGING = 'staging';
 
     private const string PHASE_VALIDATING = 'validating';
@@ -82,6 +85,9 @@ class IssueAcmeCertificate implements ShouldBeUnique, ShouldQueue
 
     /** Seconds before the certificate authority is asked again. */
     private const int AUTHORITY_POLL_SECONDS = 3;
+
+    /** Hours a job lives (retryUntil), released and run again, before the queue gives it up. */
+    private const int LIFETIME_HOURS = 6;
 
     /**
      * One run never waits: it does the next step of the order and, when the node or the
@@ -104,9 +110,11 @@ class IssueAcmeCertificate implements ShouldBeUnique, ShouldQueue
 
     /**
      * One job a domain at a time: a domain saved twenty times is still one order. The lock is
-     * freed when the job ends, and by itself after this many seconds if the job was lost.
+     * kept across release() and freed when the job ends, or by itself after this many seconds if
+     * the job was lost. It outlives the job (LIFETIME_HOURS and one run more): a lock that ran
+     * out while the job still waited for the hourly budget let a second job take the same order.
      */
-    public int $uniqueFor = 3600;
+    public int $uniqueFor = self::LIFETIME_HOURS * 3600 + 600;
 
     private Provisioner $provisioner;
 
@@ -135,10 +143,30 @@ class IssueAcmeCertificate implements ShouldBeUnique, ShouldQueue
      */
     public function retryUntil(): \DateTimeInterface
     {
-        return now()->addHours(6);
+        return now()->addHours(self::LIFETIME_HOURS);
     }
 
     public function handle(EnsuresAcmeAccountExists $ensuresAcmeAccountExists, AcmeClientFactory $clientFactory, Provisioner $provisioner): void
+    {
+        // Two runs never move one order at once, even when a second job for the domain exists
+        // (the unique lock lost, or a job dispatched by hand): the other run waits its turn and
+        // then reads where the order stands.
+        $runLock = Cache::lock('acme-order-run:'.$this->webDomain->getKey(), $this->timeout + 30);
+
+        if (! $runLock->get()) {
+            $this->release(self::NODE_POLL_SECONDS);
+
+            return;
+        }
+
+        try {
+            $this->runStep($ensuresAcmeAccountExists, $clientFactory, $provisioner);
+        } finally {
+            $runLock->release();
+        }
+    }
+
+    private function runStep(EnsuresAcmeAccountExists $ensuresAcmeAccountExists, AcmeClientFactory $clientFactory, Provisioner $provisioner): void
     {
         $this->provisioner = $provisioner;
 
@@ -249,18 +277,28 @@ class IssueAcmeCertificate implements ShouldBeUnique, ShouldQueue
                 // requestAuthorization()/requestCertificate() convenience pair: that pair makes a
                 // second order, which does not inherit this one's validated authorization
                 // (confirmed against a real Pebble instance).
+                // Saved (as staged) before the node is asked to stage the challenge: a run that
+                // stopped in between would otherwise leave a challenge on the node that no state
+                // names, and that nothing removes. Removing one that never landed is harmless.
                 $state = [
-                    'phase' => self::PHASE_STAGING,
+                    'phase' => self::PHASE_STAGE,
                     'order' => $order->getOrderEndpoint(),
                     'challenge' => $challenge->toArray(),
                     'dns_zone_id' => $dnsZone?->getKey(),
                     'authority' => (string) parse_url($account->directory_url, PHP_URL_HOST),
+                    'staged' => true,
                 ];
+
+                return 0;
+
+            case self::PHASE_STAGE:
+                $challenge = AuthorizationChallenge::fromArray($state['challenge']);
+                $dnsZone = $state['dns_zone_id'] !== null ? DnsZone::query()->whereKey((int) $state['dns_zone_id'])->firstOrFail() : null;
 
                 $state['operation_id'] = $dnsZone !== null
                     ? $this->stageDns01($dnsZone, $challenge)
                     : $this->stageHttp01($webDomain, $challenge);
-                $state['staged'] = true;
+                $state['phase'] = self::PHASE_STAGING;
                 $state['wait_until'] = $this->secondsFromNow('acme.operation_timeout', 60);
 
                 return 0;
@@ -343,10 +381,20 @@ class IssueAcmeCertificate implements ShouldBeUnique, ShouldQueue
                     }
 
                     if ($response !== null) {
+                        // The certificate must be for the key the node gets with it. They differ
+                        // only if another run finalized this order with a key of its own.
+                        if (! openssl_x509_check_private_key($response->getCertificate()->getPEM(), $state['private_key'])) {
+                            throw new \RuntimeException('The issued certificate does not match the key this order made; it was not installed.');
+                        }
+
                         $state['operation_id'] = $this->installCertificate($webDomain, $response);
                         $state['expires_at'] = $this->certificateExpiry($response->getCertificate())->getTimestamp();
                         $state['phase'] = self::PHASE_INSTALLING;
-                        $state['wait_until'] = $this->secondsFromNow('acme.operation_timeout', 60);
+                        // The node may apply the install until the operation's own deadline, and
+                        // past it the operation is failed; waiting less would record a failure for
+                        // a certificate the node then installs.
+                        $deadline = ProvisioningOperation::query()->whereKey($state['operation_id'])->firstOrFail()->deadline;
+                        $state['wait_until'] = $deadline !== null ? $deadline->getTimestamp() : $this->secondsFromNow('acme.operation_timeout', 60);
                         unset($state['private_key']);
 
                         return 0;
@@ -642,7 +690,9 @@ class IssueAcmeCertificate implements ShouldBeUnique, ShouldQueue
 
         if (in_array($row->status, [ProvisioningStatus::Pending, ProvisioningStatus::Dispatched], true)) {
             if (now()->getTimestamp() > $state['wait_until']) {
-                throw new \RuntimeException("The node did not apply the {$row->capability} {$row->operation->value} within ".config('acme.operation_timeout', 60).' seconds.');
+                $waited = $state['phase'] === self::PHASE_INSTALLING ? 'by its deadline' : 'within '.config('acme.operation_timeout', 60).' seconds';
+
+                throw new \RuntimeException("The node did not apply the {$row->capability} {$row->operation->value} {$waited}.");
             }
 
             return null;

@@ -24,7 +24,7 @@ function stepWithDaemon(WebDomain $webDomain): Closure
     $operationId = Closure::bind($start, $job, IssueAcmeCertificate::class)($webDomain);
 
     return Closure::bind(
-        fn (int $secondsLeft): mixed => $this->operationResult(['operation_id' => $operationId, 'wait_until' => now()->addSeconds($secondsLeft)->getTimestamp()]),
+        fn (int $secondsLeft): mixed => $this->operationResult(['phase' => 'staging', 'operation_id' => $operationId, 'wait_until' => now()->addSeconds($secondsLeft)->getTimestamp()]),
         $job,
         IssueAcmeCertificate::class,
     );
