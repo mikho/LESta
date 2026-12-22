@@ -6,6 +6,7 @@ use App\Actions\Provisioning\RecordsProvisioningOperation;
 use App\Actions\Provisioning\ResolvesCronCapableNode;
 use App\Actions\Provisioning\ResolvesDnsCapableNode;
 use App\Actions\Provisioning\ResolvesMailCapableNode;
+use App\Actions\Provisioning\ResolvesTenantDatabaseCapableNode;
 use App\Actions\Provisioning\ResolvesWebCapableNode;
 use App\Enums\NodeCapabilityType;
 use App\Enums\ProvisioningVerb;
@@ -64,6 +65,41 @@ class ResyncNode
             $this->resyncWebDomains($node, $correlationId);
 
             AuditEvent::record($node, 'node.web_domains_resynced', null, $correlationId);
+        });
+    }
+
+    /**
+     * Sends every tenant database on the node an update with its current desired state and no
+     * password, so the node grants each database's users again (lesta:nodes:resync-databases):
+     * agent 1.0.105's grants name only the database itself, where older ones also covered
+     * databases whose names differed from it only where it has an underscore.
+     */
+    public function handleTenantDatabases(Node $node): void
+    {
+        DB::transaction(function () use ($node): void {
+            $tenantDatabases = $node->tenantDatabases()->with('users')->get();
+
+            if ($tenantDatabases->isEmpty()) {
+                return;
+            }
+
+            $correlationId = (string) Str::uuid();
+            $capability = app(ResolvesTenantDatabaseCapableNode::class)->resolveFor($node);
+
+            foreach ($tenantDatabases as $tenantDatabase) {
+                $tenantDatabase->bumpDesiredStateVersion();
+
+                app(RecordsProvisioningOperation::class)->record(
+                    $tenantDatabase,
+                    $capability,
+                    ProvisioningVerb::Update,
+                    $tenantDatabase->toProvisioningPayload(),
+                    $correlationId,
+                    $tenantDatabase->desired_state_version,
+                );
+            }
+
+            AuditEvent::record($node, 'node.tenant_databases_resynced', null, $correlationId);
         });
     }
 

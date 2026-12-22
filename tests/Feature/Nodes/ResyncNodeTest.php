@@ -11,6 +11,7 @@ use App\Models\MailDomain;
 use App\Models\Node;
 use App\Models\NodeCapability;
 use App\Models\ProvisioningOperation;
+use App\Models\TenantDatabase;
 use App\Models\WebDomain;
 
 test('resync dispatches a real update for a web domain, a dns zone, and a cron job on the node', function () {
@@ -163,4 +164,26 @@ test('a resync sends a PHP site\'s pool again too, and none for a site without P
         ->count();
 
     expect($pools($withPhp))->toBe(1)->and($pools($withoutPhp))->toBe(0);
+});
+
+test('lesta:nodes:resync-databases sends every database an update without a password, and nothing else', function () {
+    $node = Node::factory()->create();
+    $node->completeEnrollment('1', '1.0.105');
+    NodeCapability::factory()->for($node)->create(['capability' => 'database.tenant.v1']);
+    NodeCapability::factory()->for($node)->create(['capability' => 'dns.bind9.v1']);
+    $bareNode = Node::factory()->create();
+    $bareNode->completeEnrollment('2', '1.0.105');
+
+    $tenantDatabase = TenantDatabase::factory()->for($node)->create();
+    $dnsZone = DnsZone::factory()->for($node)->create();
+
+    $this->artisan('lesta:nodes:resync-databases')->assertSuccessful();
+
+    $operation = ProvisioningOperation::where('provisionable_id', $tenantDatabase->id)->where('provisionable_type', $tenantDatabase->getMorphClass())->sole();
+
+    expect($tenantDatabase->refresh()->desired_state_version)->toBe(2)
+        ->and($operation->operation->value)->toBe('update')
+        ->and($operation->payload)->not->toHaveKey('password')
+        ->and($dnsZone->refresh()->desired_state_version)->toBe(1)
+        ->and(AuditEvent::where('action', 'node.tenant_databases_resynced')->count())->toBe(1);
 });

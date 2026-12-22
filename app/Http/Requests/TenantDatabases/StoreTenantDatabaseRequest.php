@@ -3,9 +3,12 @@
 namespace App\Http\Requests\TenantDatabases;
 
 use App\Models\Account;
+use App\Models\TenantDatabase;
+use App\Models\TenantDatabaseUser;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class StoreTenantDatabaseRequest extends FormRequest
 {
@@ -26,6 +29,47 @@ class StoreTenantDatabaseRequest extends FormRequest
                 Rule::unique('tenant_databases', 'label')->where('account_id', $account->id),
             ],
         ];
+    }
+
+    /**
+     * A database's MariaDB users are named from its label: the label itself, <label>_ro for the
+     * statistics account and <label>_<user> for each extra user. A label that gives a name one of
+     * the account's other databases already uses would replace that user on the node, and
+     * deleting either database would drop it.
+     */
+    public function withValidator(Validator $validator): void
+    {
+        $validator->after(function (Validator $validator): void {
+            $label = $this->input('label');
+
+            if (! is_string($label) || $validator->errors()->has('label')) {
+                return;
+            }
+
+            if ($this->clashesWithAnotherDatabasesUsers($this->resolveAccount(), $label)) {
+                $validator->errors()->add('label', 'A user of another of your databases already has this name. Choose another name.');
+            }
+        });
+    }
+
+    private function clashesWithAnotherDatabasesUsers(Account $account, string $label): bool
+    {
+        $databases = TenantDatabase::query()
+            ->where('account_id', $account->id)
+            ->with('users:id,tenant_database_id,label')
+            ->get(['id', 'label']);
+
+        foreach ($databases as $database) {
+            if ($label === $database->label.'_ro' || $database->label === $label.'_ro') {
+                return true;
+            }
+
+            if ($database->users->contains(fn (TenantDatabaseUser $user): bool => $label === $database->label.'_'.$user->label)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

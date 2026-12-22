@@ -167,8 +167,8 @@ func (c *MariaDBCapability) applyCreate(ctx context.Context, op protocol.Operati
 // own two credentials (both present, RotateTenantDatabasePassword) or changes
 // its extra users, or both. Extra users are reconciled against the previous
 // generation: a new one is created (it must carry a password), an existing
-// one carrying a password has it changed, one whose access changed is
-// re-granted (unless the database is suspended; unsuspend grants the current
+// one carrying a password has it changed, every one is granted its access
+// again (unless the database is suspended; unsuspend grants the current
 // access), and one no longer listed is dropped. Requires a prior generation.
 func (c *MariaDBCapability) applyUpdate(ctx context.Context, op protocol.OperationEnvelope) (protocol.ResultEnvelope, error) {
 	payload, verr := ParsePayload(op.Payload)
@@ -202,11 +202,18 @@ func (c *MariaDBCapability) applyUpdate(ctx context.Context, op protocol.Operati
 		script = rotateDDL(payload.DatabaseUser, *payload.Password, payload.StatsUser, *payload.StatsPassword)
 	}
 
+	// Every update grants again what the database's users should hold, so a
+	// grant written before grantScope escaped the name (and so covering other
+	// databases) is replaced: lesta:nodes:resync-databases sends one to each.
+	if !payload.Suspended {
+		script += unsuspendDDL(payload.DatabaseName, payload.DatabaseUser, payload.StatsUser)
+	}
+
 	var users string
 	current := make(map[string]bool, len(payload.Users))
 	for _, u := range payload.Users {
 		current[u.Name] = true
-		before, existed := previous[u.Name]
+		_, existed := previous[u.Name]
 		switch {
 		case !existed:
 			users += extraUsersCreateDDL(payload.DatabaseName, []User{u}, payload.Suspended)
@@ -214,7 +221,7 @@ func (c *MariaDBCapability) applyUpdate(ctx context.Context, op protocol.Operati
 			if u.Password != nil {
 				users += extraUserPasswordDDL(u)
 			}
-			if before.Access != u.Access && !payload.Suspended {
+			if !payload.Suspended {
 				users += extraUsersRevokeDDL([]User{u}) + extraUsersGrantDDL(payload.DatabaseName, []User{u})
 			}
 		}

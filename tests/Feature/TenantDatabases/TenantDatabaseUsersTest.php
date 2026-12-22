@@ -155,3 +155,19 @@ test('the API adds, lists, changes, rotates and removes a user, each answer with
     $this->deleteJson($path, [], $auth)->assertAccepted()->assertJsonPath('data', null);
     $this->getJson($path, $auth)->assertNotFound();
 });
+
+test('a database label or user label that would reuse another database\'s MariaDB user is refused', function () {
+    [$tenantDatabase, $owner] = databaseWithOwner();
+    $tenantDatabase->update(['label' => 'shop']);
+    TenantDatabaseUser::factory()->for($tenantDatabase)->create(['label' => 'report', 'username' => 'lesta_7_shop_report']);
+    TenantDatabase::factory()->for($tenantDatabase->account)->for($tenantDatabase->node)->create(['label' => 'blog_old']);
+
+    $this->actingAs($owner)->post(route('tenant-databases.store'), ['label' => 'shop_ro'])->assertSessionHasErrors('label');
+    $this->actingAs($owner)->post(route('tenant-databases.store'), ['label' => 'shop_report'])->assertSessionHasErrors('label');
+    $this->actingAs($owner)->post(route('tenant-databases.store'), ['label' => 'blog'])->assertSessionHasErrors('label');
+
+    $other = TenantDatabase::query()->where('label', 'blog_old')->firstOrFail();
+    $blog = TenantDatabase::factory()->for($tenantDatabase->account)->for($tenantDatabase->node)->create(['label' => 'blog']);
+    $this->actingAs($owner)->post(route('tenant-databases.users.store', $blog), ['label' => 'old', 'access' => 'full'])->assertSessionHasErrors('label');
+    $this->actingAs($owner)->post(route('tenant-databases.users.store', $other), ['label' => 'old', 'access' => 'full'])->assertSessionDoesntHaveErrors('label');
+});

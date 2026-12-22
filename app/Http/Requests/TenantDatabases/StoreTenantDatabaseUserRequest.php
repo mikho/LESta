@@ -22,7 +22,8 @@ class StoreTenantDatabaseUserRequest extends FormRequest
     /**
      * The label becomes the user name's suffix, <database_name>_<label>: a
      * lowercase letter, then up to 15 letters or digits, never "ro" (the
-     * statistics account's suffix), unique on the database.
+     * statistics account's suffix), unique on the database, and not making the name of another
+     * of the account's databases (<database>_<label> is that database's own user).
      *
      * @return array<string, ValidationRule|array<mixed>|string>
      */
@@ -50,6 +51,15 @@ class StoreTenantDatabaseUserRequest extends FormRequest
             /** @var TenantDatabase $tenantDatabase */
             $tenantDatabase = $this->route('tenantDatabase');
             $this->requireNodeCertificateForRemoteHosts($validator, $tenantDatabase);
+
+            $label = $this->input('label');
+
+            if (is_string($label) && ! $validator->errors()->has('label') && TenantDatabase::query()
+                ->where('account_id', $tenantDatabase->account_id)
+                ->where('label', $tenantDatabase->label.'_'.$label)
+                ->exists()) {
+                $validator->errors()->add('label', 'Another of your databases has this name, and so does its user. Choose another name.');
+            }
         });
     }
 }

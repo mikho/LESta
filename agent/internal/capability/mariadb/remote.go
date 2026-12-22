@@ -39,7 +39,7 @@ var nativePasswordHashPattern = regexp.MustCompile(`^\*[0-9A-F]{40}$`)
 func remoteAccountDDL(databaseName string, u User, host, hash string, suspended bool) string {
 	script := fmt.Sprintf("CREATE OR REPLACE USER '%s'@'%s' IDENTIFIED BY PASSWORD '%s' REQUIRE SSL;\n", u.Name, host, hash)
 	if !suspended {
-		script += fmt.Sprintf("GRANT %s ON `%s`.* TO '%s'@'%s';\n", extraUserPrivileges[u.Access], databaseName, u.Name, host)
+		script += fmt.Sprintf("GRANT %s ON %s TO '%s'@'%s';\n", extraUserPrivileges[u.Access], grantScope(databaseName), u.Name, host)
 	}
 
 	return script

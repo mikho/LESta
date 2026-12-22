@@ -182,7 +182,7 @@ func TestMariaDBCapability_RemoteAccessLifecycle(t *testing.T) {
 				t.Fatalf("%s should require TLS: %s", host, create)
 			}
 			grants := sql(t, fmt.Sprintf("SHOW GRANTS FOR '%s'@'%s';", reportUser, host))
-			if !strings.Contains(grants, "GRANT SELECT, SHOW VIEW ON `lesta_1_shop`.*") {
+			if !strings.Contains(grants, "GRANT SELECT, SHOW VIEW ON `lesta\\\\_1\\\\_shop`.*") {
 				t.Fatalf("%s should have the read-only grant: %s", host, grants)
 			}
 		}
@@ -226,7 +226,7 @@ func TestMariaDBCapability_RemoteAccessLifecycle(t *testing.T) {
 			if got := hashAt(t, host); got != local {
 				t.Fatalf("%s should carry the rotated hash", host)
 			}
-			if grants := sql(t, fmt.Sprintf("SHOW GRANTS FOR '%s'@'%s';", reportUser, host)); !strings.Contains(grants, "GRANT ALL PRIVILEGES ON `lesta_1_shop`.*") {
+			if grants := sql(t, fmt.Sprintf("SHOW GRANTS FOR '%s'@'%s';", reportUser, host)); !strings.Contains(grants, "GRANT ALL PRIVILEGES ON `lesta\\\\_1\\\\_shop`.*") {
 				t.Fatalf("%s should have the full grant now: %s", host, grants)
 			}
 		}
@@ -241,12 +241,12 @@ func TestMariaDBCapability_RemoteAccessLifecycle(t *testing.T) {
 
 	t.Run("suspend leaves remote accounts without grants and unsuspend gives them back", func(t *testing.T) {
 		apply(t, "suspend", protocol.OperationSuspend, withReport(tenantPayload(databaseName, databaseName, nil, true), "full", nil, "203.0.113.5", "198.51.100.7"))
-		if grants := sql(t, fmt.Sprintf("SHOW GRANTS FOR '%s'@'203.0.113.5';", reportUser)); strings.Contains(grants, "ON `lesta_1_shop`") {
+		if grants := sql(t, fmt.Sprintf("SHOW GRANTS FOR '%s'@'203.0.113.5';", reportUser)); strings.Contains(grants, "ON `lesta") {
 			t.Fatalf("a suspended database's remote account should have no grant on it: %s", grants)
 		}
 
 		apply(t, "unsuspend", protocol.OperationUnsuspend, withReport(tenantPayload(databaseName, databaseName, nil, false), "full", nil, "203.0.113.5", "198.51.100.7"))
-		if grants := sql(t, fmt.Sprintf("SHOW GRANTS FOR '%s'@'203.0.113.5';", reportUser)); !strings.Contains(grants, "GRANT ALL PRIVILEGES ON `lesta_1_shop`.*") {
+		if grants := sql(t, fmt.Sprintf("SHOW GRANTS FOR '%s'@'203.0.113.5';", reportUser)); !strings.Contains(grants, "GRANT ALL PRIVILEGES ON `lesta\\\\_1\\\\_shop`.*") {
 			t.Fatalf("unsuspend should grant the remote account again: %s", grants)
 		}
 	})

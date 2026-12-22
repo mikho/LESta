@@ -53,6 +53,15 @@ const grantHost = "127.0.0.1"
 // directly rather than through web logs alone.
 const statsPrivileges = "SELECT, SHOW VIEW"
 
+// grantScope is the GRANT target for databaseName's tables, `name`.*, with
+// every underscore escaped. In a database-level grant MariaDB reads _ and %
+// as wildcards, so a grant on lesta_5_a_b also covered lesta_5_axb, which the
+// user could then create untracked. Names never contain %, backslash or a
+// backtick (identifierPattern). CREATE and DROP DATABASE take the plain name.
+func grantScope(databaseName string) string {
+	return "`" + strings.ReplaceAll(databaseName, "_", `\_`) + "`.*"
+}
+
 // createDDL: CREATE DATABASE IF NOT EXISTS, CREATE OR REPLACE USER
 // IDENTIFIED BY, GRANT ALL PRIVILEGES for the tenant's own account, then the
 // identical CREATE OR REPLACE USER/GRANT pair for the companion read-only
@@ -66,15 +75,15 @@ func createDDL(databaseName, databaseUser, password, statsUser, statsPassword st
 	return fmt.Sprintf(
 		"CREATE DATABASE IF NOT EXISTS `%s`;\n"+
 			"CREATE OR REPLACE USER '%s'@'%s' IDENTIFIED BY '%s';\n"+
-			"GRANT ALL PRIVILEGES ON `%s`.* TO '%s'@'%s';\n"+
+			"GRANT ALL PRIVILEGES ON %s TO '%s'@'%s';\n"+
 			"CREATE OR REPLACE USER '%s'@'%s' IDENTIFIED BY '%s';\n"+
-			"GRANT %s ON `%s`.* TO '%s'@'%s';\n"+
+			"GRANT %s ON %s TO '%s'@'%s';\n"+
 			"FLUSH PRIVILEGES;\n",
 		databaseName,
 		databaseUser, grantHost, password,
-		databaseName, databaseUser, grantHost,
+		grantScope(databaseName), databaseUser, grantHost,
 		statsUser, grantHost, statsPassword,
-		statsPrivileges, databaseName, statsUser, grantHost,
+		statsPrivileges, grantScope(databaseName), statsUser, grantHost,
 	)
 }
 
@@ -119,14 +128,20 @@ func suspendDDL(databaseUser, statsUser string) string {
 }
 
 // unsuspendDDL: re-GRANT for both accounts, no IDENTIFIED BY at all --
-// restores access without touching either credential.
+// restores access without touching either credential. Every privilege is
+// revoked first, so a grant written before grantScope escaped its name (and
+// so covering more databases) does not survive beside the new one.
 func unsuspendDDL(databaseName, databaseUser, statsUser string) string {
 	return fmt.Sprintf(
-		"GRANT ALL PRIVILEGES ON `%s`.* TO '%s'@'%s';\n"+
-			"GRANT %s ON `%s`.* TO '%s'@'%s';\n"+
+		"REVOKE ALL PRIVILEGES, GRANT OPTION FROM '%s'@'%s';\n"+
+			"REVOKE ALL PRIVILEGES, GRANT OPTION FROM '%s'@'%s';\n"+
+			"GRANT ALL PRIVILEGES ON %s TO '%s'@'%s';\n"+
+			"GRANT %s ON %s TO '%s'@'%s';\n"+
 			"FLUSH PRIVILEGES;\n",
-		databaseName, databaseUser, grantHost,
-		statsPrivileges, databaseName, statsUser, grantHost,
+		databaseUser, grantHost,
+		statsUser, grantHost,
+		grantScope(databaseName), databaseUser, grantHost,
+		statsPrivileges, grantScope(databaseName), statsUser, grantHost,
 	)
 }
 
@@ -153,7 +168,7 @@ func extraUsersCreateDDL(databaseName string, users []User, suspended bool) stri
 	for _, u := range users {
 		fmt.Fprintf(&b, "CREATE OR REPLACE USER '%s'@'%s' IDENTIFIED BY '%s';\n", u.Name, grantHost, *u.Password)
 		if !suspended {
-			fmt.Fprintf(&b, "GRANT %s ON `%s`.* TO '%s'@'%s';\n", extraUserPrivileges[u.Access], databaseName, u.Name, grantHost)
+			fmt.Fprintf(&b, "GRANT %s ON %s TO '%s'@'%s';\n", extraUserPrivileges[u.Access], grantScope(databaseName), u.Name, grantHost)
 		}
 	}
 
@@ -182,7 +197,7 @@ func extraUsersRevokeDDL(users []User) string {
 func extraUsersGrantDDL(databaseName string, users []User) string {
 	var b strings.Builder
 	for _, u := range users {
-		fmt.Fprintf(&b, "GRANT %s ON `%s`.* TO '%s'@'%s';\n", extraUserPrivileges[u.Access], databaseName, u.Name, grantHost)
+		fmt.Fprintf(&b, "GRANT %s ON %s TO '%s'@'%s';\n", extraUserPrivileges[u.Access], grantScope(databaseName), u.Name, grantHost)
 	}
 
 	return b.String()

@@ -337,3 +337,39 @@ func TestMariaDBCapability_PayloadValidationRejections(t *testing.T) {
 func randomHexStatic() string {
 	return strings.Repeat("ab", 24)
 }
+
+// Audit A-32: an underscore in a database-level grant is a wildcard, so the
+// user of lesta_1_a_b could reach and create lesta_1_axb. Grants now escape
+// it, and an update replaces a grant written the old way.
+func TestMariaDBCapability_GrantsCoverOnlyTheirOwnDatabase(t *testing.T) {
+	requireRealMariaDB(t)
+
+	d := newDisposableMariaDB(t)
+	capability := mariadb.New(d.Config)
+	ctx := context.Background()
+
+	const databaseName = "lesta_1_a_b"
+	resourceID := newTestUUID()
+	password := randomHex(t, 24)
+
+	result, err := capability.Apply(ctx, newOp(protocol.OperationCreate, resourceID, newTestUUID(), 1, tenantPayload(databaseName, databaseName, strPtr(password), false)))
+	requireApplied(t, "create", result, err)
+
+	if _, err := d.connectAsTenant(databaseName, password, databaseName, "CREATE DATABASE lesta_1_axb;"); err == nil {
+		t.Fatal("the user of lesta_1_a_b created lesta_1_axb")
+	}
+
+	if _, err := d.adminSQL("GRANT ALL PRIVILEGES ON `lesta_1_a_b`.* TO '" + databaseName + "'@'127.0.0.1';\nFLUSH PRIVILEGES;\n"); err != nil {
+		t.Fatalf("writing a grant the old way: %v", err)
+	}
+
+	result, err = capability.Apply(ctx, newOp(protocol.OperationUpdate, resourceID, newTestUUID(), 2, tenantPayload(databaseName, databaseName, nil, false)))
+	requireApplied(t, "update", result, err)
+
+	if _, err := d.connectAsTenant(databaseName, password, databaseName, "CREATE DATABASE lesta_1_axb;"); err == nil {
+		t.Fatal("an update left the old wildcard grant in place")
+	}
+	if _, err := d.connectAsTenant(databaseName, password, databaseName, "CREATE TABLE t (id INT);"); err != nil {
+		t.Fatalf("the user lost its own database: %v", err)
+	}
+}
