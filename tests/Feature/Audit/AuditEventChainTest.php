@@ -115,8 +115,8 @@ test('retention removes old events and the rest still verifies', function () {
 
     $this->artisan('audit:prune')->assertSuccessful();
 
-    expect(AuditEvent::query()->pluck('action')->all())->toBe(['user.kept', AuditEvent::PRUNED_ACTION])
-        ->and(AuditEvent::query()->first()->id)->toBe($kept->id)
+    expect(AuditEvent::query()->orderBy('id')->pluck('action')->all())->toBe(['user.kept', AuditEvent::PRUNED_ACTION])
+        ->and(AuditEvent::query()->orderBy('id')->first()->id)->toBe($kept->id)
         ->and(DB::table('audit_chain_head')->where('id', 1)->value('anchor_hash'))->toBe($old->hash);
 
     $this->artisan('audit:verify-chain')->assertSuccessful();
