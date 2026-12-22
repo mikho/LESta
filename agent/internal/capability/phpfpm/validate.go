@@ -11,7 +11,15 @@ import (
 	"github.com/mikho/LESta/agent/internal/capability/fragment"
 )
 
-// validateCandidate tests a candidate pool fragment for version without
+// validateCandidate is checkCandidate, with a refusal blamed on the live
+// configuration when it fails without the candidate too (audit A-16).
+func (c *PhpFpmCapability) validateCandidate(ctx context.Context, version, resourceID, candidatePath string) error {
+	return fragment.BlameLiveConfig(c.checkCandidate(ctx, version, resourceID, candidatePath), candidatePath, "php_fpm_live_config_invalid", func(path string) error {
+		return c.checkCandidate(ctx, version, resourceID, path)
+	})
+}
+
+// checkCandidate tests a candidate pool fragment for version without
 // disturbing the live pool.d directory: it builds a synthetic full
 // php-fpm.conf that includes every other currently-live pool for that same
 // version plus candidatePath (renamed to <resourceID>.conf, so php-fpm's
@@ -26,7 +34,7 @@ import (
 // stderr is the message); any other non-nil error means the harness itself
 // couldn't run (a "no verdict reached" infrastructure failure, not a
 // business rejection).
-func (c *PhpFpmCapability) validateCandidate(ctx context.Context, version, resourceID, candidatePath string) error {
+func (c *PhpFpmCapability) checkCandidate(ctx context.Context, version, resourceID, candidatePath string) error {
 	syntheticConfPath, cleanup, err := c.buildSyntheticConfig(version, resourceID, candidatePath)
 	if err != nil {
 		return err

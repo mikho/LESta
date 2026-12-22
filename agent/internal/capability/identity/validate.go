@@ -7,7 +7,15 @@ import (
 	"github.com/mikho/LESta/agent/internal/capability/fragment"
 )
 
-// validateCandidate tests a candidate Match-block fragment without disturbing
+// validateCandidate is checkCandidate, with a refusal blamed on the live
+// configuration when it fails without the candidate too (audit A-16).
+func (c *IdentityCapability) validateCandidate(ctx context.Context, resourceID string, candidatePath string) error {
+	return fragment.BlameLiveConfig(c.checkCandidate(ctx, resourceID, candidatePath), candidatePath, "sshd_live_config_invalid", func(path string) error {
+		return c.checkCandidate(ctx, resourceID, path)
+	})
+}
+
+// checkCandidate tests a candidate Match-block fragment without disturbing
 // the live config: it builds a synthetic full sshd_config that includes every
 // other currently-live account's own fragment plus candidatePath (renamed to
 // <resourceID>.conf, so sshd's own glob Include picks it up inside the
@@ -23,7 +31,7 @@ import (
 // is the message); any other non-nil error means the harness itself
 // couldn't run (a "no verdict reached" infrastructure failure, not a
 // business rejection).
-func (c *IdentityCapability) validateCandidate(ctx context.Context, resourceID string, candidatePath string) error {
+func (c *IdentityCapability) checkCandidate(ctx context.Context, resourceID string, candidatePath string) error {
 	syntheticConfPath, cleanup, err := c.buildSyntheticConfig(resourceID, candidatePath)
 	if err != nil {
 		return err

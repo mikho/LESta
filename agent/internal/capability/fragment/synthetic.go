@@ -1,6 +1,7 @@
 package fragment
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -148,4 +149,27 @@ func (s SyntheticConfig) Build(resourceID, candidatePath string) (string, func()
 	}
 
 	return syntheticPath, cleanup, nil
+}
+
+// BlameLiveConfig is called with the result of checking candidatePath. When
+// the checker refused it, the node's other live fragments are checked alone;
+// if they fail too, the fault is not in the candidate. One stale fragment (a
+// pool whose user is gone, a vhost whose certificate was removed) fails every
+// later check of the service for every tenant, so the error then says that,
+// under liveCode, with the checker's own output naming the file (audit A-16).
+func BlameLiveConfig(err error, candidatePath, liveCode string, check func(candidatePath string) error) error {
+	var verr *ValidationError
+	if candidatePath == "" || !errors.As(err, &verr) {
+		return err
+	}
+
+	var liveErr *ValidationError
+	if !errors.As(check(""), &liveErr) {
+		return err
+	}
+
+	return &ValidationError{
+		Code:    liveCode,
+		Message: "the live configuration on the node fails this check without this change as well; repair or remove the file named here: " + liveErr.Message,
+	}
 }

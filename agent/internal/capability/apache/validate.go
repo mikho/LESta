@@ -8,7 +8,15 @@ import (
 	"github.com/mikho/LESta/agent/internal/capability/fragment"
 )
 
-// validateCandidate tests a candidate fragment without disturbing the live
+// validateCandidate is checkCandidate, with a refusal blamed on the live
+// configuration when it fails without the candidate too (audit A-16).
+func (c *ApacheCapability) validateCandidate(ctx context.Context, resourceID string, candidatePath string) error {
+	return fragment.BlameLiveConfig(c.checkCandidate(ctx, resourceID, candidatePath), candidatePath, "apache_live_config_invalid", func(path string) error {
+		return c.checkCandidate(ctx, resourceID, path)
+	})
+}
+
+// checkCandidate tests a candidate fragment without disturbing the live
 // config: it builds a synthetic full apache2 config that includes every other
 // currently-live fragment plus candidatePath (renamed to <resourceID>.conf, so
 // apache2's own glob picks it up inside the scratch directory), then runs
@@ -22,7 +30,7 @@ import (
 // stderr is the message); any other non-nil error means the harness itself
 // couldn't run (a "no verdict reached" infrastructure failure, not a business
 // rejection).
-func (c *ApacheCapability) validateCandidate(ctx context.Context, resourceID string, candidatePath string) error {
+func (c *ApacheCapability) checkCandidate(ctx context.Context, resourceID string, candidatePath string) error {
 	syntheticConfPath, cleanup, err := c.buildSyntheticConfig(resourceID, candidatePath)
 	if err != nil {
 		return err

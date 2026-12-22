@@ -50,7 +50,15 @@ func ensurePlaceholderFragment(dir string) error {
 	return nil
 }
 
-// validateCandidate tests a candidate stanza without disturbing the live
+// validateCandidate is checkCandidate, with a refusal blamed on the live
+// configuration when it fails without the candidate too (audit A-16).
+func (c *Bind9Capability) validateCandidate(ctx context.Context, resourceID string, candidateStanzaPath string) error {
+	return fragment.BlameLiveConfig(c.checkCandidate(ctx, resourceID, candidateStanzaPath), candidateStanzaPath, "bind9_live_config_invalid", func(path string) error {
+		return c.checkCandidate(ctx, resourceID, path)
+	})
+}
+
+// checkCandidate tests a candidate stanza without disturbing the live
 // config: it builds a synthetic full named.conf that includes every other
 // currently-live fragment plus candidateStanzaPath (renamed to
 // <resourceID>.conf, so named's own glob picks it up inside the scratch
@@ -67,7 +75,7 @@ func ensurePlaceholderFragment(dir string) error {
 // own combined stderr/stdout is the message); any other non-nil error means
 // the harness itself couldn't run (a "no verdict reached" infrastructure
 // failure, not a business rejection).
-func (c *Bind9Capability) validateCandidate(ctx context.Context, resourceID string, candidateStanzaPath string) error {
+func (c *Bind9Capability) checkCandidate(ctx context.Context, resourceID string, candidateStanzaPath string) error {
 	syntheticConfPath, cleanup, err := c.buildSyntheticConfig(resourceID, candidateStanzaPath)
 	if err != nil {
 		return err
