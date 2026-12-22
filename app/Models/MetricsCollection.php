@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Concerns\HasUuid;
+use App\Concerns\PrunesFinishedNodeActions;
 use App\Enums\ProvisioningStatus;
 use Database\Factories\MetricsCollectionFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -33,7 +34,7 @@ use Illuminate\Support\Carbon;
 class MetricsCollection extends Model
 {
     /** @use HasFactory<MetricsCollectionFactory> */
-    use HasFactory, HasUuid;
+    use HasFactory, HasUuid, PrunesFinishedNodeActions;
 
     protected function casts(): array
     {

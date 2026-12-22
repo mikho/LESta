@@ -30,4 +30,12 @@ return [
 
     'usage_snapshots_days' => (int) env('RETENTION_USAGE_SNAPSHOTS_DAYS', 90),
 
+    // Counted from when an invitation or an API token expired.
+    'invitations_days' => (int) env('RETENTION_INVITATIONS_DAYS', 30),
+
+    'api_tokens_days' => (int) env('RETENTION_API_TOKENS_DAYS', 30),
+
+    // Usage collections, service actions and agent upgrades, with their operations.
+    'node_actions_days' => (int) env('RETENTION_NODE_ACTIONS_DAYS', 90),
+
 ];

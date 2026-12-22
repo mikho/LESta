@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Concerns\HasUuid;
+use App\Concerns\PrunesFinishedNodeActions;
 use App\Enums\ProvisioningStatus;
 use App\Enums\ProvisioningVerb;
 use Database\Factories\NodeAgentUpgradeFactory;
@@ -41,7 +42,7 @@ use Illuminate\Support\Carbon;
 class NodeAgentUpgrade extends Model
 {
     /** @use HasFactory<NodeAgentUpgradeFactory> */
-    use HasFactory, HasUuid;
+    use HasFactory, HasUuid, PrunesFinishedNodeActions;
 
     public const string CAPABILITY = 'node.agent-upgrade.v1';
 

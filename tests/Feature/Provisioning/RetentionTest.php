@@ -3,9 +3,12 @@
 use App\Console\Commands\ReencryptSecrets;
 use App\Enums\ProvisioningStatus;
 use App\Enums\ProvisioningVerb;
+use App\Models\AccountInvitation;
 use App\Models\AdminerAccessToken;
+use App\Models\ApiToken;
 use App\Models\CronJob;
 use App\Models\CronJobExecution;
+use App\Models\MetricsCollection;
 use App\Models\Node;
 use App\Models\OperationHandout;
 use App\Models\ProvisioningOperation;
@@ -107,4 +110,47 @@ test('model:prune removes old cron runs and expired hand-off tokens', function (
 
     expect(CronJobExecution::query()->pluck('id')->all())->toBe([$newRun->id])
         ->and(AdminerAccessToken::query()->pluck('id')->all())->toBe([$newToken->id]);
+});
+
+test('model:prune removes invitations and API tokens a while after they expired', function () {
+    $oldInvitation = AccountInvitation::factory()->create(['expires_at' => now()->subDays(31)]);
+    $recentInvitation = AccountInvitation::factory()->create(['expires_at' => now()->subDays(29)]);
+    $oldToken = ApiToken::factory()->create(['expires_at' => now()->subDays(31)]);
+    $recentToken = ApiToken::factory()->create(['expires_at' => now()->subDays(29)]);
+
+    $this->artisan('model:prune', ['--model' => [AccountInvitation::class, ApiToken::class]])->assertSuccessful();
+
+    expect(AccountInvitation::query()->pluck('id')->all())->toBe([$recentInvitation->id])
+        ->and(ApiToken::query()->pluck('id')->all())->toBe([$recentToken->id]);
+});
+
+test('model:prune removes old finished usage collections with their operations, never one still running', function () {
+    $node = Node::factory()->create();
+    $collection = fn (int $days, ProvisioningStatus $status): MetricsCollection => tap(MetricsCollection::factory()->for($node)->create(), function (MetricsCollection $collection) use ($days, $status, $node): void {
+        ProvisioningOperation::factory()->create(['provisionable_type' => $collection->getMorphClass(), 'provisionable_id' => $collection->id, 'resource_id' => $collection->uuid, 'node_id' => $node->id, 'status' => $status]);
+        DB::table('metrics_collections')->where('id', $collection->id)->update(['created_at' => now()->subDays($days)]);
+    });
+
+    $old = $collection(91, ProvisioningStatus::Applied);
+    $running = $collection(91, ProvisioningStatus::Dispatched);
+    $recent = $collection(5, ProvisioningStatus::Applied);
+
+    $this->artisan('model:prune', ['--model' => [MetricsCollection::class]])->assertSuccessful();
+
+    expect(MetricsCollection::query()->pluck('id')->sort()->values()->all())->toBe([$running->id, $recent->id])
+        ->and(ProvisioningOperation::query()->where('provisionable_type', $old->getMorphClass())->where('provisionable_id', $old->id)->exists())->toBeFalse()
+        ->and(ProvisioningOperation::query()->where('provisionable_type', $old->getMorphClass())->count())->toBe(2);
+});
+
+test('cache:prune-expired deletes expired rows of the database cache store and keeps live ones', function () {
+    DB::table('cache')->insert([
+        ['key' => 'expired-limiter', 'value' => 'i:1;', 'expiration' => now()->subMinute()->getTimestamp()],
+        ['key' => 'live-limiter', 'value' => 'i:1;', 'expiration' => now()->addMinute()->getTimestamp()],
+    ]);
+    DB::table('cache_locks')->insert(['key' => 'expired-lock', 'owner' => 'x', 'expiration' => now()->subMinute()->getTimestamp()]);
+
+    $this->artisan('cache:prune-expired')->assertSuccessful();
+
+    expect(DB::table('cache')->pluck('key')->all())->toBe(['live-limiter'])
+        ->and(DB::table('cache_locks')->count())->toBe(0);
 });

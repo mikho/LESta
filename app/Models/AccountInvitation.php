@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\MassPrunable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
@@ -34,10 +35,21 @@ use Illuminate\Support\Carbon;
 class AccountInvitation extends Model
 {
     /** @use HasFactory<AccountInvitationFactory> */
-    use HasFactory;
+    use HasFactory, MassPrunable;
 
     /** Days an invitation can be accepted. */
     public const int EXPIRE_DAYS = 7;
+
+    /**
+     * Invitations (the name and address of someone who may never have accepted) past
+     * retention.invitations_days after they expired, removed by the scheduled model:prune.
+     *
+     * @return Builder<static>
+     */
+    public function prunable(): Builder
+    {
+        return static::query()->where('expires_at', '<', now()->subDays((int) config('retention.invitations_days')));
+    }
 
     protected function casts(): array
     {

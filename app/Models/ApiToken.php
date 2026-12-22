@@ -6,7 +6,9 @@ use App\Concerns\HasUuid;
 use Database\Factories\ApiTokenFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\MassPrunable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
@@ -36,7 +38,7 @@ use Illuminate\Support\Str;
 class ApiToken extends Model
 {
     /** @use HasFactory<ApiTokenFactory> */
-    use HasFactory, HasUuid;
+    use HasFactory, HasUuid, MassPrunable;
 
     /**
      * Every ability a token can carry: read and write per resource family, read for usage (which
@@ -65,6 +67,17 @@ class ApiToken extends Model
 
     /** Prefix of every token, so a leaked one is recognisable (secret scanners, logs). */
     public const string PREFIX = 'lesta_';
+
+    /**
+     * Tokens past retention.api_tokens_days after they expired (with the address they were last
+     * used from), removed by the scheduled model:prune. Until then the list shows them as expired.
+     *
+     * @return Builder<static>
+     */
+    public function prunable(): Builder
+    {
+        return static::query()->where('expires_at', '<', now()->subDays((int) config('retention.api_tokens_days')));
+    }
 
     protected function casts(): array
     {

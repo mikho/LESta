@@ -38,7 +38,9 @@ class DispatchPendingProvisioningOperations extends Command
 
     /**
      * Re-dispatch operations still Pending past the staleness window: the job that should
-     * have dispatched them never ran, or failed silently.
+     * have dispatched them never ran, or failed silently. The job is unique per operation, so
+     * while no worker runs this does not queue another copy every minute. Both loops page by id:
+     * the second one changes the very rows it reads.
      */
     private function redispatchStalePendingOperations(): void
     {
@@ -47,7 +49,7 @@ class DispatchPendingProvisioningOperations extends Command
         ProvisioningOperation::query()
             ->where('status', ProvisioningStatus::Pending)
             ->where('issued_at', '<=', $staleBefore)
-            ->each(function (ProvisioningOperation $operation): void {
+            ->eachById(function (ProvisioningOperation $operation): void {
                 DispatchProvisioningOperation::dispatch($operation->id);
             });
     }
@@ -66,7 +68,7 @@ class DispatchPendingProvisioningOperations extends Command
         ProvisioningOperation::query()
             ->where('status', ProvisioningStatus::Dispatched)
             ->where('deadline', '<', now())
-            ->each(function (ProvisioningOperation $operation) use ($completes): void {
+            ->eachById(function (ProvisioningOperation $operation) use ($completes): void {
                 $completes->handle($operation, new ProvisioningResult(
                     status: ProvisioningStatus::Failed,
                     observedStateVersion: $operation->observed_state_version,

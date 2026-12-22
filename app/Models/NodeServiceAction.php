@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Concerns\HasUuid;
+use App\Concerns\PrunesFinishedNodeActions;
 use Database\Factories\NodeServiceActionFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -29,7 +30,7 @@ use Illuminate\Support\Carbon;
 class NodeServiceAction extends Model
 {
     /** @use HasFactory<NodeServiceActionFactory> */
-    use HasFactory, HasUuid;
+    use HasFactory, HasUuid, PrunesFinishedNodeActions;
 
     public const string CAPABILITY = 'node.service-control.v1';
 

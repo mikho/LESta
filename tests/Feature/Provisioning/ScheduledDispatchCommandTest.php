@@ -80,3 +80,19 @@ test('a backup whose operation passes its deadline is marked failed, not left ru
     expect($backup->refresh()->status)->toBe(ProvisioningStatus::Failed)
         ->and($backup->error_message)->toBe('Operation exceeded its dispatch deadline without a result from the node.');
 });
+
+test('a stale operation is queued once while it waits, not again every minute', function () {
+    Queue::fake();
+
+    $stale = ProvisioningOperation::factory()->pending()->create(['issued_at' => now()->subMinutes(10)]);
+
+    $this->artisan('provisioning:dispatch-pending')->assertExitCode(0);
+    $this->artisan('provisioning:dispatch-pending')->assertExitCode(0);
+
+    Queue::assertPushed(DispatchProvisioningOperation::class, 1);
+
+    $this->travel(DispatchProvisioningOperation::UNIQUE_SECONDS + 60)->seconds();
+    $this->artisan('provisioning:dispatch-pending')->assertExitCode(0);
+
+    Queue::assertPushed(DispatchProvisioningOperation::class, 2);
+});
