@@ -10,3 +10,26 @@ updates:
       github-actions:
         patterns:
           - "*"
+
+  # Advisories land in composer.lock and package-lock.json between audits (audit A-63); the
+  # dependency-audit job only reports them, these open the update.
+  - package-ecosystem: "composer"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 5
+
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 5
+
+  - package-ecosystem: "gomod"
+    directory: "/agent"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 5
