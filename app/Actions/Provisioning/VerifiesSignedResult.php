@@ -10,6 +10,8 @@ use App\Models\OperationHandout;
 use App\Models\ProvisioningOperation;
 use App\Services\Provisioning\ProvisioningResult;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\RateLimiter;
 use Throwable;
 
 /**
@@ -198,12 +200,29 @@ class VerifiesSignedResult
         return true;
     }
 
+    /**
+     * The most result.dropped audit events one node writes an hour. A node resending a batch of
+     * bad results every few seconds wrote one row each time, and each takes the audit chain's lock
+     * (audit A-55); past the bound a dropped result is only logged.
+     */
+    public const DROPPED_AUDIT_EVENTS_PER_HOUR = 20;
+
     private function drop(Node $node, string $reason, mixed $operationId = null): null
     {
-        AuditEvent::record($node, 'result.dropped', null, null, array_filter([
+        $metadata = array_filter([
             'reason' => $reason,
             'operation_id' => is_string($operationId) ? mb_substr($operationId, 0, 64) : null,
-        ]));
+        ]);
+        $limiter = 'result-dropped:'.$node->id;
+
+        if (RateLimiter::tooManyAttempts($limiter, self::DROPPED_AUDIT_EVENTS_PER_HOUR)) {
+            Log::warning('Dropped a node result.', ['node_id' => $node->id, ...$metadata]);
+
+            return null;
+        }
+
+        RateLimiter::hit($limiter, 3600);
+        AuditEvent::record($node, 'result.dropped', null, null, $metadata);
 
         return null;
     }

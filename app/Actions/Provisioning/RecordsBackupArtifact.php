@@ -3,6 +3,7 @@
 namespace App\Actions\Provisioning;
 
 use App\Actions\Backups\DeleteBackup;
+use App\Concerns\ReadsResultData;
 use App\Contracts\OperationCompletionHandler;
 use App\Enums\ProvisioningStatus;
 use App\Enums\ProvisioningVerb;
@@ -21,6 +22,8 @@ use App\Models\ProvisioningOperation;
  */
 class RecordsBackupArtifact implements OperationCompletionHandler
 {
+    use ReadsResultData;
+
     /**
      * How many completed backups are retained per node; the oldest beyond this count is deleted
      * (row and, via its own dispatched Delete operation, on-disk artifact) whenever a new one
@@ -48,10 +51,10 @@ class RecordsBackupArtifact implements OperationCompletionHandler
 
             $backup->forceFill([
                 'status' => $operation->status,
-                'included_capabilities' => $data['included_capabilities'] ?? null,
-                'size_bytes' => $data['size_bytes'] ?? null,
-                'checksum' => $data['checksum'] ?? null,
-                'artifact_path' => $data['artifact_path'] ?? null,
+                'included_capabilities' => self::resultStrings($data['included_capabilities'] ?? null),
+                'size_bytes' => self::resultCount($data['size_bytes'] ?? null),
+                'checksum' => self::resultText($data['checksum'] ?? null, 255),
+                'artifact_path' => self::resultText($data['artifact_path'] ?? null, 255),
                 'completed_at' => $operation->completed_at,
             ])->save();
 

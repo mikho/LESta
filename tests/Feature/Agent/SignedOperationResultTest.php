@@ -189,3 +189,15 @@ test('data with HTML is stored as text, unchanged', function () {
     expect(postResults($node, [signedResult($operation, ['data' => ['note' => '<script>alert(1)</script>']])]))->toBe(1)
         ->and($operation->refresh()->data)->toBe(['note' => '<script>alert(1)</script>']);
 });
+
+test('a node resending bad results writes a bounded number of audit events', function () {
+    $node = Node::factory()->create();
+    $operation = dispatchedOperationOn($node);
+    $node->forceFill(['result_public_key' => bin2hex(sodium_crypto_sign_publickey(resultKeyPair()))])->save();
+    $bad = signedResult($operation, keyPair: resultKeyPair("\x0a"));
+
+    postResults($node, array_fill(0, VerifiesSignedResult::DROPPED_AUDIT_EVENTS_PER_HOUR + 5, $bad));
+
+    expect(droppedReasons())->toHaveCount(VerifiesSignedResult::DROPPED_AUDIT_EVENTS_PER_HOUR)
+        ->and($operation->refresh()->status)->toBe(ProvisioningStatus::Dispatched);
+});

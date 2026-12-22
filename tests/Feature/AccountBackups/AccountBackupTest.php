@@ -376,3 +376,23 @@ test('scheduled, manual and safety backups are kept separately so scheduled ones
         ->and(AccountBackup::find($scheduled[0]->id))->toBeNull()
         ->and(AccountBackup::find($manual[0]->id))->not->toBeNull();
 });
+
+test('a finished backup whose reported fields have the wrong types is still recorded as finished', function () {
+    [$account, $node, $owner] = accountWithData();
+    $backup = app(CreateAccountBackup::class)->handle($owner, $account, $node, ['files']);
+    $backup->forceFill(['status' => ProvisioningStatus::Pending])->save();
+
+    $operation = ProvisioningOperation::where('provisionable_id', $backup->id)->where('provisionable_type', $backup->getMorphClass())->sole();
+
+    complete($operation, ProvisioningStatus::Applied, [
+        'parts' => 'files', 'size_bytes' => ['huge'], 'checksum' => str_repeat('c', 200), 'artifact_path' => '/x/a.acct.enc', 'report' => 7,
+    ]);
+
+    $backup->refresh();
+
+    expect($backup->isComplete())->toBeTrue()
+        ->and($backup->size_bytes)->toBeNull()
+        ->and($backup->checksum)->toBeNull()
+        ->and($backup->parts)->toBeNull()
+        ->and($backup->artifact_path)->toBe('/x/a.acct.enc');
+});

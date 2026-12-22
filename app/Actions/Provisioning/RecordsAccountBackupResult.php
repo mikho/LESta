@@ -5,6 +5,7 @@ namespace App\Actions\Provisioning;
 use App\Actions\AccountBackups\CopyAccountBackupOffNode;
 use App\Actions\AccountBackups\DeleteAccountBackup;
 use App\Actions\AccountBackups\RestoreAccountBackup;
+use App\Concerns\ReadsResultData;
 use App\Contracts\OperationCompletionHandler;
 use App\Enums\ProvisioningStatus;
 use App\Enums\ProvisioningVerb;
@@ -22,6 +23,8 @@ use Illuminate\Support\Facades\Storage;
  */
 class RecordsAccountBackupResult implements OperationCompletionHandler
 {
+    use ReadsResultData;
+
     public function handle(ProvisioningOperation $operation): void
     {
         $backup = $operation->provisionable;
@@ -48,11 +51,11 @@ class RecordsAccountBackupResult implements OperationCompletionHandler
 
             $backup->forceFill([
                 'status' => $operation->status,
-                'parts' => $data['parts'] ?? null,
-                'size_bytes' => $data['size_bytes'] ?? null,
-                'checksum' => $data['checksum'] ?? null,
-                'artifact_path' => $data['artifact_path'] ?? null,
-                'report' => $data['report'] ?? null,
+                'parts' => self::resultArray($data['parts'] ?? null),
+                'size_bytes' => self::resultCount($data['size_bytes'] ?? null),
+                'checksum' => self::resultText($data['checksum'] ?? null, 80),
+                'artifact_path' => self::resultText($data['artifact_path'] ?? null, 500),
+                'report' => self::resultArray($data['report'] ?? null),
                 'completed_at' => $operation->completed_at,
             ])->save();
 
