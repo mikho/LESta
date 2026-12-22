@@ -248,6 +248,9 @@ func TestAccountPayloadsAreValidatedBeforeAnythingHappens(t *testing.T) {
 		"a path as a site id":      func(a map[string]any) { a["web_resources"] = []string{"../../etc/passwd"} },
 		"an injection as a domain": func(a map[string]any) { a["mail_domains"] = []string{"example.com/../../x"} },
 		"a quote in a database":    func(a map[string]any) { a["databases"] = []string{"db`; DROP DATABASE mysql; --"} },
+		"a system database":        func(a map[string]any) { a["databases"] = []string{"mysql"} },
+		"another account's db":     func(a map[string]any) { a["databases"] = []string{"lesta_9_shop"} },
+		"a db with a longer id":    func(a map[string]any) { a["databases"] = []string{"lesta_12_shop"} },
 		"an unknown part":          func(a map[string]any) { a["parts"] = []string{"everything"} },
 		"no parts":                 func(a map[string]any) { a["parts"] = []string{} },
 	} {

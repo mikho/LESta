@@ -15,3 +15,11 @@ func LoadDatabaseForTest(ctx context.Context, cfg Config, socket, name string, s
 func EncryptLegacyForTest(hexKey string, plaintext []byte) ([]byte, error) {
 	return encrypt(hexKey, plaintext)
 }
+
+// SetAccountNumberForTest gives username (a test user standing in for an account) the account
+// id number, until the returned function is called.
+func SetAccountNumberForTest(username, number string) (restore func()) {
+	accountNumbersForTesting[username] = number
+
+	return func() { delete(accountNumbersForTesting, username) }
+}
