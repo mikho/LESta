@@ -390,6 +390,7 @@ default_pool_open_basedir() {
 
     for file in $(default_pool_vhosts "${socket}"); do
         found=0
+        # shellcheck disable=SC2013 # a root is one word: the patterns stop at whitespace.
         for root in $(sed -n \
             -e 's/^[[:space:]]*root[[:space:]][[:space:]]*"\{0,1\}\([^";[:space:]]*\)"\{0,1\}[[:space:]]*;.*/\1/p' \
             -e 's/^[[:space:]]*DocumentRoot[[:space:]][[:space:]]*"\{0,1\}\([^"[:space:]]*\)"\{0,1\}.*/\1/p' \

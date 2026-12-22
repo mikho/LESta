@@ -22,6 +22,14 @@ use Symfony\Component\HttpKernel\Exception\TooManyRequestsHttpException;
 class AppServiceProvider extends ServiceProvider
 {
     /**
+     * The artisan commands that do the panel's work in production, refused like web requests
+     * when the settings are unsafe.
+     *
+     * @var list<string>
+     */
+    private const WORKER_COMMANDS = ['queue:work', 'queue:listen', 'schedule:run', 'schedule:work'];
+
+    /**
      * Register any application services.
      */
     public function register(): void
@@ -48,11 +56,19 @@ class AppServiceProvider extends ServiceProvider
      * Two settings that only make sense on a developer's machine, and fail quietly in production:
      * SQLite ignores lockForUpdate (the quota, enrollment and audit chain locks), and the fake
      * provisioning driver reports every change as applied without telling a node. An unset
-     * DB_CONNECTION or PROVISIONING_DRIVER gives exactly these, so production refuses to start.
+     * DB_CONNECTION or PROVISIONING_DRIVER gives exactly these, so production refuses to serve.
+     *
+     * Only web requests and the queue and scheduler workers are refused. Other artisan commands
+     * run before .env exists (composer install runs package:discover, and an unset APP_ENV is
+     * production), so refusing them would stop every install.
      */
     protected function refuseUnsafeProductionSettings(): void
     {
         if (! $this->app->isProduction()) {
+            return;
+        }
+
+        if ($this->app->runningInConsole() && ! $this->app->runningConsoleCommand(self::WORKER_COMMANDS)) {
             return;
         }
 

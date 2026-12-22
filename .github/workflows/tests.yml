@@ -1289,7 +1289,8 @@ jobs:
           test -L /etc/apache2/conf-enabled/zz-lesta-hardening.conf
           sudo grep -qx 'ServerTokens Prod' /etc/apache2/conf-available/zz-lesta-hardening.conf
           sudo grep -qx '    SSLProtocol -all +TLSv1.2 +TLSv1.3' /etc/apache2/conf-available/zz-lesta-hardening.conf
-          curl -sS -o /dev/null -D - http://127.0.0.1:8080/ | tr -d '\r' | grep -ix 'server: apache'
+          # Only root and www-data may reach the loopback backend (audit A-14).
+          sudo curl -sS -o /dev/null -D - http://127.0.0.1:8080/ | tr -d '\r' | grep -ix 'server: apache'
 
       - name: Verify /etc/lesta/web-profile contains 'both'
         run: |

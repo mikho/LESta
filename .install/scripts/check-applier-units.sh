@@ -87,6 +87,7 @@ for unit in "${UNIT_DIR}/lesta-applier.service" "${UNIT_DIR}"/lesta-applier-*.se
     # Its drop-ins: every manifest drop-in whose paths file the node has, written again.
     mkdir -p "${APPLIER_DROPIN_DIR}"
 
+    # shellcheck disable=SC2013 # drop-in names are single words in the manifest.
     for dropin in $(awk -v instance="${instance}" '$1 == instance && $3 == "paths" { print $2 }' "${APPLIER_SANDBOX_MANIFEST}"); do
         if [ -f "${unit}.d/${dropin}.conf" ]; then
             applier_apply_sandbox "${dropin}"

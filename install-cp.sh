@@ -193,6 +193,7 @@ resolve_build_user() {
     command -v runuser >/dev/null 2>&1 || fail_invocation "runuser (util-linux) is required to run the build as ${BUILD_USER}"
 
     BUILD_HOME=$(getent passwd "${BUILD_USER}" | cut -d: -f6)
+    # shellcheck disable=SC2016 # $1 is expanded by the inner sh, as the build user.
     if [ -z "${BUILD_HOME}" ] || ! runuser -u "${BUILD_USER}" -- sh -c 'test -d "$1" && test -w "$1"' sh "${BUILD_HOME}"; then
         BUILD_HOME=""
     fi

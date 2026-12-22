@@ -49,6 +49,7 @@ grep -qx 'APP_KEY=base64:secret' .env || { echo "FAIL: set_env_value did not wri
 # A value with a space, # or quotes is quoted so the application reads it back whole (audit A-46).
 set_env_value DB_PASSWORD "it's a #secret"
 grep -qx 'DB_PASSWORD="it'"'"'s a #secret"' .env || { echo "FAIL: set_env_value did not quote the value: $(grep '^DB_PASSWORD=' .env)" >&2; exit 1; }
+# shellcheck disable=SC2016 # the value holds a literal $1, which must not expand.
 set_env_value DB_PASSWORD 'p@ss word$1'
 grep -qx "DB_PASSWORD='p@ss word\$1'" .env || { echo "FAIL: set_env_value did not single-quote the value: $(grep '^DB_PASSWORD=' .env)" >&2; exit 1; }
 

@@ -3,16 +3,23 @@
 use App\Providers\AppServiceProvider;
 
 /**
- * Boots the application's provider again as production would.
+ * Boots the application's provider again as production would, as the given artisan command.
  *
  * @param  array<string, mixed>  $config
  */
-function bootAsProduction(array $config): void
+function bootAsProduction(array $config, string $command = 'queue:work'): void
 {
     app()->detectEnvironment(fn (): string => 'production');
     config(['database.default' => 'mariadb', 'provisioning.driver' => 'daemon', ...$config]);
 
-    (new AppServiceProvider(app()))->boot();
+    $argv = $_SERVER['argv'] ?? [];
+    $_SERVER['argv'] = ['artisan', $command];
+
+    try {
+        (new AppServiceProvider(app()))->boot();
+    } finally {
+        $_SERVER['argv'] = $argv;
+    }
 }
 
 test('production refuses to start on SQLite', function () {
@@ -29,6 +36,12 @@ test('production refuses to start with the fake provisioning driver', function (
 
 test('production starts on MariaDB with the daemon driver', function () {
     bootAsProduction([]);
+
+    expect(app()->isProduction())->toBeTrue();
+});
+
+test('install-time commands run before .env sets a safe driver', function () {
+    bootAsProduction(['provisioning.driver' => 'fake'], 'package:discover');
 
     expect(app()->isProduction())->toBeTrue();
 });

@@ -141,9 +141,7 @@ firewall_render_and_apply() {
     # mail out on port 25 (any other user is a tenant: its mail goes through Exim).
     backend_uids=0
     smtp_uids=0
-    for name in www-data; do
-        uid=$(id -u "${name}" 2>/dev/null) && backend_uids="${backend_uids}, ${uid}"
-    done
+    uid=$(id -u www-data 2>/dev/null) && backend_uids="${backend_uids}, ${uid}"
     for name in Debian-exim lesta-panel; do
         uid=$(id -u "${name}" 2>/dev/null) && smtp_uids="${smtp_uids}, ${uid}"
     done
