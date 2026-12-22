@@ -768,6 +768,16 @@ tls_privatekey = ${ACME_CERTS_ROOT}/${MAIL_HOSTNAME}/privkey.pem
 tls_advertise_hosts = *
 auth_advertise_hosts = \${if def:tls_in_cipher {*}{}}
 
+# TLS 1.2 and 1.3 only on every port, and no Exim version in the greeting (audit A-48). Ubuntu
+# builds Exim with GnuTLS (a priority string); the OpenSSL form is there for another build.
+.ifdef _HAVE_GNUTLS
+tls_require_ciphers = NORMAL:-VERS-ALL:+VERS-TLS1.3:+VERS-TLS1.2
+.endif
+.ifdef _HAVE_OPENSSL
+openssl_options = +no_sslv2 +no_sslv3 +no_tlsv1 +no_tlsv1_1
+.endif
+smtp_banner = \$smtp_active_hostname ESMTP \$tod_full
+
 domainlist local_domains = lsearch;${EXIM_DATA_DIR}/domains.list
 
 acl_smtp_mail = acl_check_mail
@@ -975,6 +985,8 @@ mail_gid = vmail
 ssl = required
 ssl_cert = <${ACME_CERTS_ROOT}/${MAIL_HOSTNAME}/fullchain.pem
 ssl_key = <${ACME_CERTS_ROOT}/${MAIL_HOSTNAME}/privkey.pem
+# TLS 1.2 and 1.3 only, whatever the package's default (audit A-48).
+ssl_min_protocol = TLSv1.2
 
 service imap-login {
   inet_listener imap {
@@ -1086,6 +1098,8 @@ mailbox_list_layout = maildir++
 ssl = required
 ssl_server_cert_file = ${ACME_CERTS_ROOT}/${MAIL_HOSTNAME}/fullchain.pem
 ssl_server_key_file = ${ACME_CERTS_ROOT}/${MAIL_HOSTNAME}/privkey.pem
+# TLS 1.2 and 1.3 only, whatever the package's default (audit A-48).
+ssl_min_protocol = TLSv1.2
 
 service imap-login {
   inet_listener imap {

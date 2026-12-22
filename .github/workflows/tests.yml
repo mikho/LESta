@@ -445,6 +445,16 @@ jobs:
       - name: Re-apply (idempotent rerun must still succeed)
         run: sudo sh .install/services/nginx/install.sh --apply --web-server nginx --yes
 
+      - name: nginx names no version and allows TLS 1.2 and 1.3 only (audit A-48)
+        run: |
+          set -eu
+          sudo nginx -T 2>/dev/null > /tmp/lesta-nginx-T.txt
+          grep -qx 'server_tokens off;' /tmp/lesta-nginx-T.txt
+          grep -qx 'ssl_protocols TLSv1.2 TLSv1.3;' /tmp/lesta-nginx-T.txt
+          # --prepare-config commented out the stock line; nginx adds every ssl_protocols together.
+          [ "$(grep -Ec '^[[:space:]]*ssl_protocols[[:space:]]' /tmp/lesta-nginx-T.txt)" = "1" ]
+          curl -sS -o /dev/null -D - http://127.0.0.1/ | tr -d '\r' | grep -ix 'server: nginx'
+
       - name: "Real proof: the WAF rule set blocks a SQL injection in block mode, detects it in detect mode, and honours a rule exclusion"
         run: |
           set -eu
@@ -1152,6 +1162,24 @@ jobs:
           sudo grep -q '^ConcurrentDatabaseReload no' /etc/clamav/clamd.conf
           sudo systemctl is-active clamav-daemon
 
+      - name: Exim and Dovecot name no version and allow TLS 1.2 and 1.3 only (audit A-48)
+        run: |
+          set -eu
+          sudo exim4 -bP tls_require_ciphers 2>/dev/null | grep -qx 'tls_require_ciphers = NORMAL:-VERS-ALL:+VERS-TLS1.3:+VERS-TLS1.2'
+          [ "$(sudo doveconf -h ssl_min_protocol)" = "TLSv1.2" ]
+          greeting=$(printf 'QUIT\r\n' | timeout 10 nc 127.0.0.1 25 || true)
+          echo "${greeting}"
+          printf '%s\n' "${greeting}" | grep -q '^220 '
+          if printf '%s\n' "${greeting}" | grep -qi exim; then echo "the SMTP greeting names Exim" >&2; exit 1; fi
+          for port in 465 993; do
+            openssl s_client -connect "127.0.0.1:${port}" -tls1_2 -brief </dev/null
+            # SECLEVEL=0: OpenSSL's own floor must not be what refuses TLS 1.1 here.
+            if openssl s_client -connect "127.0.0.1:${port}" -tls1_1 -cipher 'DEFAULT@SECLEVEL=0' -brief </dev/null; then
+              echo "port ${port} accepted TLS 1.1" >&2
+              exit 1
+            fi
+          done
+
       - name: Relax AppArmor for named before running the disposable-harness tests
         run: |
           # The Go test suite's own disposable bind9 harness
@@ -1254,6 +1282,14 @@ jobs:
         run: |
           sudo systemctl is-active nginx
           sudo systemctl is-active apache2
+
+      - name: Apache names no version and allows TLS 1.2 and 1.3 only (audit A-48)
+        run: |
+          set -eu
+          test -L /etc/apache2/conf-enabled/zz-lesta-hardening.conf
+          sudo grep -qx 'ServerTokens Prod' /etc/apache2/conf-available/zz-lesta-hardening.conf
+          sudo grep -qx '    SSLProtocol -all +TLSv1.2 +TLSv1.3' /etc/apache2/conf-available/zz-lesta-hardening.conf
+          curl -sS -o /dev/null -D - http://127.0.0.1:8080/ | tr -d '\r' | grep -ix 'server: apache'
 
       - name: Verify /etc/lesta/web-profile contains 'both'
         run: |

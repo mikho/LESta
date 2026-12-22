@@ -137,6 +137,12 @@ APACHE_LIVE_DIR="/etc/apache2/lesta.d"
 # literal.
 APACHE_LOG_DIR="/var/log/lesta/apache"
 
+# The server-wide settings LESta owns (audit A-48): no version in the Server header and error
+# pages, TLS 1.2 and 1.3 only. "zz-": conf-enabled is read in name order and the stock
+# security.conf sets ServerTokens OS and ServerSignature On; the last value read wins.
+APACHE_HARDENING_NAME="zz-lesta-hardening"
+APACHE_HARDENING_CONF="/etc/apache2/conf-available/${APACHE_HARDENING_NAME}.conf"
+
 # ASIS_MODULE_PATH is mod_asis.so's fixed installation path under
 # Debian/Ubuntu's apache2-bin package layout -- the exact same literal
 # agent/internal/capability/apache/content.go hardcodes as asisModulePath.
@@ -669,6 +675,27 @@ install_apache_offline_bundle() {
     add_change web.apache.v1 generation_retained "/var/lib/lesta/apache/bundle-generations" "offline-bundle generation bookkeeping updated: current/ now reflects this bundle; previous/ holds the prior generation if the apache2 version actually changed"
 }
 
+# install_apache_hardening writes and enables APACHE_HARDENING_CONF (audit A-48). mod_ssl's own
+# ssl.conf (mods-enabled, read before conf-enabled) allows every protocol but SSLv3; this file,
+# read later, replaces that at the server level, and no LESta vhost sets SSLProtocol of its own.
+install_apache_hardening() {
+    cat > "${APACHE_HARDENING_CONF}.tmp" <<'APACHEHARDENING'
+# Managed by LESta (.install/services/apache/install.sh): no version in the Server header or
+# error pages, TLS 1.2 and 1.3 only (audit A-48). Overwritten at every --apply.
+ServerTokens Prod
+ServerSignature Off
+<IfModule ssl_module>
+    SSLProtocol -all +TLSv1.2 +TLSv1.3
+</IfModule>
+APACHEHARDENING
+    chmod 0644 "${APACHE_HARDENING_CONF}.tmp"
+    mv -f "${APACHE_HARDENING_CONF}.tmp" "${APACHE_HARDENING_CONF}" \
+        || fail_step "${EXIT_MUTATION_FAILURE}" write_failed "${APACHE_HARDENING_CONF}" "failed to write ${APACHE_HARDENING_CONF}"
+    a2enconf -q "${APACHE_HARDENING_NAME}" >/dev/null \
+        || fail_step "${EXIT_MUTATION_FAILURE}" a2enconf_failed "${APACHE_HARDENING_CONF}" "a2enconf ${APACHE_HARDENING_NAME} failed"
+    add_change web.apache.v1 written "${APACHE_HARDENING_CONF}" "ServerTokens Prod, ServerSignature Off and SSLProtocol -all +TLSv1.2 +TLSv1.3, enabled with a2enconf"
+}
+
 install_apache() {
     log_info "install_apache: installing apache2 package and activating web.apache.v1"
 
@@ -820,6 +847,8 @@ LOGROTATE
         a2dissite 000-default >/dev/null 2>&1 || true
         add_change web.apache.v1 disabled_default_site "" "disabled apache2's own stock 000-default site (best-effort; harmless if already disabled or absent)"
     fi
+
+    install_apache_hardening
 
     check_lesta_include_present "${APACHE_CONF_PATH}" "${APACHE_LIVE_DIR}/*.conf" "Include" || include_status=$?
     if [ "${include_status}" -ne 0 ]; then
