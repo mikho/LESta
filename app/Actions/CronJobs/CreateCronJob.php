@@ -25,6 +25,7 @@ class CreateCronJob
     public function handle(User $actor, Account $account, array $data): CronJob
     {
         Gate::forUser($actor)->authorize('create', [CronJob::class, $account]);
+        app(RefusesHeldBackCronCommand::class)->assertAllowed($actor, $account, $data['command']);
 
         return DB::transaction(function () use ($actor, $account, $data): CronJob {
             $this->assertPackageQuotaAvailable($account, $account, 'cron_jobs', fn () => $account->cronJobs()->count());

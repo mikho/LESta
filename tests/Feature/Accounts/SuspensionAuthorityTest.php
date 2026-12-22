@@ -86,3 +86,17 @@ test('while the account is suspended the owner can read but not change anything 
     expect(WebDomain::where('domain', 'new.example')->exists())->toBeFalse()
         ->and($account->refresh()->name)->not->toBe('renamed');
 });
+
+test('an owner cannot delete a resource the provider suspended, and so cannot add it again unsuspended', function () {
+    [$account, $owner, $webDomain] = suspendableAccountWithDomain();
+    $admin = Membership::factory()->providerAdmin()->create()->user;
+
+    $this->actingAs($admin)->post(route('domains.suspend', $webDomain))->assertRedirect();
+    $this->actingAs($owner)->delete(route('domains.destroy', $webDomain))->assertForbidden();
+    expect($webDomain->fresh())->not->toBeNull()
+        ->and($webDomain->fresh()->isSuspended())->toBeTrue();
+
+    $this->actingAs($admin)->post(route('domains.unsuspend', $webDomain))->assertRedirect();
+    $this->actingAs($owner)->post(route('domains.suspend', $webDomain))->assertRedirect();
+    $this->actingAs($owner)->delete(route('domains.destroy', $webDomain))->assertRedirect();
+});

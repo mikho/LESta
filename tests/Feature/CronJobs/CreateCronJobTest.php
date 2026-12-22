@@ -1,7 +1,9 @@
 <?php
 
 use App\Actions\CronJobs\CreateCronJob;
+use App\Actions\CronJobs\UpdateCronJob;
 use App\Enums\ProvisioningStatus;
+use App\Enums\SuspensionSource;
 use App\Exceptions\NoCronCapableNodeAvailableException;
 use App\Exceptions\ResourceQuotaExceededException;
 use App\Models\Account;
@@ -13,6 +15,7 @@ use App\Models\NodeCapability;
 use App\Models\Package;
 use App\Models\ProvisioningOperation;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Validation\ValidationException;
 
 test('an owner can create a cron job and it is provisioned after commit', function () {
     $package = Package::factory()->withLimit('cron_jobs', 5)->create();
@@ -114,4 +117,17 @@ test('a rolled-back creation leaves no partial rows', function () {
     expect(CronJob::count())->toBe(0)
         ->and(AuditEvent::where('action', 'cron_job.created')->count())->toBe(0)
         ->and(ProvisioningOperation::count())->toBe(0);
+});
+
+test('a cron job the provider suspended cannot come back as a second job with its command', function () {
+    $account = Account::factory()->for(Package::factory()->withLimit('cron_jobs', 5)->create())->create();
+    $owner = Membership::factory()->for($account)->owner()->create()->user;
+    $node = Node::factory()->create();
+    NodeCapability::factory()->for($node)->create(['capability' => 'scheduler.account-cron.v1']);
+    CronJob::factory()->for($account)->for($node)->suspended()->create(['command' => 'curl evil.example', 'suspension_source' => SuspensionSource::Provider]);
+    $other = CronJob::factory()->for($account)->for($node)->create(['command' => 'php artisan schedule:run']);
+
+    expect(fn () => app(CreateCronJob::class)->handle($owner, $account, ['command' => 'curl evil.example']))->toThrow(ValidationException::class)
+        ->and(fn () => app(UpdateCronJob::class)->handle($owner, $other, ['command' => 'curl evil.example']))->toThrow(ValidationException::class)
+        ->and(app(CreateCronJob::class)->handle($owner, $account, ['command' => 'php artisan queue:work'])->command)->toBe('php artisan queue:work');
 });

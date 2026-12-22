@@ -21,6 +21,10 @@ class UpdateCronJob
     {
         Gate::forUser($actor)->authorize('update', $cronJob);
 
+        if (isset($data['command']) && $data['command'] !== $cronJob->command) {
+            app(RefusesHeldBackCronCommand::class)->assertAllowed($actor, $cronJob->account, $data['command'], $cronJob);
+        }
+
         return DB::transaction(function () use ($actor, $cronJob, $data): CronJob {
             $cronJob->forceFill([
                 'minute' => $data['minute'] ?? $cronJob->minute,

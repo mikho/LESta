@@ -88,10 +88,19 @@ abstract class AccountOwnedResourcePolicy
     }
 
     /**
+     * An owner deletes a suspended resource only if they could lift its suspension: deleting and
+     * adding it again would undo a suspension by the provider or the reseller (audit A-07). The
+     * account-level delete cascade is not held back; nothing comes back after it.
+     *
      * @param  AccountOwned  $resource
      */
     public function delete(User $user, Model $resource): bool
     {
-        return $user->hasAccountRole($resource->account, 'owner') || $user->hasPermission('accounts.delete');
+        if ($user->hasPermission('accounts.delete')) {
+            return true;
+        }
+
+        return $user->hasAccountRole($resource->account, 'owner')
+            && (! $resource->isSuspended() || app(ResolvesSuspensionAuthority::class)->mayLiftResource($user, $resource->account, $resource->suspension_source));
     }
 }
