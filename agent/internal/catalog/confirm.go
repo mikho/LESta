@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"encoding/json"
+	"strings"
 
 	"github.com/mikho/LESta/agent/internal/protocol"
 )
@@ -49,17 +50,24 @@ func NeedsConfirmation(capability string, operation protocol.Operation, payload 
 }
 
 // opensSSH is an ssh-access operation that opens port 22. Closing takes access away and needs none;
-// a payload that does not say counts as opening.
+// a payload that does not say counts as opening. Only the exact key "open" is read: a payload with
+// a case variant such as "Open" counts as opening too (audit A-05; the canonical encoding refuses
+// such a payload anyway).
 func opensSSH(_ protocol.Operation, payload json.RawMessage) bool {
-	var p struct {
-		Open *bool `json:"open"`
-	}
-
-	if err := json.Unmarshal(payload, &p); err != nil || p.Open == nil {
+	var p map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &p); err != nil {
 		return true
 	}
 
-	return *p.Open
+	for key := range p {
+		if key != "open" && strings.EqualFold(key, "open") {
+			return true
+		}
+	}
+
+	open, ok := p["open"]
+
+	return !ok || string(open) != "false"
 }
 
 // restoresWholeNode is a restore whose payload names no account.

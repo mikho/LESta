@@ -7,6 +7,8 @@
     { "capability": "node.ssh-access.v1", "operation": "update", "payload": { "open": true }, "needs_confirmation": true },
     { "capability": "node.ssh-access.v1", "operation": "update", "payload": { "open": false }, "needs_confirmation": false },
     { "capability": "node.ssh-access.v1", "operation": "update", "payload": {}, "needs_confirmation": true },
+    { "capability": "node.ssh-access.v1", "operation": "update", "payload": { "open": true, "Open": false }, "needs_confirmation": true },
+    { "capability": "node.ssh-access.v1", "operation": "update", "payload": { "open": false, "Open": true }, "needs_confirmation": true },
     { "capability": "node.operation-keys.v1", "operation": "update", "payload": { "keys": [] }, "needs_confirmation": true },
     { "capability": "backup.encrypted-artifacts.v1", "operation": "restore", "payload": { "artifact_path": "/var/lib/lesta/backups/a.tar.gz.enc" }, "needs_confirmation": true },
     { "capability": "backup.encrypted-artifacts.v1", "operation": "restore", "payload": { "artifact_path": "/var/lib/lesta/backups/a.tar.gz.enc", "account": null }, "needs_confirmation": true },

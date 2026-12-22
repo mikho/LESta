@@ -133,3 +133,26 @@ func TestRequestDigestRejectsMalformedPayload(t *testing.T) {
 		}
 	}
 }
+
+func TestCanonicalFormRefusesDuplicateAndCaseCollidingKeys(t *testing.T) {
+	for _, raw := range []string{
+		`{"open":true,"Open":false}`,
+		`{"a":1,"a":2}`,
+		`{"outer":[{"k":1},{"x":1,"X":2}]}`,
+		`{"outer":{"inner":{"name":"a","NAME":"b"}}}`,
+	} {
+		if _, err := Canonical(json.RawMessage(raw)); err == nil {
+			t.Errorf("%s was given a canonical form", raw)
+		}
+	}
+
+	for _, raw := range []string{
+		`{"a":1,"b":{"a":1},"c":[{"a":1},{"a":2}]}`,
+		`[{"open":true},{"open":false}]`,
+		`{"k":["a","A"],"v":"K"}`,
+	} {
+		if _, err := Canonical(json.RawMessage(raw)); err != nil {
+			t.Errorf("%s: %v", raw, err)
+		}
+	}
+}

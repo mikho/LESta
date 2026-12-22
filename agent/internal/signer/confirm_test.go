@@ -500,3 +500,19 @@ func TestCheckOriginTakesOnlyAnHTTPSHost(t *testing.T) {
 		}
 	}
 }
+
+// Audit A-05 (2026-12-17): {"open":true,"Open":false} was read as closing (no passkey) and signed in
+// a canonical form the node read as opening. A case variant of a key is never signed without one.
+func TestACaseVariantKeyNeverOpensSSHWithoutAPasskey(t *testing.T) {
+	f := newConfirmFixture(t, newES256(t, 1))
+
+	for _, payload := range []string{`{"open":true,"Open":false}`, `{"Open":true}`, `{"open":false,"OPEN":true}`} {
+		req := sshOpen()
+		req.Payload = json.RawMessage(payload)
+
+		response := f.ask(t, panelUID, req)
+		if response.Error != "confirmation_required" && response.Error != "invalid_payload" {
+			t.Fatalf("%s: got %+v, want confirmation_required or invalid_payload", payload, response)
+		}
+	}
+}

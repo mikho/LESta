@@ -10,6 +10,7 @@ import (
 	"io"
 	"sort"
 	"strconv"
+	"strings"
 )
 
 // RequestDigest is the request_digest the panel puts on an operation envelope: sha256 over a
@@ -63,6 +64,10 @@ func VerifyRequestDigest(op OperationEnvelope) error {
 }
 
 func writeCanonicalJSON(out *bytes.Buffer, raw []byte) error {
+	if err := checkObjectKeys(raw); err != nil {
+		return err
+	}
+
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 
@@ -167,4 +172,68 @@ func writeCanonicalString(out *bytes.Buffer, s string) {
 	}
 
 	out.WriteByte('"')
+}
+
+// checkObjectKeys refuses JSON in which one object has the same key twice, or two keys that differ
+// only in letter case. Go's encoding/json matches field names case-insensitively and keeps the last
+// match, while the canonical form sorts keys by byte, so such a payload could be read one way where
+// it is checked and the other way where it is applied (audit A-05, 2026-12-17: {"open":true,
+// "Open":false} skipped the passkey confirmation for opening SSH, and the node opened it).
+func checkObjectKeys(raw []byte) error {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+
+	// One entry per open container: the folded keys seen so far, or nil for an array.
+	var stack []map[string]struct{}
+	// expectKey is true where the next string token in an object is a key.
+	var expectKey []bool
+
+	for {
+		token, err := dec.Token()
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+
+		depth := len(stack)
+		isKey := depth > 0 && stack[depth-1] != nil && expectKey[depth-1]
+
+		switch t := token.(type) {
+		case json.Delim:
+			switch t {
+			case '{':
+				if depth > 0 && stack[depth-1] != nil {
+					expectKey[depth-1] = true
+				}
+				stack = append(stack, map[string]struct{}{})
+				expectKey = append(expectKey, true)
+			case '[':
+				if depth > 0 && stack[depth-1] != nil {
+					expectKey[depth-1] = true
+				}
+				stack = append(stack, nil)
+				expectKey = append(expectKey, false)
+			case '}', ']':
+				stack = stack[:depth-1]
+				expectKey = expectKey[:depth-1]
+			}
+		case string:
+			if isKey {
+				folded := strings.ToLower(strings.ToUpper(t))
+				if _, seen := stack[depth-1][folded]; seen {
+					return fmt.Errorf("the JSON object has the key %q twice, or twice in different letter case", t)
+				}
+				stack[depth-1][folded] = struct{}{}
+				expectKey[depth-1] = false
+			} else if depth > 0 && stack[depth-1] != nil {
+				expectKey[depth-1] = true
+			}
+		default:
+			if depth > 0 && stack[depth-1] != nil {
+				expectKey[depth-1] = true
+			}
+		}
+	}
 }
