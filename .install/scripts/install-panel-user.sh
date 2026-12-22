@@ -231,6 +231,9 @@ if [ -f "${stock_pool}" ]; then
 
     if [ "${in_use}" -eq 0 ]; then
         mv -f "${stock_pool}" "${stock_pool}.disabled-by-lesta"
+        # The php-fpm installer's open_basedir drop-in for the stock pool: alone it is a [www]
+        # pool with no listen line, and php-fpm would not start.
+        rm -f "${pool_dir}/zz-lesta-www.conf"
         systemctl reload-or-restart "php${PHP_VERSION}-fpm.service" || fail "php${PHP_VERSION}-fpm.service did not reload without its stock pool"
         printf 'install-panel-user.sh: disabled the stock www pool of php%s (renamed, not deleted)\n' "${PHP_VERSION}"
     else
