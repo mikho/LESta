@@ -31,7 +31,7 @@ func (c *MailCapability) writeGenerationMeta(resourceID string, n int, payload P
 		return err
 	}
 
-	if err := os.WriteFile(c.generationMetaPath(resourceID, n), raw, 0o644); err != nil {
+	if err := os.WriteFile(c.generationMetaPath(resourceID, n), raw, 0o600); err != nil {
 		return fmt.Errorf("writing generation metadata for %s generation %d: %w", resourceID, n, err)
 	}
 

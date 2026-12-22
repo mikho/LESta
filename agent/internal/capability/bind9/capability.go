@@ -32,7 +32,7 @@ type Bind9Capability struct {
 func New(cfg Config) *Bind9Capability {
 	return &Bind9Capability{
 		cfg:      cfg,
-		store:    generation.New(cfg.StateRoot + "/zones"),
+		store:    generation.NewShared(cfg.StateRoot + "/zones"),
 		receipts: idempotency.New(),
 	}
 }

@@ -1,6 +1,8 @@
 package generation_test
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/mikho/LESta/agent/internal/generation"
@@ -175,5 +177,57 @@ func mustActivate(t *testing.T, store *generation.Store, resourceID string, n in
 
 	if err := store.Activate(resourceID, n, []byte(content), false, digest, 1); err != nil {
 		t.Fatalf("Activate(%s, %d): %v", resourceID, n, err)
+	}
+}
+
+// Audit A-01 (2026-12-17): generation content can hold a secret, so a store
+// is private by default, and Activate closes a tree an older agent left 0755.
+func TestPrivateStoreNarrowsAnOlderWorldReadableTree(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "domains")
+	oldGeneration := filepath.Join(root, "resource-a", "generations", "1")
+	if err := os.MkdirAll(oldGeneration, 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	for _, dir := range []string{root, filepath.Join(root, "resource-a")} {
+		if err := os.Chmod(dir, 0o755); err != nil {
+			t.Fatalf("Chmod: %v", err)
+		}
+	}
+
+	store := generation.New(root)
+	if err := store.Activate("resource-a", 2, []byte("secret"), false, "sha256:aaa", 2); err != nil {
+		t.Fatalf("Activate: %v", err)
+	}
+
+	for path, want := range map[string]os.FileMode{
+		root:                                 0o700,
+		filepath.Join(root, "resource-a"):    0o700,
+		store.GenerationDir("resource-a", 2): 0o700,
+		filepath.Join(store.GenerationDir("resource-a", 2), "resource.conf"): 0o600,
+		filepath.Join(store.GenerationDir("resource-a", 2), "manifest.json"): 0o600,
+	} {
+		requireMode(t, path, want)
+	}
+}
+
+func TestSharedStoreKeepsGenerationsReadableForTheService(t *testing.T) {
+	store := generation.NewShared(t.TempDir())
+	if err := store.Activate("zone-a", 1, []byte("zone"), false, "sha256:aaa", 1); err != nil {
+		t.Fatalf("Activate: %v", err)
+	}
+
+	requireMode(t, store.GenerationDir("zone-a", 1), 0o755)
+	requireMode(t, filepath.Join(store.GenerationDir("zone-a", 1), "resource.conf"), 0o644)
+}
+
+func requireMode(t *testing.T, path string, want os.FileMode) {
+	t.Helper()
+
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("Stat %s: %v", path, err)
+	}
+	if info.Mode().Perm() != want {
+		t.Errorf("%s is mode %o, want %o", path, info.Mode().Perm(), want)
 	}
 }

@@ -52,7 +52,7 @@ type ApacheCapability struct {
 func New(cfg Config) *ApacheCapability {
 	return &ApacheCapability{
 		cfg:      cfg,
-		store:    generation.New(cfg.StateRoot + "/domains"),
+		store:    generation.NewShared(cfg.StateRoot + "/domains"),
 		receipts: idempotency.New(),
 	}
 }

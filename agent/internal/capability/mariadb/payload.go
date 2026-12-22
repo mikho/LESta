@@ -310,13 +310,10 @@ func (p Payload) optionalPasswords() *ValidationError {
 // Password always redacted first regardless of whether it was actually
 // present on this particular operation. This is a real secret-at-rest
 // concern, not a style preference: generation.Store persists its "content"
-// argument as a plain 0644 file under StateRoot (see
-// internal/generation.Store.Activate), and this capability's StateRoot is
-// not encrypted-at-rest the way the Laravel database column is. Copy-pasting
-// acme's own marshalMeta (which persists its payload unredacted, since
-// ACME's cert/key material is allowed to live at rest under its own owned
-// root) here would silently create a second, unencrypted, ADR-violating copy
-// of the password on disk.
+// argument as a plain file under StateRoot (0600 since audit A-01, 0644
+// before), and this capability's StateRoot is not encrypted-at-rest the way
+// the Laravel database column is. Recording the password would create a
+// second, unencrypted, ADR-violating copy of it on disk.
 func (p Payload) marshalMeta() ([]byte, error) {
 	redacted := p
 	redacted.Password = nil

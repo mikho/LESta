@@ -2,6 +2,8 @@ package acme
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -118,13 +120,31 @@ func ParsePayload(raw json.RawMessage) (Payload, error) {
 	return p, nil
 }
 
-// marshalMeta encodes p for generation.Store's own "content" role (see
-// capability.go's recordGenerationAndBuildResult): the exact payload a
-// generation was applied from, so a future observe or forensic read can see
-// which kind/token/domain a given generation represents without needing a
-// separate sidecar format.
+// generationMeta is what a tls.acme.v1 generation records about the payload
+// it was applied from: enough to tell which challenge or certificate a
+// generation stands for, never the secret itself. Until audit A-01
+// (2026-12-17) the whole payload went in, private key included, in a 0644 file.
+type generationMeta struct {
+	Kind   string `json:"kind"`
+	Token  string `json:"token,omitempty"`
+	Domain string `json:"domain,omitempty"`
+	// FullChainSHA256 is the SHA-256 of the certificate chain as installed,
+	// so a generation can be matched to the certificate the panel holds.
+	FullChainSHA256 string `json:"full_chain_sha256,omitempty"`
+}
+
+// marshalMeta encodes what generation.Store keeps as this capability's
+// "content" (see capability.go's recordGenerationAndBuildResult). The private
+// key and the key authorization are left out: they are on disk only where a
+// service needs them, privkey.pem (0600) and the challenge file.
 func (p Payload) marshalMeta() ([]byte, error) {
-	raw, err := json.Marshal(p)
+	meta := generationMeta{Kind: p.Kind, Token: p.Token, Domain: p.Domain}
+	if p.FullChainPEM != "" {
+		sum := sha256.Sum256([]byte(p.FullChainPEM))
+		meta.FullChainSHA256 = hex.EncodeToString(sum[:])
+	}
+
+	raw, err := json.Marshal(meta)
 	if err != nil {
 		return nil, fmt.Errorf("encoding generation metadata: %w", err)
 	}

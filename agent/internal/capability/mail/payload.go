@@ -309,7 +309,7 @@ var passwordPattern = regexp.MustCompile(`^[0-9a-f]{48}$`)
 // meta.go), with every account's Password always redacted first regardless
 // of whether it was actually present on this particular operation. This is a
 // real secret-at-rest concern, not a style preference: the sidecar persists
-// as a plain 0644 file under StateRoot, not encrypted the way the Laravel
+// as a plain file under StateRoot, not encrypted the way the Laravel
 // database column is.
 func (p Payload) marshalMeta() ([]byte, error) {
 	redacted := p

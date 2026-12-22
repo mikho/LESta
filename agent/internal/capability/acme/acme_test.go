@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/mikho/LESta/agent/internal/capability/acme"
@@ -277,4 +278,69 @@ func TestObserveAfterCreateReportsAppliedThenDegradedAfterManualDrift(t *testing
 	drifted, err := capability.Apply(ctx, newOp(protocol.OperationObserve, resourceID, newTestUUID(), 1, http01Payload(token, token+".thumb")))
 	requireStatus(t, "observe after drift", drifted, err, protocol.StatusDegraded)
 	requireErrorCode(t, "observe after drift", drifted, "drift_detected")
+}
+
+// Audit A-01 (2026-12-17): the generation history kept the whole payload,
+// private key included, in a 0644 file any local user could read. The key may
+// now be on disk only as privkey.pem, and no generation file may be readable
+// by anyone but its owner.
+func TestCertificateKeyIsOnlyInPrivkeyPemAndGenerationHistoryIsPrivate(t *testing.T) {
+	capability, stateRoot := newCapability(t)
+	ctx := context.Background()
+
+	resourceID := newTestUUID()
+	domain := "cert-private.acme.test"
+
+	for version := 1; version <= 2; version++ {
+		result, err := capability.Apply(ctx, newOp(protocol.OperationCreate, resourceID, newTestUUID(), version, certificatePayload(domain, fakeFullChainPEM, fakePrivateKeyPEM)))
+		requireApplied(t, "certificate", result, err)
+	}
+
+	challenge, err := capability.Apply(ctx, newOp(protocol.OperationCreate, newTestUUID(), newTestUUID(), 1, http01Payload("tok-private", "tok-private.secret-thumbprint")))
+	requireApplied(t, "challenge", challenge, err)
+
+	privateKeyPath := filepath.Join(stateRoot, "certs", domain, "privkey.pem")
+	challengePath := filepath.Join(stateRoot, "http-01", "tok-private")
+	domainsRoot := filepath.Join(stateRoot, "domains")
+
+	err = filepath.WalkDir(stateRoot, func(path string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.Type()&os.ModeSymlink != 0 {
+			return nil
+		}
+
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+
+		if path == domainsRoot || strings.HasPrefix(path, domainsRoot+string(filepath.Separator)) {
+			if info.Mode().Perm()&0o077 != 0 {
+				t.Errorf("%s is mode %o, want nothing for group or others", path, info.Mode().Perm())
+			}
+		}
+
+		if entry.IsDir() {
+			return nil
+		}
+
+		content, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+
+		if path != privateKeyPath && strings.Contains(string(content), "ZmFrZS1rZXk=") {
+			t.Errorf("%s holds the private key", path)
+		}
+		if path != challengePath && strings.Contains(string(content), "secret-thumbprint") {
+			t.Errorf("%s holds the key authorization", path)
+		}
+
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walking %s: %v", stateRoot, err)
+	}
 }

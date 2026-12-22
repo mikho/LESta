@@ -30,6 +30,18 @@ const (
 	contentFileName  = "resource.conf"
 	manifestFileName = "manifest.json"
 
+	// privateDirMode and privateFileMode are what a store writes unless it
+	// was made with NewShared: only root (the applier) reads generation
+	// history, and a generation's content can hold a secret (audit A-01,
+	// 2026-12-17: tls.acme.v1 kept every certificate key in a 0644 file).
+	privateDirMode  os.FileMode = 0o700
+	privateFileMode os.FileMode = 0o600
+
+	// sharedDirMode and sharedFileMode are for a store whose generation
+	// directories a service reads as its own user (see NewShared).
+	sharedDirMode  os.FileMode = 0o755
+	sharedFileMode os.FileMode = 0o644
+
 	// DefaultKeep is the number of most-recent generations retained per
 	// resource once pruning runs; a reasonable, tunable bound the ADR itself
 	// doesn't number.
@@ -58,12 +70,61 @@ type Store struct {
 	// resource; older ones are pruned after each Activate. Zero means
 	// DefaultKeep.
 	Keep int
+	// Shared makes generation directories 0755 and files 0644 for a service
+	// that reads them as its own user. The zero value is private: 0700 and
+	// 0600. Set only through NewShared.
+	Shared bool
 }
 
-// New returns a Store rooted at root, retaining DefaultKeep generations per
-// resource.
+// New returns a private Store rooted at root, retaining DefaultKeep
+// generations per resource. Its directories are 0700 and its files 0600, and
+// every Activate narrows the store root and the resource's directory to 0700,
+// so generations written by an older agent with wider modes are closed too.
 func New(root string) *Store {
 	return &Store{Root: root, Keep: DefaultKeep}
+}
+
+// NewShared returns a Store whose generation directories stay readable by
+// other users (0755 directories, 0644 files). Only for a capability whose
+// service reads a file inside a generation directory as its own user: bind9
+// (named reads zone.db there) and apache (www-data serves the generation's
+// content directory). Never put a secret into such a store.
+func NewShared(root string) *Store {
+	return &Store{Root: root, Keep: DefaultKeep, Shared: true}
+}
+
+func (s *Store) dirMode() os.FileMode {
+	if s.Shared {
+		return sharedDirMode
+	}
+
+	return privateDirMode
+}
+
+func (s *Store) fileMode() os.FileMode {
+	if s.Shared {
+		return sharedFileMode
+	}
+
+	return privateFileMode
+}
+
+// narrow sets the store root and resourceID's directory to 0700 in a private
+// store. MkdirAll leaves the mode of a directory that already exists alone,
+// and an agent before audit A-01 made both 0755, so without this an existing
+// node would keep its older generations readable.
+func (s *Store) narrow(resourceID string) error {
+	if s.Shared {
+		return nil
+	}
+
+	for _, dir := range []string{s.Root, s.resourceDir(resourceID)} {
+		if err := os.Chmod(dir, privateDirMode); err != nil {
+			return fmt.Errorf("narrowing %s: %w", dir, err)
+		}
+	}
+
+	return nil
 }
 
 func (s *Store) keep() int {
@@ -212,12 +273,16 @@ func (s *Store) ReadContent(resourceID string, n int) (content []byte, deleted b
 // stage-swap-prune sequence, landing it in a brand new generation number.
 func (s *Store) Activate(resourceID string, n int, content []byte, deleted bool, digest string, desiredStateVersion int) error {
 	genDir := s.generationDir(resourceID, n)
-	if err := os.MkdirAll(genDir, 0o755); err != nil {
+	if err := os.MkdirAll(genDir, s.dirMode()); err != nil {
 		return fmt.Errorf("creating generation directory for %s generation %d: %w", resourceID, n, err)
 	}
 
+	if err := s.narrow(resourceID); err != nil {
+		return err
+	}
+
 	if !deleted {
-		if err := os.WriteFile(filepath.Join(genDir, contentFileName), content, 0o644); err != nil {
+		if err := writeFileMode(filepath.Join(genDir, contentFileName), content, s.fileMode()); err != nil {
 			return fmt.Errorf("writing content for %s generation %d: %w", resourceID, n, err)
 		}
 	}
@@ -236,7 +301,7 @@ func (s *Store) Activate(resourceID string, n int, content []byte, deleted bool,
 		return fmt.Errorf("encoding manifest for %s generation %d: %w", resourceID, n, err)
 	}
 
-	if err := os.WriteFile(filepath.Join(genDir, manifestFileName), manifestBytes, 0o644); err != nil {
+	if err := writeFileMode(filepath.Join(genDir, manifestFileName), manifestBytes, s.fileMode()); err != nil {
 		return fmt.Errorf("writing manifest for %s generation %d: %w", resourceID, n, err)
 	}
 
@@ -256,6 +321,18 @@ func (s *Store) Activate(resourceID string, n int, content []byte, deleted bool,
 	}
 
 	return s.prune(resourceID)
+}
+
+// writeFileMode writes content to path and sets mode even when the file
+// already existed (os.WriteFile keeps an existing file's mode): a rollback
+// re-activates into a new generation number, but a retried Activate for the
+// same n rewrites its files.
+func writeFileMode(path string, content []byte, mode os.FileMode) error {
+	if err := os.WriteFile(path, content, mode); err != nil {
+		return err
+	}
+
+	return os.Chmod(path, mode)
 }
 
 func (s *Store) setPointer(resourceID, linkName string, n int) error {
