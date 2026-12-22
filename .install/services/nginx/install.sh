@@ -106,6 +106,10 @@ NGINX_HARDENING_CONF="/etc/nginx/conf.d/lesta-hardening.conf"
 # context together, so this line must go for the floor in NGINX_HARDENING_CONF to hold; only
 # --prepare-config comments it out (--apply never writes nginx.conf).
 NGINX_STOCK_SSL_PROTOCOLS_RE='^[[:space:]]*ssl_protocols[[:space:]]+TLSv1[[:space:]]+TLSv1\.1[[:space:]]+TLSv1\.2([[:space:]]+TLSv1\.3)?[[:space:]]*;'
+# Ubuntu 26.04's stock nginx.conf line, which puts the version and build name in banners and error
+# pages. Retired by --prepare-config like the stock ssl_protocols line; server_tokens on stays the
+# operator's choice.
+NGINX_STOCK_SERVER_TOKENS_RE='^[[:space:]]*server_tokens[[:space:]]+build[[:space:]]*;'
 SUDOERS_LESTA_NGINX_PATH="/etc/sudoers.d/lesta-nginx"
 
 # NGINX_LOG_DIR: must stay in lockstep with
@@ -444,6 +448,7 @@ run_prepare_config() {
         0)
             add_change web.nginx.v1 config_prepared "${NGINX_CONF_PATH}" "include ${NGINX_LIVE_DIR}/*.conf; is now present in nginx.conf's own http {} block (either it was already there, a no-op, or it was just inserted and re-verified present)"
             retire_stock_ssl_protocols
+            retire_stock_server_tokens
             emit_result_and_exit applied "${EXIT_OK}"
             ;;
         1)
@@ -476,6 +481,20 @@ retire_stock_ssl_protocols() {
     add_change web.nginx.v1 config_prepared "${NGINX_CONF_PATH}" "the stock ssl_protocols line (TLS 1.0 and 1.1 included) is commented out; ${NGINX_HARDENING_CONF} sets TLSv1.2 TLSv1.3 at the next --apply"
 }
 
+# retire_stock_server_tokens (--prepare-config only): comments out Ubuntu 26.04's stock
+# "server_tokens build;" in nginx.conf, so NGINX_HARDENING_CONF can set server_tokens off (a
+# second server_tokens in the http context is an error).
+retire_stock_server_tokens() {
+    grep -Eq "${NGINX_STOCK_SERVER_TOKENS_RE}" "${NGINX_CONF_PATH}" || return 0
+
+    if ! sed -E -i "/${NGINX_STOCK_SERVER_TOKENS_RE}/s/^([[:space:]]*)/\\1# LESta, no version in banners (conf.d\\/lesta-hardening.conf): /" "${NGINX_CONF_PATH}" \
+        || grep -Eq "${NGINX_STOCK_SERVER_TOKENS_RE}" "${NGINX_CONF_PATH}"; then
+        add_error nginx_conf_server_tokens_failed "failed to comment out the stock server_tokens line in ${NGINX_CONF_PATH}" "${NGINX_CONF_PATH}"
+        emit_result_and_exit failed "${EXIT_MUTATION_FAILURE}"
+    fi
+    add_change web.nginx.v1 config_prepared "${NGINX_CONF_PATH}" "the stock server_tokens build line (version and build name in banners) is commented out; ${NGINX_HARDENING_CONF} sets server_tokens off at the next --apply"
+}
+
 # nginx_http_sets <directive>: true when nginx.conf or another conf.d file sets the directive at
 # the http level (a second server_tokens there is an error; a second ssl_protocols is added to
 # the first).
@@ -505,11 +524,14 @@ install_nginx_hardening() {
         return 0
     fi
 
-    if nginx_http_sets server_tokens; then
-        add_change web.nginx.v1 verified "${NGINX_CONF_PATH}" "server_tokens is set by the operator's own configuration and left as it is"
-    else
+    if ! nginx_http_sets server_tokens; then
         body="${body}server_tokens off;
 "
+    elif grep -Eq "${NGINX_STOCK_SERVER_TOKENS_RE}" "${NGINX_CONF_PATH}"; then
+        log_warn "${NGINX_CONF_PATH} still has the stock server_tokens build line, which names the nginx version; run this installer with --prepare-config --yes (it comments that line out) and --apply again"
+        add_change web.nginx.v1 warning "${NGINX_CONF_PATH}" "the stock server_tokens build line still names the nginx version in banners and error pages; run --prepare-config --yes, then --apply again, to have server_tokens off"
+    else
+        add_change web.nginx.v1 verified "${NGINX_CONF_PATH}" "server_tokens is set by the operator's own configuration and left as it is"
     fi
 
     if ! nginx_http_sets ssl_protocols; then

@@ -10,7 +10,7 @@ use App\Providers\AppServiceProvider;
 function bootAsProduction(array $config, string $command = 'queue:work'): void
 {
     app()->detectEnvironment(fn (): string => 'production');
-    config(['database.default' => 'mariadb', 'provisioning.driver' => 'daemon', ...$config]);
+    config(['app.debug' => false, 'database.default' => 'mariadb', 'provisioning.driver' => 'daemon', ...$config]);
 
     $argv = $_SERVER['argv'] ?? [];
     $_SERVER['argv'] = ['artisan', $command];

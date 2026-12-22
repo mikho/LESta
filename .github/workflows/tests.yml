@@ -449,10 +449,12 @@ jobs:
         run: |
           set -eu
           sudo nginx -T 2>/dev/null > /tmp/lesta-nginx-T.txt
-          grep -qx 'server_tokens off;' /tmp/lesta-nginx-T.txt
-          grep -qx 'ssl_protocols TLSv1.2 TLSv1.3;' /tmp/lesta-nginx-T.txt
-          # --prepare-config commented out the stock line; nginx adds every ssl_protocols together.
-          [ "$(grep -Ec '^[[:space:]]*ssl_protocols[[:space:]]' /tmp/lesta-nginx-T.txt)" = "1" ]
+          # The effective directives, comments dropped: Ubuntu 26.04's stock nginx.conf already sets
+          # ssl_protocols TLSv1.2 TLSv1.3 (kept), and --prepare-config retired its server_tokens build
+          # (24.04: its ssl_protocols with TLS 1.0 and 1.1). nginx adds every ssl_protocols together.
+          effective() { grep -E "^[[:space:]]*$1[[:space:]]" /tmp/lesta-nginx-T.txt | sed 's/#.*//' | tr -s '[:space:]' ' ' | sed 's/^ //; s/ $//'; }
+          [ "$(effective server_tokens)" = 'server_tokens off;' ]
+          [ "$(effective ssl_protocols)" = 'ssl_protocols TLSv1.2 TLSv1.3;' ]
           curl -sS -o /dev/null -D - http://127.0.0.1/ | tr -d '\r' | grep -ix 'server: nginx'
 
       - name: "Real proof: the WAF rule set blocks a SQL injection in block mode, detects it in detect mode, and honours a rule exclusion"

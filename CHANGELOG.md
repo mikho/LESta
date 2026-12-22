@@ -12,7 +12,7 @@ Fixes from the security audit of 2026-12-17.
 2. On every node, run the installer of each service the node has, as in step 2 of 1.0.105. The firewall, cron and webmail changes are in the installers.
 3. Run `php artisan lesta:nodes:resync-web-domains --node <node>` for each web node, so every account's domains folder is closed (A-02) at once rather than at its next change.
 4. After the nodes run this agent, run `php artisan lesta:nodes:resync-databases`, so every database's users get the narrower grants (A-32) at once.
-5. On an nginx node, run `nginx/install.sh --prepare-config --yes` (it comments out Ubuntu's stock `ssl_protocols TLSv1 TLSv1.1 …` line) and then `--apply` again, so the TLS floor (A-48) applies. Rerun the apache and mail installers for theirs.
+5. On an nginx node, run `nginx/install.sh --prepare-config --yes` (it comments out Ubuntu's stock `ssl_protocols TLSv1 TLSv1.1 …` line, and on Ubuntu 26.04 its stock `server_tokens build;`) and then `--apply` again, so the TLS floor (A-48) applies. Rerun the apache and mail installers for theirs.
 6. `sudo ./install-cp.sh` on a checkout that root owns now stops (A-46): give the checkout to your deploy user, or pass `--build-user <user>`.
 7. If the panel's mail goes to this host's Exim, set `MAIL_MAILER=sendmail` and `MAIL_SENDMAIL_PATH="/usr/sbin/sendmail -bs -i"` in `.env` (A-47).
 8. Run `install-signer.sh --apply` on the panel host: the signer is rebuilt (A-12). The next agent-daemon install rewrites the applier units; only a comment changes (RF-10), and `check-applier-units.sh` reports them as different until then.
