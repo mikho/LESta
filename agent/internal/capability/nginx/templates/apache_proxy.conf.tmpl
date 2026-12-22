@@ -15,6 +15,11 @@ server {
         allow all;{{end}}
     }
 
+    # Dotfiles such as .git and .env are never served; .well-known/ is (audit A-37).
+    location ~ /\.(?!well-known/) {
+        deny all;
+    }
+
     location / {
         proxy_pass http://{{.ProxyBackend}};
         proxy_set_header Host $host;

@@ -141,7 +141,7 @@ func validateCronField(value string, min, max int) bool {
 		base := parts[0]
 
 		if len(parts) == 2 {
-			step, err := strconv.Atoi(parts[1])
+			step, err := cronNumber(parts[1])
 			if err != nil || step < 1 {
 				return false
 			}
@@ -157,8 +157,8 @@ func validateCronField(value string, min, max int) bool {
 				return false
 			}
 
-			lo, errLo := strconv.Atoi(rangeParts[0])
-			hi, errHi := strconv.Atoi(rangeParts[1])
+			lo, errLo := cronNumber(rangeParts[0])
+			hi, errHi := cronNumber(rangeParts[1])
 			if errLo != nil || errHi != nil {
 				return false
 			}
@@ -169,7 +169,7 @@ func validateCronField(value string, min, max int) bool {
 			continue
 		}
 
-		n, err := strconv.Atoi(base)
+		n, err := cronNumber(base)
 		if err != nil || n < min || n > max {
 			return false
 		}
@@ -209,4 +209,15 @@ func validateCommand(command string) *ValidationError {
 	}
 
 	return nil
+}
+
+// cronNumber reads a number in a cron field: digits only, as cron reads them. strconv.Atoi also
+// takes a sign, and cron ignores a file with "+5" in it while the agent reported it applied
+// (audit A-61, 2026-12-17).
+func cronNumber(s string) (int, error) {
+	if s == "" || len(s) > 4 || strings.TrimLeft(s, "0123456789") != "" {
+		return 0, fmt.Errorf("%q is not a number", s)
+	}
+
+	return strconv.Atoi(s)
 }

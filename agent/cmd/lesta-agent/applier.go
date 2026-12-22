@@ -92,7 +92,7 @@ var applierInstances = func() []applierInstance {
 			name:    name,
 			socket:  socket,
 			hosted:  registry.Hosted(instance.Name),
-			timeout: instance.Timeout(),
+			timeout: effectiveTimeout(instance.Timeout()),
 		})
 	}
 
@@ -653,4 +653,15 @@ func runSystemctlDirectly(ctx context.Context, action, unit string) int {
 	}
 
 	return 0
+}
+
+// effectiveTimeout is how long an instance works on one operation: its own timeout, or the
+// applier's default when the registry gives none. The daemon waits a minute longer than this, so a
+// zero here once meant it gave up after one minute on work allowed to take ten (audit A-38).
+func effectiveTimeout(configured time.Duration) time.Duration {
+	if configured <= 0 {
+		return applier.DefaultOperationTimeout
+	}
+
+	return configured
 }

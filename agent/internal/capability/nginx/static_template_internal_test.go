@@ -37,7 +37,7 @@ func TestDefaultTemplatesServeTheDomainsOwnFiles(t *testing.T) {
 				"root /home/acct/domains/x/public;",
 				"location = /__lesta-health__ {",
 				"try_files $uri $uri/index.html $uri/index.htm =404;",
-				"location ~ /\\.ht {",
+				"location ~ /\\.(?!well-known/) {",
 			} {
 				if !strings.Contains(body, want) {
 					t.Errorf("expected %q in rendered vhost:\n%s", want, body)

@@ -22,7 +22,7 @@ type Instance struct {
 	// others are started with.
 	Name string `json:"name"`
 	// TimeoutMinutes bounds one operation in this instance; zero means the applier's default
-	// (two minutes).
+	// (applier.DefaultOperationTimeout, ten minutes).
 	TimeoutMinutes int `json:"timeout_minutes"`
 }
 

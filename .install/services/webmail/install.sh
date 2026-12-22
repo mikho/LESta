@@ -883,7 +883,7 @@ pm.process_idle_timeout = 30s
 php_admin_value[open_basedir] = ${DEPLOY_DIR}:${WEBMAIL_STATE_ROOT}
 php_admin_value[sys_temp_dir] = ${WEBMAIL_STATE_ROOT}/tmp
 php_admin_value[upload_tmp_dir] = ${WEBMAIL_STATE_ROOT}/tmp
-php_admin_value[disable_functions] = exec,shell_exec,system,popen,proc_open,pcntl_exec,pcntl_fork,pcntl_signal
+php_admin_value[disable_functions] = exec,passthru,shell_exec,system,popen,proc_open,pcntl_exec,pcntl_fork,pcntl_signal
 
 ; Deliberately ON, unlike a tenant's own pool: lesta_autologin.php's own
 ; credential handoff (lesta_autologin::redeem()) makes exactly one outbound

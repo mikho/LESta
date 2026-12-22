@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/mikho/LESta/agent/internal/applier"
 	"os"
 	"path/filepath"
 	"slices"
@@ -271,5 +272,19 @@ func TestIdentityInstanceMayWriteWhereTheCapabilityWrites(t *testing.T) {
 		if !allowed {
 			t.Errorf("%s is read-only in the identity instance (decided by %q)", dir, longest)
 		}
+	}
+}
+
+// Audit A-38 (2026-12-17): an instance with no timeout in the registry works up to the applier's
+// default, and the daemon waited only a minute for it.
+func TestTheDaemonWaitsLongerThanEveryInstanceWorks(t *testing.T) {
+	for _, instance := range applierInstances {
+		if instance.timeout <= 0 {
+			t.Errorf("instance %q has no effective timeout", instance.name)
+		}
+	}
+
+	if effectiveTimeout(0) != applier.DefaultOperationTimeout {
+		t.Errorf("a zero timeout should be the applier's default")
 	}
 }

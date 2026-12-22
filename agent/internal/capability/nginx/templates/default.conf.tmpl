@@ -33,7 +33,8 @@ server {
 
 {{template "errorPages" .}}
 {{template "hotlink" .}}
-    location ~ /\.ht {
+    # Dotfiles such as .git, .env and .htpasswd are never served; .well-known/ is (audit A-37).
+    location ~ /\.(?!well-known/) {
         deny all;
     }
 }

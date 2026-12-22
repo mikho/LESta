@@ -27,6 +27,10 @@
     <FilesMatch "\.php$">
         SetHandler "proxy:unix:{{.PhpSocket}}|fcgi://localhost"
     </FilesMatch>
+    # Dotfiles such as .git and .env are never served; .well-known/ is (audit A-37).
+    <LocationMatch "/\.(?!well-known/)">
+        Require all denied
+    </LocationMatch>
 </VirtualHost>
 {{if and .CertificatePath .SSLPort}}
 <VirtualHost {{.IPAddress}}:{{.SSLPort}}>
@@ -59,5 +63,9 @@
     <FilesMatch "\.php$">
         SetHandler "proxy:unix:{{.PhpSocket}}|fcgi://localhost"
     </FilesMatch>
+    # Dotfiles such as .git and .env are never served; .well-known/ is (audit A-37).
+    <LocationMatch "/\.(?!well-known/)">
+        Require all denied
+    </LocationMatch>
 </VirtualHost>
 {{end}}

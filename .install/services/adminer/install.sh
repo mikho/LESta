@@ -585,7 +585,7 @@ pm.process_idle_timeout = 30s
 php_admin_value[open_basedir] = ${DEPLOY_DIR}
 php_admin_value[sys_temp_dir] = ${DEPLOY_DIR}/tmp
 php_admin_value[upload_tmp_dir] = ${DEPLOY_DIR}/tmp
-php_admin_value[disable_functions] = exec,shell_exec,system,popen,proc_open,pcntl_exec,pcntl_fork,pcntl_signal
+php_admin_value[disable_functions] = exec,passthru,shell_exec,system,popen,proc_open,pcntl_exec,pcntl_fork,pcntl_signal
 
 ; Deliberately ON, unlike a tenant's own pool: adminer-lesta-login.php's
 ; own credential handoff (lesta_adminer_redeem_token()) makes exactly one

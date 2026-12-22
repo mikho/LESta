@@ -266,6 +266,23 @@ applier_allow_setid_modes() {
         || fail_step "${EXIT_MUTATION_FAILURE}" write_failed "${APPLIER_DROPIN_DIR}/${capability}-setid.conf" "failed to write the applier setid drop-in for ${capability}"
 }
 
+# applier_deny_ip_network <drop-in>
+# Takes IP networking away from the instance (IPAddressDeny=any); unix sockets stay. For an instance
+# whose capabilities never open a network connection, so that root code there cannot reach the
+# network if it is ever turned (audit A-35).
+applier_deny_ip_network() {
+    local capability="$1"
+
+    install -d -m 0755 -o root -g root "${APPLIER_DROPIN_DIR}" \
+        || fail_step "${EXIT_MUTATION_FAILURE}" mkdir_failed "${APPLIER_DROPIN_DIR}" "failed to create the applier drop-in directory"
+
+    printf '[Service]\nIPAddressDeny=any\n' > "${APPLIER_DROPIN_DIR}/${capability}-network.conf.tmp"
+    chmod 0644 "${APPLIER_DROPIN_DIR}/${capability}-network.conf.tmp"
+    chown root:root "${APPLIER_DROPIN_DIR}/${capability}-network.conf.tmp"
+    mv -f "${APPLIER_DROPIN_DIR}/${capability}-network.conf.tmp" "${APPLIER_DROPIN_DIR}/${capability}-network.conf" \
+        || fail_step "${EXIT_MUTATION_FAILURE}" write_failed "${APPLIER_DROPIN_DIR}/${capability}-network.conf" "failed to write the applier network drop-in for ${capability}"
+}
+
 # The one list of what each instance may do beyond the base unit (see the file's own header).
 APPLIER_SANDBOX_MANIFEST="${APPLIER_SANDBOX_MANIFEST:-${INSTALL_ROOT:-}/lib/applier-sandbox.conf}"
 
@@ -299,6 +316,7 @@ applier_apply_sandbox() {
             syscalls) applier_allow_syscalls "${dropin}" ${values} ;;
             families) applier_allow_address_families "${dropin}" ${values} ;;
             setid) applier_allow_setid_modes "${dropin}" ;;
+            nonetwork) applier_deny_ip_network "${dropin}" ;;
             unsandboxed) ;;
             *) fail_step "${EXIT_VERIFICATION_FAILURE}" applier_manifest_invalid "${APPLIER_SANDBOX_MANIFEST}" "unknown setting ${setting} for ${instance} ${dropin}" ;;
         esac
