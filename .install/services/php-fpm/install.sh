@@ -95,6 +95,10 @@ PHP_POOL_BASE_DIR="/etc/php"
 PHP_SOCKET_ROOT="/run/lesta-php"
 PHP_FPM_STATE_ROOT="/var/lib/lesta/php-fpm"
 
+# The drop-in that keeps the stock www pool to its vhosts' folders when it must stay on (see
+# confine_default_pool). Sorts after www.conf.
+DEFAULT_POOL_DROPIN="zz-lesta-www.conf"
+
 # PHP 8.1, 8.2 and 8.4 come from packages.sury.org/php, pinned by lib/bootstrap.sh's
 # ensure_sury_php_repo (it replaced the frozen ondrej/php PPA on 2026-11-24).
 
@@ -243,7 +247,7 @@ emit_dry_run_result_and_exit() {
 
     add_change base.os.v1 would_ensure /etc/lesta "base directories and lesta/lesta-agent identity would be created or verified; install-state classification: ${install_state}"
     add_change node.health.v1 would_install "${AGENT_BINARY_DEST}" "vendored agent binary would be checksum-verified and copied into place, then self-tested by creating and deleting a throwaway PHP ${SELFTEST_PHP_VERSION} pool against the real, just-installed php8.3-fpm"
-    add_change "${WEB_PHP_FPM_CAPABILITY}" would_install "" "packages.sury.org/php would be pinned (replacing the frozen ondrej/php PPA if listed); php${PHP_VERSIONS# } (space-separated: ${PHP_VERSIONS}) would be installed via apt-get; each version's own pool.d directory would be created, mode 0770 root:lesta, with its default www pool disabled; any sudo rule an earlier installer wrote would be removed (the root applier does the privileged work). No firewall phase runs: this service's own manifest declares no ports"
+    add_change "${WEB_PHP_FPM_CAPABILITY}" would_install "" "packages.sury.org/php would be pinned (replacing the frozen ondrej/php PPA if listed); php${PHP_VERSIONS# } (space-separated: ${PHP_VERSIONS}) would be installed via apt-get; each version's own pool.d directory would be created, mode 0770 root:lesta, with its default www pool disabled (or, where an operator vhost passes to it, kept to that vhost's folders by an open_basedir drop-in); any sudo rule an earlier installer wrote would be removed (the root applier does the privileged work). No firewall phase runs: this service's own manifest declares no ports"
 
     emit_result_and_exit would_change "${EXIT_OK}"
 }
@@ -349,39 +353,231 @@ bootstrap_php_fpm_selftest_group() {
 # restart (latent for over a week, since a rename alone never touches the
 # already-running process).
 default_pool_in_use() {
-    local pool="$1" socket dir
+    local pool="$1" socket
 
-    socket=$(sed -n 's/^[[:space:]]*listen[[:space:]]*=[[:space:]]*\(\/[^[:space:]]*\).*/\1/p' "${pool}" | head -1)
+    socket=$(default_pool_socket "${pool}")
     [ -n "${socket}" ] || return 1
 
-    for dir in /etc/nginx/sites-enabled /etc/nginx/conf.d /etc/apache2/sites-enabled; do
+    [ -n "$(default_pool_vhosts "${socket}")" ]
+}
+
+# default_pool_socket <pool>: the unix socket the pool listens on, or nothing.
+default_pool_socket() {
+    sed -n 's/^[[:space:]]*listen[[:space:]]*=[[:space:]]*\(\/[^[:space:]]*\).*/\1/p' "$1" | head -1
+}
+
+# default_pool_vhosts <socket>: every operator-managed web server file that names the socket, one
+# a line.
+default_pool_vhosts() {
+    local socket="$1" dir
+
+    for dir in /etc/nginx/sites-enabled /etc/nginx/conf.d /etc/apache2/sites-enabled /etc/apache2/conf-enabled; do
         [ -d "${dir}" ] || continue
         # -R, not -r: sites-enabled/ is symlinks into sites-available/ on
         # every Debian/Ubuntu install, and -r never follows a symlink it
         # finds during recursion (confirmed on lesta-cp-01: -r missed the
         # control plane's own vhost entirely).
-        if grep -RqsF "${socket}" "${dir}"; then
-            return 0
-        fi
+        grep -RlsF "${socket}" "${dir}" || true
+    done
+}
+
+# default_pool_open_basedir <socket>: the folders the PHP behind the socket needs, colon-separated:
+# each nginx root and Apache DocumentRoot in the files that pass to it, a Laravel public/ widened
+# to its checkout (the application reads its .env, vendor/ and storage/ beside public/). Prints
+# nothing when one of those files names no root, or a root a pool file cannot carry.
+default_pool_open_basedir() {
+    local socket="$1" file root roots="" found
+
+    for file in $(default_pool_vhosts "${socket}"); do
+        found=0
+        for root in $(sed -n \
+            -e 's/^[[:space:]]*root[[:space:]][[:space:]]*"\{0,1\}\([^";[:space:]]*\)"\{0,1\}[[:space:]]*;.*/\1/p' \
+            -e 's/^[[:space:]]*DocumentRoot[[:space:]][[:space:]]*"\{0,1\}\([^"[:space:]]*\)"\{0,1\}.*/\1/p' \
+            "${file}"); do
+            case "${root}" in
+                /*) ;;
+                *) return 0 ;;
+            esac
+            case "${root}" in
+                *[!A-Za-z0-9._/-]* | */../* | */..) return 0 ;;
+            esac
+            root="${root%/}"
+            [ -n "${root}" ] || return 0
+            if [ "$(basename "${root}")" = "public" ] && [ -f "$(dirname "${root}")/artisan" ]; then
+                root=$(dirname "${root}")
+            fi
+            case ":${roots}:" in
+                *":${root}:"*) ;;
+                *) roots="${roots:+${roots}:}${root}" ;;
+            esac
+            found=1
+        done
+        [ "${found}" -eq 1 ] || return 0
     done
 
-    return 1
+    printf '%s' "${roots}"
+}
+
+# node_serves_apache: true when Apache is on the node. Apache connects to every pool socket as
+# www-data, and a tenant's .htaccess can pick any of them (RewriteRule [H=], AddType), so there a
+# pool www-data reaches without an open_basedir is a way out of the tenant's own site.
+node_serves_apache() {
+    [ -d /etc/apache2 ] || command -v apache2 >/dev/null 2>&1
+}
+
+# confine_default_pool <version> <pool>: the stock www pool is kept because an operator vhost
+# passes to it. It runs as www-data, the user Apache connects to pools as, so on a node with Apache
+# tenants a tenant's .htaccess can hand it PHP (audit C-02). It gets an open_basedir of the folders
+# those vhosts serve plus a temp folder of its own, in a drop-in (pool.d/zz-lesta-www.conf, a
+# second [www] section that php-fpm merges into the package's) rather than an edit of the
+# package's own www.conf. A www.conf that sets php_admin_value[open_basedir] itself is left as the
+# operator wrote it. When the folders cannot be read from the vhosts, the installer fails on a
+# node with Apache and warns on one without (no tenant there can reach a www-data socket).
+confine_default_pool() {
+    local version="$1" pool="$2" dropin socket roots temp_dir pool_user
+
+    dropin="$(dirname "${pool}")/${DEFAULT_POOL_DROPIN}"
+
+    if grep -Eqs '^[[:space:]]*php_admin_value\[open_basedir\][[:space:]]*=' "${pool}"; then
+        rm -f "${dropin:?}"
+        add_change "${WEB_PHP_FPM_CAPABILITY}" verified "${pool}" "php${version}-fpm's own default www pool sets its own open_basedir"
+        return 0
+    fi
+
+    socket=$(default_pool_socket "${pool}")
+    roots=$(default_pool_open_basedir "${socket}")
+
+    if [ -z "${roots}" ]; then
+        rm -f "${dropin:?}"
+        if node_serves_apache; then
+            fail_step "${EXIT_PREFLIGHT_CONFLICT}" default_pool_unconfined "${pool}" "php${version}-fpm's stock www pool runs as www-data with no open_basedir, a web server file passes to ${socket}, and its document root could not be read from that file; on a node with Apache a tenant's .htaccess can hand that pool PHP. Move the panel to its own pool (.install/scripts/install-panel-user.sh --apply) or set php_admin_value[open_basedir] in ${pool}, then run this installer again"
+        fi
+        log_warn "php${version}-fpm's stock www pool has no open_basedir and the document root of the web server file passing to ${socket} could not be read; run .install/scripts/install-panel-user.sh --apply or set php_admin_value[open_basedir] in ${pool}"
+        add_change "${WEB_PHP_FPM_CAPABILITY}" warning "${pool}" "php${version}-fpm's stock www pool left without open_basedir: the document root of the web server file passing to ${socket} could not be read (no Apache on this node, so no tenant's .htaccess reaches it)"
+        return 0
+    fi
+
+    pool_user=$(sed -n 's/^[[:space:]]*user[[:space:]]*=[[:space:]]*\([A-Za-z0-9_-]*\).*/\1/p' "${pool}" | head -1)
+    [ -n "${pool_user}" ] || pool_user="www-data"
+    temp_dir="/var/lib/php/lesta-www-${version}"
+
+    install -d -m 0700 -o "${pool_user}" -g "${pool_user}" "${temp_dir}" \
+        || fail_step "${EXIT_MUTATION_FAILURE}" mkdir_failed "${temp_dir}" "failed to create ${temp_dir}"
+
+    cat > "${dropin}.tmp" <<WWWPOOL
+; Managed by LESta (.install/services/php-fpm/install.sh). php${version}-fpm's stock www pool is kept
+; because an operator web server file passes to ${socket}. It runs as ${pool_user}, the user
+; Apache connects to every pool as, so it is kept to the folders those files serve and a temp
+; folder of its own (audit C-02). Removed with the stock pool.
+[www]
+php_admin_value[open_basedir] = ${roots}:${temp_dir}
+php_admin_value[sys_temp_dir] = ${temp_dir}
+php_admin_value[upload_tmp_dir] = ${temp_dir}
+php_admin_value[session.save_path] = ${temp_dir}
+WWWPOOL
+    chmod 0644 "${dropin}.tmp"
+
+    if [ -f "${dropin}" ] && cmp -s "${dropin}.tmp" "${dropin}"; then
+        rm -f "${dropin:?}.tmp"
+        add_change "${WEB_PHP_FPM_CAPABILITY}" verified "${dropin}" "php${version}-fpm's stock www pool already kept to ${roots}:${temp_dir}"
+        return 0
+    fi
+
+    mv -f "${dropin}.tmp" "${dropin}"
+
+    if ! "php-fpm${version}" -t >/dev/null 2>&1; then
+        rm -f "${dropin:?}"
+        fail_step "${EXIT_MUTATION_FAILURE}" default_pool_confine_failed "${dropin}" "php-fpm${version} -t refused ${dropin}; it was removed"
+    fi
+
+    # reload-or-restart only when running: a stopped php-fpm is started by the enable --now below.
+    if systemctl is-active --quiet "php${version}-fpm"; then
+        systemctl reload "php${version}-fpm" \
+            || fail_step "${EXIT_MUTATION_FAILURE}" systemctl_reload_failed "${dropin}" "php${version}-fpm did not reload with ${dropin}"
+    fi
+    add_change "${WEB_PHP_FPM_CAPABILITY}" installed "${dropin}" "php${version}-fpm's stock www pool (kept for an operator vhost) given open_basedir=${roots}:${temp_dir} and its own temp folder"
 }
 
 disable_default_pool() {
-    local version="$1" default_pool
+    local version="$1" pool_dir default_pool
 
-    default_pool="${PHP_POOL_BASE_DIR}/${version}/fpm/pool.d/www.conf"
+    pool_dir="${PHP_POOL_BASE_DIR}/${version}/fpm/pool.d"
+    default_pool="${pool_dir}/www.conf"
 
     if [ -f "${default_pool}" ] && default_pool_in_use "${default_pool}"; then
         add_change "${WEB_PHP_FPM_CAPABILITY}" verified "${default_pool}" "php${version}-fpm's own default www pool left enabled: an operator-managed vhost (e.g. the control-plane app itself on a single-node install) points at its socket"
+        confine_default_pool "${version}" "${default_pool}"
         return 0
     fi
+
+    # Alone, the drop-in is a [www] pool with no listen line, and php-fpm does not start with it.
+    rm -f "${pool_dir:?}/${DEFAULT_POOL_DROPIN:?}"
 
     if [ -f "${default_pool}" ]; then
         mv -f "${default_pool}" "${default_pool}.disabled-by-lesta"
         add_change "${WEB_PHP_FPM_CAPABILITY}" disabled "${default_pool}" "php${version}-fpm's own default www pool renamed out of pool.d/ (never deleted): unused by this capability's own per-domain pool model"
     fi
+}
+
+# check_pools_open_basedir <version>: every pool in the version's pool.d that www-data can connect
+# to (its socket's owner or group is www-data, the socket is open to all, or it listens on TCP)
+# must set php_admin_value[open_basedir]: Apache connects to every pool as www-data, and a tenant's
+# .htaccess picks which (audit C-02). Sections of one name in several files are one pool, as
+# php-fpm reads them. Fails on a node with Apache, warns on one without.
+check_pools_open_basedir() {
+    local version="$1" pool_dir unconfined
+
+    pool_dir="${PHP_POOL_BASE_DIR}/${version}/fpm/pool.d"
+    [ -d "${pool_dir}" ] || return 0
+
+    set -- "${pool_dir}"/*.conf
+    [ -f "$1" ] || return 0
+
+    unconfined=$(awk -v web="www-data" '
+        FNR == 1 { pool = "" }
+        function value(line) {
+            sub(/^[^=]*=[[:space:]]*/, "", line)
+            sub(/[[:space:]]*;.*$/, "", line)
+            sub(/[[:space:]]*$/, "", line)
+            return line
+        }
+        /^[[:space:]]*\[[^]]+\][[:space:]]*$/ {
+            pool = $0
+            gsub(/^[[:space:]]*\[|\][[:space:]]*$/, "", pool)
+            if (pool == "global") { pool = "" } else { seen[pool] = 1 }
+            next
+        }
+        pool == "" { next }
+        /^[[:space:]]*user[[:space:]]*=/ { user[pool] = value($0) }
+        /^[[:space:]]*group[[:space:]]*=/ { group[pool] = value($0) }
+        /^[[:space:]]*listen[[:space:]]*=/ { listen[pool] = value($0) }
+        /^[[:space:]]*listen\.owner[[:space:]]*=/ { owner[pool] = value($0) }
+        /^[[:space:]]*listen\.group[[:space:]]*=/ { lgroup[pool] = value($0) }
+        /^[[:space:]]*listen\.mode[[:space:]]*=/ { mode[pool] = value($0) }
+        /^[[:space:]]*php_admin_value\[open_basedir\][[:space:]]*=/ { if (value($0) != "") basedir[pool] = 1 }
+        END {
+            for (p in seen) {
+                o = (p in owner) ? owner[p] : user[p]
+                g = (p in lgroup) ? lgroup[p] : group[p]
+                m = (p in mode) ? mode[p] : "0660"
+                reachable = (o == web || g == web || m ~ /[2367]$/ || substr(listen[p], 1, 1) != "/")
+                if (reachable && !(p in basedir)) print p
+            }
+        }
+    ' "$@" | sort | tr '\n' ' ')
+    unconfined="${unconfined% }"
+
+    if [ -z "${unconfined}" ]; then
+        add_change "${WEB_PHP_FPM_CAPABILITY}" verified "${pool_dir}" "every pool www-data can connect to sets open_basedir"
+        return 0
+    fi
+
+    if node_serves_apache; then
+        fail_step "${EXIT_HEALTH_FAILURE}" pool_without_open_basedir "${pool_dir}" "php${version}-fpm pool(s) ${unconfined} accept connections from www-data but set no php_admin_value[open_basedir]; on a node with Apache a tenant's .htaccess can hand them PHP. Set open_basedir in each or remove the pool, then run this installer again"
+    fi
+
+    log_warn "php${version}-fpm pool(s) ${unconfined} accept connections from www-data but set no php_admin_value[open_basedir]"
+    add_change "${WEB_PHP_FPM_CAPABILITY}" warning "${pool_dir}" "pool(s) ${unconfined} accept connections from www-data with no open_basedir (no Apache on this node, so no tenant's .htaccess reaches them)"
 }
 
 # ensure_idle_pool <version>: a php-fpm with no pool at all does not start, and its package then
@@ -486,6 +682,8 @@ install_php_fpm() {
 
         systemctl enable --now "php${version}-fpm" || fail_step "${EXIT_HEALTH_FAILURE}" systemctl_enable_failed "" "systemctl enable --now php${version}-fpm failed"
         add_change "${WEB_PHP_FPM_CAPABILITY}" enabled "" "systemctl enable --now php${version}-fpm succeeded"
+
+        check_pools_open_basedir "${version}"
     done
 
     # /run/lesta-php itself (the parent of each version's own subdirectory

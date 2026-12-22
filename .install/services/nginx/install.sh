@@ -98,6 +98,14 @@ AGENT_BINARY_SRC="${REPO_ROOT}/agent/dist/lesta-agent-linux-amd64"
 NGINX_CONF_PATH="/etc/nginx/nginx.conf"
 NGINX_LIVE_DIR="/etc/nginx/lesta.d"
 NGINX_BINARY_PATH="/usr/sbin/nginx"
+
+# The http-level settings LESta owns (audit A-48): no version in banners and error pages, TLS 1.2
+# and 1.3 only. Read through the stock nginx.conf's own "include /etc/nginx/conf.d/*.conf;".
+NGINX_HARDENING_CONF="/etc/nginx/conf.d/lesta-hardening.conf"
+# Ubuntu's stock nginx.conf line (TLSv1.3 added in 24.04). nginx ORs every ssl_protocols in one
+# context together, so this line must go for the floor in NGINX_HARDENING_CONF to hold; only
+# --prepare-config comments it out (--apply never writes nginx.conf).
+NGINX_STOCK_SSL_PROTOCOLS_RE='^[[:space:]]*ssl_protocols[[:space:]]+TLSv1[[:space:]]+TLSv1\.1[[:space:]]+TLSv1\.2([[:space:]]+TLSv1\.3)?[[:space:]]*;'
 SUDOERS_LESTA_NGINX_PATH="/etc/sudoers.d/lesta-nginx"
 
 # NGINX_LOG_DIR: must stay in lockstep with
@@ -147,7 +155,10 @@ Usage: install.sh --dry-run|--apply|--version|--prepare-config --web-server ngin
                            own mutations. Requires --yes. --web-server is not
                            required and is ignored in this mode (this edit
                            has nothing to do with which web-server profile is
-                           chosen later). Idempotent: a rerun against a
+                           chosen later). Also comments out Ubuntu's stock
+                           'ssl_protocols TLSv1 TLSv1.1 ...' line, so the
+                           TLS 1.2 floor --apply writes to conf.d holds.
+                           Idempotent: a rerun against a
                            conf file that already has the line is a no-op.
                            Never invoked implicitly by --dry-run or --apply;
                            an operator (or CI) must opt into it explicitly.
@@ -432,6 +443,7 @@ run_prepare_config() {
     case "${status}" in
         0)
             add_change web.nginx.v1 config_prepared "${NGINX_CONF_PATH}" "include ${NGINX_LIVE_DIR}/*.conf; is now present in nginx.conf's own http {} block (either it was already there, a no-op, or it was just inserted and re-verified present)"
+            retire_stock_ssl_protocols
             emit_result_and_exit applied "${EXIT_OK}"
             ;;
         1)
@@ -447,6 +459,82 @@ run_prepare_config() {
             emit_result_and_exit failed "${EXIT_MUTATION_FAILURE}"
             ;;
     esac
+}
+
+# retire_stock_ssl_protocols (--prepare-config only): comments out Ubuntu's stock
+# "ssl_protocols TLSv1 TLSv1.1 TLSv1.2 TLSv1.3;" in nginx.conf, so the TLS 1.2 floor in
+# NGINX_HARDENING_CONF holds (nginx adds every ssl_protocols in one context together rather than
+# keeping the last). Any other ssl_protocols line is the operator's and stays.
+retire_stock_ssl_protocols() {
+    grep -Eq "${NGINX_STOCK_SSL_PROTOCOLS_RE}" "${NGINX_CONF_PATH}" || return 0
+
+    if ! sed -E -i "/${NGINX_STOCK_SSL_PROTOCOLS_RE}/s/^([[:space:]]*)/\\1# LESta, TLS 1.2 and 1.3 only (conf.d\\/lesta-hardening.conf): /" "${NGINX_CONF_PATH}" \
+        || grep -Eq "${NGINX_STOCK_SSL_PROTOCOLS_RE}" "${NGINX_CONF_PATH}"; then
+        add_error nginx_conf_ssl_protocols_failed "failed to comment out the stock ssl_protocols line in ${NGINX_CONF_PATH}" "${NGINX_CONF_PATH}"
+        emit_result_and_exit failed "${EXIT_MUTATION_FAILURE}"
+    fi
+    add_change web.nginx.v1 config_prepared "${NGINX_CONF_PATH}" "the stock ssl_protocols line (TLS 1.0 and 1.1 included) is commented out; ${NGINX_HARDENING_CONF} sets TLSv1.2 TLSv1.3 at the next --apply"
+}
+
+# nginx_http_sets <directive>: true when nginx.conf or another conf.d file sets the directive at
+# the http level (a second server_tokens there is an error; a second ssl_protocols is added to
+# the first).
+nginx_http_sets() {
+    local file
+
+    for file in "${NGINX_CONF_PATH}" /etc/nginx/conf.d/*.conf; do
+        [ -f "${file}" ] || continue
+        [ "${file}" = "${NGINX_HARDENING_CONF}" ] && continue
+        grep -Eq "^[[:space:]]*$1[[:space:]]" "${file}" && return 0
+    done
+
+    return 1
+}
+
+# install_nginx_hardening writes NGINX_HARDENING_CONF (audit A-48): server_tokens off and
+# ssl_protocols TLSv1.2 TLSv1.3, each only where nginx.conf does not set it already. The stock
+# nginx.conf's ssl_protocols (TLS 1.0 and 1.1 included) is retired by --prepare-config, never by
+# --apply; until then this reports it and leaves the floor out.
+install_nginx_hardening() {
+    local body=""
+
+    if ! grep -Eq '^[[:space:]]*include[[:space:]]+/etc/nginx/conf\.d/\*\.conf[[:space:]]*;' "${NGINX_CONF_PATH}"; then
+        rm -f "${NGINX_HARDENING_CONF}"
+        log_warn "${NGINX_CONF_PATH} does not include /etc/nginx/conf.d/*.conf; set server_tokens off and ssl_protocols TLSv1.2 TLSv1.3 in its http {} block by hand"
+        add_change web.nginx.v1 warning "${NGINX_CONF_PATH}" "nginx.conf does not include /etc/nginx/conf.d/*.conf, so ${NGINX_HARDENING_CONF} is not written; set server_tokens off and ssl_protocols TLSv1.2 TLSv1.3 in its http {} block by hand"
+        return 0
+    fi
+
+    if nginx_http_sets server_tokens; then
+        add_change web.nginx.v1 verified "${NGINX_CONF_PATH}" "server_tokens is set by the operator's own configuration and left as it is"
+    else
+        body="${body}server_tokens off;
+"
+    fi
+
+    if ! nginx_http_sets ssl_protocols; then
+        body="${body}ssl_protocols TLSv1.2 TLSv1.3;
+"
+    elif grep -Eq "${NGINX_STOCK_SSL_PROTOCOLS_RE}" "${NGINX_CONF_PATH}"; then
+        log_warn "${NGINX_CONF_PATH} still has the stock ssl_protocols line, which allows TLS 1.0 and 1.1; run this installer with --prepare-config --yes (it comments that line out) and --apply again"
+        add_change web.nginx.v1 warning "${NGINX_CONF_PATH}" "the stock ssl_protocols line still allows TLS 1.0 and 1.1 (nginx adds a second ssl_protocols to it rather than replacing it); run --prepare-config --yes, then --apply again, to have TLS 1.2 and 1.3 only"
+    else
+        add_change web.nginx.v1 verified "${NGINX_CONF_PATH}" "ssl_protocols is set by the operator's own configuration and left as it is"
+    fi
+
+    if [ -z "${body}" ]; then
+        rm -f "${NGINX_HARDENING_CONF}"
+        return 0
+    fi
+
+    {
+        printf '# Managed by LESta (.install/services/nginx/install.sh): no version in banners or error\n'
+        printf '# pages, TLS 1.2 and 1.3 only (audit A-48). Overwritten at every --apply.\n'
+        printf '%s' "${body}"
+    } > "${NGINX_HARDENING_CONF}.tmp" || fail_step "${EXIT_MUTATION_FAILURE}" write_failed "${NGINX_HARDENING_CONF}" "failed to write ${NGINX_HARDENING_CONF}"
+    chmod 0644 "${NGINX_HARDENING_CONF}.tmp"
+    mv -f "${NGINX_HARDENING_CONF}.tmp" "${NGINX_HARDENING_CONF}"
+    add_change web.nginx.v1 written "${NGINX_HARDENING_CONF}" "$(printf '%s' "${body}" | tr '\n' ' ')"
 }
 
 # preflight_check_conflicting_lighttpd is --web-server both's own narrower
@@ -831,6 +919,7 @@ LOGROTATE
     add_change web.nginx.v1 written /etc/logrotate.d/lesta-nginx "logrotate policy installed: daily, 14 rotations, copytruncate (never signals nginx -- metrics.usage.v1's own offset-tracked reader treats a shorter file as freshly rotated)"
 
     install_waf_rules
+    install_nginx_hardening
 
     # The daemon has no sudo rule any more: everything it used to run as root is done by the root
     # applier (see lib/applier.sh). A rule written by an earlier version of this installer is removed.

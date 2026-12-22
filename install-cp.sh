@@ -16,7 +16,9 @@
 # step here to guide through.
 #
 # Scope, deliberately: this script only ever touches files inside this
-# checkout (.env) and runs composer/npm/artisan against them. It never
+# checkout (.env) and runs composer/npm/artisan against them. Run as root, it
+# runs those as an unprivileged user (the checkout's owner, or --build-user),
+# never as root: they start third-party package scripts (resolve_build_user). It never
 # touches system-wide web server, systemd, or crontab configuration --
 # those are printed as copy-pasteable guidance at the end instead, the same
 # "never silently mutate operator-owned system config" boundary
@@ -41,10 +43,13 @@ EXIT_MUTATION_FAILURE=20
 ASSUME_YES=0
 SEED=""
 ENV_FILE=".env"
+BUILD_USER=""
+BUILD_HOME=""
+BUILD_CACHE_DIR=""
 
 usage() {
     cat <<USAGE >&2
-Usage: install-cp.sh [--yes] [--seed|--no-seed] [--help] [--version]
+Usage: install-cp.sh [--yes] [--seed|--no-seed] [--build-user <user>] [--help] [--version]
 
 Sets up the LESta control-plane application in this checkout: .env,
 APP_KEY, composer/npm dependencies, a production asset build, and
@@ -57,6 +62,10 @@ database migrations. Run from the repository root.
                Without either, you are asked, unless --yes is given (in
                which case seeding is skipped, the safe default for a
                re-run against an existing database).
+  --build-user Run as root: the unprivileged user composer, npm and artisan
+               run as (they start third-party package scripts). It is given
+               the checkout. Default: the checkout's owner; a checkout root
+               owns needs this option.
   --help       Print this message.
   --version    Print this script's own version and exit.
 
@@ -88,6 +97,11 @@ parse_args() {
                 ;;
             --no-seed)
                 SEED="no"
+                ;;
+            --build-user)
+                [ "$#" -ge 2 ] || fail_invocation "--build-user requires a value"
+                BUILD_USER="$2"
+                shift
                 ;;
             --help)
                 usage
@@ -144,6 +158,118 @@ preflight() {
     require_platform_reqs
     require_command node
     require_command npm
+    resolve_build_user
+}
+
+# resolve_build_user: composer install, npm ci and npm run build run the install and build scripts
+# of hundreds of third-party packages, and artisan loads their code. Run by root, any one of them
+# owns the host (audit A-46). Run as root, this script runs them as BUILD_USER: --build-user, or
+# else the checkout's owner. A checkout root owns is refused here, before anything is written,
+# unless --build-user names who gets it. Never lesta-panel: the PHP pool's user must not be able
+# to change the code it runs. Run as another user, everything runs as that user, as before.
+resolve_build_user() {
+    if [ "$(id -u)" != "0" ]; then
+        if [ -n "${BUILD_USER}" ] && [ "${BUILD_USER}" != "$(id -un)" ]; then
+            fail_invocation "--build-user ${BUILD_USER} needs root; run as ${BUILD_USER} without it"
+        fi
+        BUILD_USER=""
+        return 0
+    fi
+
+    if [ -z "${BUILD_USER}" ]; then
+        BUILD_USER=$(stat -c '%U' . 2>/dev/null || true)
+        if [ -z "${BUILD_USER}" ] || [ "${BUILD_USER}" = "root" ] || [ "${BUILD_USER}" = "UNKNOWN" ]; then
+            fail_invocation "run as root, this script runs composer, npm and artisan as an unprivileged user, never as root; this checkout belongs to root. Give it to the user who deploys the panel (sudo chown -R <user>: $(pwd)) and run again, or pass --build-user <user> and the script gives it to that user. Nothing was changed."
+        fi
+    fi
+
+    case "${BUILD_USER}" in
+        root | "${PANEL_USER}" | www-data)
+            fail_invocation "--build-user ${BUILD_USER}: composer, npm and artisan never run as root, as the panel's PHP user or as the web server's user" ;;
+    esac
+
+    id -u "${BUILD_USER}" >/dev/null 2>&1 || fail_invocation "--build-user ${BUILD_USER}: no such user"
+    [ "$(id -u "${BUILD_USER}")" != "0" ] || fail_invocation "--build-user ${BUILD_USER} has uid 0"
+    command -v runuser >/dev/null 2>&1 || fail_invocation "runuser (util-linux) is required to run the build as ${BUILD_USER}"
+
+    BUILD_HOME=$(getent passwd "${BUILD_USER}" | cut -d: -f6)
+    if [ -z "${BUILD_HOME}" ] || ! runuser -u "${BUILD_USER}" -- sh -c 'test -d "$1" && test -w "$1"' sh "${BUILD_HOME}"; then
+        BUILD_HOME=""
+    fi
+}
+
+# as_build_user <command...>: runs the command as BUILD_USER when the script runs as root, with
+# that user's own HOME (composer's and npm's caches), else as the caller.
+as_build_user() {
+    if [ -z "${BUILD_USER}" ]; then
+        "$@"
+        return
+    fi
+
+    if [ -n "${BUILD_HOME}" ]; then
+        runuser -u "${BUILD_USER}" -- env -u COMPOSER_HOME -u npm_config_cache HOME="${BUILD_HOME}" "$@"
+    else
+        # No home of its own to write: caches go to a folder of the build's own, removed at the end.
+        runuser -u "${BUILD_USER}" -- env -u COMPOSER_HOME -u npm_config_cache HOME="${BUILD_CACHE_DIR}" "$@"
+    fi
+}
+
+# give_checkout_to_build_user: the build user writes vendor/, node_modules/, public/build and the
+# generated routes, and composer's and Wayfinder's artisan calls read .env and write storage/ and
+# bootstrap/cache. secure_env_file gives .env, storage/ and bootstrap/cache back to the panel at
+# the end.
+give_checkout_to_build_user() {
+    [ -n "${BUILD_USER}" ] || return 0
+
+    if [ "$(stat -c '%U' . 2>/dev/null || true)" != "${BUILD_USER}" ]; then
+        printf 'install-cp.sh: giving %s to %s, who runs composer, npm and artisan\n' "$(pwd)" "${BUILD_USER}"
+        chown -R "${BUILD_USER}:" . || fail_mutation "failed to give the checkout to ${BUILD_USER}"
+    else
+        chown -R "${BUILD_USER}:" "${ENV_FILE}" storage bootstrap/cache || fail_mutation "failed to give ${ENV_FILE}, storage/ and bootstrap/cache to ${BUILD_USER}"
+    fi
+
+    if [ -z "${BUILD_HOME}" ]; then
+        BUILD_CACHE_DIR=$(runuser -u "${BUILD_USER}" -- mktemp -d) || fail_mutation "failed to make a cache folder for ${BUILD_USER}"
+        trap 'rm -rf "${BUILD_CACHE_DIR:?}"' EXIT
+    fi
+}
+
+# ask_secret <prompt> <current> -> prints the answer, read without echo. The current value is
+# never shown: Enter (or --yes) keeps it.
+ask_secret() {
+    prompt="$1"
+    current="$2"
+
+    if [ "${ASSUME_YES}" -eq 1 ]; then
+        printf '%s\n' "${current}"
+        return
+    fi
+
+    if [ -n "${current}" ]; then
+        printf '%s [Enter keeps the current one]: ' "${prompt}" >&2
+    else
+        printf '%s: ' "${prompt}" >&2
+    fi
+
+    stty_saved=""
+    if [ -t 0 ]; then
+        stty_saved=$(stty -g)
+        trap 'stty "${stty_saved}" 2>/dev/null; exit 130' INT TERM
+        stty -echo
+    fi
+    answer=""
+    read -r answer || true
+    if [ -n "${stty_saved}" ]; then
+        stty "${stty_saved}"
+        trap - INT TERM
+    fi
+    printf '\n' >&2
+
+    if [ -z "${answer}" ]; then
+        printf '%s\n' "${current}"
+    else
+        printf '%s\n' "${answer}"
+    fi
 }
 
 # ask <prompt> <default> -> prints the answer (default kept on Enter, or
@@ -175,11 +301,61 @@ current_env_value() {
     key="$1"
     fallback="$2"
     existing=$(grep "^${key}=" "${ENV_FILE}" 2>/dev/null | head -n1 | cut -d= -f2- || true)
+    existing=$(env_unquote "${existing}")
     if [ -n "${existing}" ]; then
         printf '%s\n' "${existing}"
     else
         printf '%s\n' "${fallback}"
     fi
+}
+
+# env_quote <value> -> the value as .env (phpdotenv) reads it back unchanged (audit A-46: a
+# password with a space, # or quote was cut short or broke the file): bare when it has only
+# characters that need no quoting, in single quotes (literal, no escapes or ${...}) when it has no
+# single quote, else in double quotes with \ and " escaped. A value with a line break, or with both
+# a single quote and "${" (which double quotes would expand), is refused.
+env_quote() {
+    case "$1" in
+        *"
+"*) return 1 ;;
+    esac
+
+    case "$1" in
+        *[!A-Za-z0-9_./:@+=,-]*) ;;
+        *)
+            printf '%s' "$1"
+            return 0
+            ;;
+    esac
+
+    case "$1" in
+        *"'"*) ;;
+        *)
+            printf "'%s'" "$1"
+            return 0
+            ;;
+    esac
+
+    case "$1" in
+        *\$\{*) return 1 ;;
+    esac
+
+    printf '"%s"' "$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
+}
+
+# env_unquote <value> -> a value as env_quote (or an editor) wrote it, without its quotes.
+env_unquote() {
+    case "$1" in
+        \'*\')
+            value="${1#\'}"
+            printf '%s' "${value%\'}"
+            ;;
+        \"*\")
+            value="${1#\"}"
+            printf '%s' "${value%\"}" | sed -e 's/\\\(.\)/\1/g'
+            ;;
+        *) printf '%s' "$1" ;;
+    esac
 }
 
 # set_env_value <key> <value> -> replaces KEY=... in ${ENV_FILE} (or appends
@@ -189,7 +365,7 @@ current_env_value() {
 # password, say) can never corrupt the substitution.
 set_env_value() {
     key="$1"
-    value="$2"
+    value=$(env_quote "$2") || fail_mutation "the value for ${key} has a line break, or both a single quote and \${, which ${ENV_FILE} cannot hold"
 
     # Written under umask 077 and given the final mode before it replaces the .env, so the secrets
     # are never world-readable, not even while the script waits at a prompt.
@@ -303,7 +479,7 @@ configure_env_file() {
         db_port=$(ask "Database port (DB_PORT)" "$(current_env_value DB_PORT 3306)")
         db_database=$(ask "Database name (DB_DATABASE)" "$(current_env_value DB_DATABASE lesta)")
         db_username=$(ask "Database username (DB_USERNAME)" "$(current_env_value DB_USERNAME lesta)")
-        db_password=$(ask "Database password (DB_PASSWORD)" "$(current_env_value DB_PASSWORD '')")
+        db_password=$(ask_secret "Database password (DB_PASSWORD)" "$(current_env_value DB_PASSWORD '')")
         set_env_value DB_CONNECTION mariadb
         set_env_value DB_HOST "${db_host}"
         set_env_value DB_PORT "${db_port}"
@@ -314,22 +490,22 @@ configure_env_file() {
 }
 
 install_dependencies() {
-    printf 'install-cp.sh: composer install --no-dev --optimize-autoloader\n'
-    composer install --no-dev --optimize-autoloader || fail_mutation "composer install failed"
+    printf 'install-cp.sh: composer install --no-dev --optimize-autoloader%s\n' "${BUILD_USER:+ (as ${BUILD_USER})}"
+    as_build_user composer install --no-dev --optimize-autoloader || fail_mutation "composer install failed"
 }
 
 # After ensure_app_key: the build runs "php artisan wayfinder:generate", which starts the
 # application and fails on a new host while APP_KEY is still empty.
 build_frontend() {
-    printf 'install-cp.sh: npm ci && npm run build\n'
-    npm ci || fail_mutation "npm ci failed"
-    npm run build || fail_mutation "npm run build failed"
+    printf 'install-cp.sh: npm ci && npm run build%s\n' "${BUILD_USER:+ (as ${BUILD_USER})}"
+    as_build_user npm ci || fail_mutation "npm ci failed"
+    as_build_user npm run build || fail_mutation "npm run build failed"
 }
 
 ensure_app_key() {
     if ! grep -q '^APP_KEY=base64:' "${ENV_FILE}" 2>/dev/null; then
         printf 'install-cp.sh: generating APP_KEY\n'
-        php artisan key:generate --force || fail_mutation "php artisan key:generate failed"
+        as_build_user php artisan key:generate --force || fail_mutation "php artisan key:generate failed"
     fi
 }
 
@@ -344,11 +520,11 @@ run_migrations() {
     fi
 
     printf 'install-cp.sh: php artisan migrate --force\n'
-    php artisan migrate --force || fail_mutation "php artisan migrate failed"
+    as_build_user php artisan migrate --force || fail_mutation "php artisan migrate failed"
 
     if [ "${do_seed}" = "yes" ]; then
         printf 'install-cp.sh: php artisan db:seed --force\n'
-        php artisan db:seed --force || fail_mutation "php artisan db:seed failed"
+        as_build_user php artisan db:seed --force || fail_mutation "php artisan db:seed failed"
     fi
 }
 
@@ -520,9 +696,9 @@ main() {
     preflight
     configure_env_file
     secure_env_file
+    give_checkout_to_build_user
     install_dependencies
     ensure_app_key
-    secure_env_file
     build_frontend
     run_migrations
     secure_env_file

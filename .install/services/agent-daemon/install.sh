@@ -109,6 +109,8 @@ CHANGES=""
 ERRORS=""
 NODE_UUID=""
 ENROLLMENT_TOKEN=""
+ENROLLMENT_TOKEN_FILE=""
+ENROLLMENT_TOKEN_ARGUMENT=0
 # The result public key the panel accepted at the last enrollment.
 RESULT_KEY_ENROLLED=/etc/lesta/applier/result-key.enrolled
 CONTROL_PLANE_URL=""
@@ -123,7 +125,7 @@ node_is_enrolled() {
 
 usage() {
     cat <<'USAGE' >&2
-Usage: [LESTA_ENROLLMENT_TOKEN=<token>] install.sh --dry-run|--apply|--version --node-uuid <uuid> --control-plane-url <url> [--yes] [--allow-downgrade] [--help]
+Usage: [LESTA_ENROLLMENT_TOKEN=<token>] install.sh --dry-run|--apply|--version --node-uuid <uuid> --control-plane-url <url> [--enrollment-token-file <file>|-] [--yes] [--allow-downgrade] [--help]
        install.sh --rekey-operation-keys <file> --yes
 
   --dry-run             Run preflight and report what would change. No mutation.
@@ -131,8 +133,11 @@ Usage: [LESTA_ENROLLMENT_TOKEN=<token>] install.sh --dry-run|--apply|--version -
   --version             Print installer version and exit.
   --node-uuid           The node's own uuid, matching the Node record created on the control plane.
   --control-plane-url   The base URL of the control plane, https only, e.g. https://panel.example.
-  --enrollment-token    Deprecated: any local user can read a command line while it runs. Pass the
-                        token in LESTA_ENROLLMENT_TOKEN instead.
+  --enrollment-token-file  Read the token from the first line of <file>, or of standard input
+                        with -. Takes precedence over LESTA_ENROLLMENT_TOKEN.
+  --enrollment-token    Deprecated: any local user can read a command line while it runs (ps).
+                        Still accepted, with a warning; pass the token in LESTA_ENROLLMENT_TOKEN
+                        or --enrollment-token-file instead.
 
   LESTA_ENROLLMENT_TOKEN  The one-time token issued by `php artisan lesta:nodes:issue-enrollment-token`
                           or the node's page in the panel. Needed to enroll; an enrolled node is
@@ -187,6 +192,12 @@ parse_args() {
             --enrollment-token)
                 [ "$#" -ge 2 ] || fail_invocation "--enrollment-token requires a value"
                 ENROLLMENT_TOKEN="$2"
+                ENROLLMENT_TOKEN_ARGUMENT=1
+                shift 2
+                ;;
+            --enrollment-token-file)
+                [ "$#" -ge 2 ] || fail_invocation "--enrollment-token-file requires a file, or - for standard input"
+                ENROLLMENT_TOKEN_FILE="$2"
                 shift 2
                 ;;
             --control-plane-url)
@@ -238,6 +249,34 @@ validate_node_uuid() {
     printf '%s' "${NODE_UUID}" | grep -Eq '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
 }
 
+# read_enrollment_token: the token from --enrollment-token-file (a file, or standard input with
+# -), else from LESTA_ENROLLMENT_TOKEN, neither of which other local users can see. The
+# --enrollment-token argument still works for existing automation, with a warning: it shows in
+# ps and /proc/<pid>/cmdline for as long as the installer runs (audit A-63).
+read_enrollment_token() {
+    if [ -n "${ENROLLMENT_TOKEN_FILE}" ]; then
+        [ "${ENROLLMENT_TOKEN_ARGUMENT}" -eq 0 ] || fail_invocation "give the token once: --enrollment-token-file or --enrollment-token, not both"
+
+        if [ "${ENROLLMENT_TOKEN_FILE}" = "-" ]; then
+            ENROLLMENT_TOKEN=$(head -n 1 | tr -d '[:space:]')
+        else
+            [ -f "${ENROLLMENT_TOKEN_FILE}" ] && [ -r "${ENROLLMENT_TOKEN_FILE}" ] \
+                || fail_invocation "--enrollment-token-file: ${ENROLLMENT_TOKEN_FILE} is not a readable file"
+            ENROLLMENT_TOKEN=$(head -n 1 -- "${ENROLLMENT_TOKEN_FILE}" | tr -d '[:space:]')
+        fi
+
+        [ -n "${ENROLLMENT_TOKEN}" ] || fail_invocation "--enrollment-token-file: no token in ${ENROLLMENT_TOKEN_FILE}"
+        return 0
+    fi
+
+    if [ "${ENROLLMENT_TOKEN_ARGUMENT}" -eq 1 ]; then
+        printf 'install.sh: warning: --enrollment-token is deprecated: any local user can read it from the process list while this runs. Use LESTA_ENROLLMENT_TOKEN or --enrollment-token-file.\n' >&2
+        return 0
+    fi
+
+    ENROLLMENT_TOKEN="${LESTA_ENROLLMENT_TOKEN:-}"
+}
+
 validate_args() {
     case "${MODE}" in
         version)
@@ -258,7 +297,7 @@ validate_args() {
         fail_invocation "--node-uuid is required and must be a valid uuid (got: '${NODE_UUID}')"
     fi
 
-    [ -n "${ENROLLMENT_TOKEN}" ] || ENROLLMENT_TOKEN="${LESTA_ENROLLMENT_TOKEN:-}"
+    read_enrollment_token
     # An enrolled node is upgraded without a token. Issuing one revokes the node's credential, so a
     # token given is always used to enroll again.
     if [ -z "${ENROLLMENT_TOKEN}" ] && ! node_is_enrolled; then

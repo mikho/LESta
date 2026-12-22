@@ -8,7 +8,7 @@ REPO=$(pwd)
 WORK=$(mktemp -d)
 trap 'rm -rf "${WORK}"' EXIT
 
-for fn in restrict_env_mode secure_env_file set_env_value; do
+for fn in restrict_env_mode secure_env_file env_quote set_env_value; do
     awk -v fn="${fn}" '$0 ~ "^" fn "\\(\\) \\{" {p=1} p{print} p&&/^\}/{exit}' "${REPO}/install-cp.sh" >> "${WORK}/fn.sh"
     grep -q "^${fn}() {" "${WORK}/fn.sh" || { echo "FAIL: ${fn} not found in install-cp.sh" >&2; exit 1; }
 done
@@ -45,5 +45,11 @@ chmod 0644 .env
 set_env_value APP_KEY "base64:secret"
 [ "$(mode .env)" = "640" ] || { echo "FAIL: .env mode after set_env_value is $(mode .env), want 640" >&2; exit 1; }
 grep -qx 'APP_KEY=base64:secret' .env || { echo "FAIL: set_env_value did not write the value" >&2; exit 1; }
+
+# A value with a space, # or quotes is quoted so the application reads it back whole (audit A-46).
+set_env_value DB_PASSWORD "it's a #secret"
+grep -qx 'DB_PASSWORD="it'"'"'s a #secret"' .env || { echo "FAIL: set_env_value did not quote the value: $(grep '^DB_PASSWORD=' .env)" >&2; exit 1; }
+set_env_value DB_PASSWORD 'p@ss word$1'
+grep -qx "DB_PASSWORD='p@ss word\$1'" .env || { echo "FAIL: set_env_value did not single-quote the value: $(grep '^DB_PASSWORD=' .env)" >&2; exit 1; }
 
 echo "ok: .env is 0640 and storage/ has no access for others"

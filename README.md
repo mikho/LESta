@@ -20,6 +20,8 @@ cd LESta
 
 Answer its prompts (application URL, database connection — or run this on the same node as `.install/services/mariadb/install.sh`, in the ADR's own default single-node deployment, and it picks up that installer's real generated credentials automatically instead of asking). Pass `--yes` to accept every default non-interactively (a repeat/scripted install), and `--seed`/`--no-seed` to control seeding directly instead of being asked. See `install-cp.sh --help` for details.
 
+The database password is read without echo and never shown as a default. Run as root, `install-cp.sh` runs `composer`, `npm` and `artisan` (and every package script they start) as the checkout's owner, never as root; a checkout root owns is refused unless `--build-user <user>` names an unprivileged user to give it to.
+
 Once it finishes and you've wired up the web server / queue worker / scheduler it prints instructions for, log in and continue with the in-app **Admin Guide** (`/docs/admin-guide`) to create your first hosting account, or the **Installation Guide** (`/docs/installation-guide`) to enroll your first node.
 
 ## Setting up a hosting node

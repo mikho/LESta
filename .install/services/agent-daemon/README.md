@@ -12,14 +12,15 @@ A required-once-per-node operational step, not tied to any single leaf capabilit
 
    The raw token is printed once and is not recoverable; issue a new one if it is lost.
 
-2. On the node, run this installer with the printed token:
+2. On the node, run this installer with the printed token, in the environment or in a file (never as an argument: any local user can read a command line while it runs):
 
    ```
-   .install/services/agent-daemon/install.sh --apply --yes \
+   LESTA_ENROLLMENT_TOKEN=<token> .install/services/agent-daemon/install.sh --apply --yes \
        --node-uuid <node_uuid> \
-       --enrollment-token <token> \
        --control-plane-url https://panel.example
    ```
+
+   or `--enrollment-token-file <file>` (the token on its first line; `-` reads standard input). The old `--enrollment-token <token>` argument still works but prints a deprecation warning.
 
    The installer exchanges the token for a long-lived node credential (a 0600, root:lesta-owned file at `/etc/lesta/agent/node-credential`), writes the daemon's own config file, and enables the `lesta-agent-daemon` systemd unit.
 
