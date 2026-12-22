@@ -113,10 +113,14 @@ class NodeController extends Controller
     {
         Gate::authorize('update', $node);
 
+        // A node admin grant holder sees neither the other delegates nor which customers the
+        // node's leftover system users belonged to: only a platform administrator does.
+        $canManageAdminGrants = $request->user()->hasPermission('nodes.update');
+
         $node->load([
             'capabilities',
             'provisioningOperations' => fn ($query) => $query->latest('issued_at')->limit(20),
-            'adminGrants.user',
+            ...($canManageAdminGrants ? ['adminGrants.user'] : []),
         ]);
 
         $orphanedIdentities = AccountNodeIdentity::query()
@@ -125,8 +129,8 @@ class NodeController extends Controller
             ->get();
 
         return Inertia::render('nodes/edit', [
-            'node' => $this->presentForEdit($node, $orphanedIdentities),
-            'canManageAdminGrants' => $request->user()->hasPermission('nodes.update'),
+            'node' => $this->presentForEdit($node, $orphanedIdentities, $canManageAdminGrants),
+            'canManageAdminGrants' => $canManageAdminGrants,
             'can' => [
                 'enroll' => $request->user()->can('enroll', $node),
                 'changeHostname' => $request->user()->can('changeHostname', $node),
@@ -378,9 +382,10 @@ class NodeController extends Controller
      * account-node identities, for the edit page.
      *
      * @param  Collection<int, AccountNodeIdentity>  $orphanedIdentities
+     * @param  bool  $showPeople  whether the delegates and the customers' account names are shown (nodes.update)
      * @return array<string, mixed>
      */
-    private function presentForEdit(Node $node, Collection $orphanedIdentities): array
+    private function presentForEdit(Node $node, Collection $orphanedIdentities, bool $showPeople): array
     {
         return [
             'uuid' => $node->uuid,
@@ -408,11 +413,11 @@ class NodeController extends Controller
                 ->map(fn (ProvisioningOperation $operation): array => $this->presentOperation($operation))
                 ->all(),
             'orphaned_identities' => $orphanedIdentities
-                ->map(fn (AccountNodeIdentity $identity): array => $this->presentOrphanedIdentity($identity))
+                ->map(fn (AccountNodeIdentity $identity): array => $this->presentOrphanedIdentity($identity, $showPeople))
                 ->all(),
-            'admin_grants' => $node->adminGrants
-                ->map(fn (NodeAdminGrant $grant): array => $this->presentAdminGrant($grant))
-                ->all(),
+            'admin_grants' => $showPeople
+                ? $node->adminGrants->map(fn (NodeAdminGrant $grant): array => $this->presentAdminGrant($grant))->all()
+                : [],
         ];
     }
 
@@ -526,13 +531,13 @@ class NodeController extends Controller
      *
      * @return array<string, mixed>
      */
-    private function presentOrphanedIdentity(AccountNodeIdentity $identity): array
+    private function presentOrphanedIdentity(AccountNodeIdentity $identity, bool $showAccountName): array
     {
         return [
             'uuid' => $identity->uuid,
             'system_username' => $identity->system_username,
             'account_id' => $identity->account_id,
-            'account_name' => $identity->account?->name,
+            'account_name' => $showAccountName ? $identity->account?->name : null,
             'created_at' => $identity->created_at?->toIso8601String(),
         ];
     }

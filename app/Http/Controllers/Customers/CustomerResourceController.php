@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Customers;
 
 use App\Enums\NodeCapabilityType;
 use App\Http\Controllers\Controller;
+use App\Models\AuditEvent;
 use App\Models\CronJob;
 use App\Models\DnsZone;
 use App\Models\MailDomain;
@@ -12,6 +13,7 @@ use App\Models\TenantDatabase;
 use App\Models\WebDomain;
 use Closure;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -22,8 +24,9 @@ use Inertia\Response;
  * admin view: operational facts, the resource's own sub-records, and its recent provisioning
  * operations with the reasons nodes reported. It deliberately shows no credentials (database and
  * mailbox passwords, keys), no operation payloads (they carry secrets), and no cron output or
- * mailbox contents. Gated by the same *.view_any permission as the list it is linked from, and
- * never offers an action: acting for a customer stays on the account page.
+ * mailbox contents, and a cron job's command only as its program (arguments can carry tokens).
+ * Gated by the same *.view_any permission as the list it is linked from, never offers an action
+ * (acting for a customer stays on the account page), and each view is written to the audit log.
  */
 class CustomerResourceController extends Controller
 {
@@ -35,7 +38,7 @@ class CustomerResourceController extends Controller
         'cron-jobs' => [CronJob::class, 'Cron jobs', 'cron-jobs.index'],
     ];
 
-    public function show(string $type, string $uuid): Response
+    public function show(Request $request, string $type, string $uuid): Response
     {
         abort_unless(array_key_exists($type, self::TYPES), 404);
 
@@ -50,6 +53,8 @@ class CustomerResourceController extends Controller
             'databases' => $this->presenting(TenantDatabase::class, $uuid, fn (TenantDatabase $r): array => $this->tenantDatabase($r)),
             'cron-jobs' => $this->presenting(CronJob::class, $uuid, fn (CronJob $r): array => $this->cronJob($r)),
         };
+
+        AuditEvent::record($resource, 'customer_resource.viewed', $request->user(), null, ['type' => $type]);
 
         return Inertia::render('customer-resources/show', [
             'resource' => [
@@ -210,10 +215,10 @@ class CustomerResourceController extends Controller
         $executions = $job->executions()->latest('started_at')->limit(20)->get();
 
         return [
-            'title' => $job->command,
+            'title' => $this->maskedCommand($job->command),
             'facts' => [
                 $this->fact('Schedule', implode(' ', [$job->minute, $job->hour, $job->day_of_month, $job->month, $job->day_of_week]), 'code'),
-                $this->fact('Command', $job->command, 'code'),
+                $this->fact('Command', $this->maskedCommand($job->command), 'code'),
             ],
             'tables' => [[
                 'title' => 'Recent runs (output is not shown)',
@@ -250,6 +255,22 @@ class CustomerResourceController extends Controller
             ])
             ->values()
             ->all();
+    }
+
+    /**
+     * A cron command as its program alone: its arguments, or a leading VAR=value, can hold a
+     * customer's tokens and passwords.
+     */
+    private function maskedCommand(string $command): string
+    {
+        $command = trim($command);
+        $program = (string) preg_replace('/\s.*/s', '', $command);
+
+        if (str_contains($program, '=')) {
+            return '(hidden)';
+        }
+
+        return $program === $command ? $program : $program.' … (arguments hidden)';
     }
 
     /**

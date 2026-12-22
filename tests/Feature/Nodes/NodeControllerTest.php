@@ -3,6 +3,7 @@
 use App\Actions\Provisioning\SignsOperationsForNode;
 use App\Enums\NodeEnrollmentStatus;
 use App\Models\Account;
+use App\Models\AccountNodeIdentity;
 use App\Models\Membership;
 use App\Models\Node;
 use App\Models\NodeAdminGrant;
@@ -139,14 +140,22 @@ test('a delegated node admin can reach the edit page for their own node, but can
     $node = Node::factory()->create();
     $delegatedAdmin = User::factory()->create();
     NodeAdminGrant::factory()->for($delegatedAdmin)->for($node)->create();
+    $delegatedAdmin->refresh(); // the grant started the two-factor grace period
+    $otherDelegate = NodeAdminGrant::factory()->for($node)->create()->user;
+    AccountNodeIdentity::factory()->for(Account::factory()->create(['name' => 'Private Customer AB']))->for($node)->create();
 
-    $this->actingAs($delegatedAdmin)
+    $response = $this->actingAs($delegatedAdmin)
         ->get(route('nodes.edit', $node))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('nodes/edit')
             ->where('canManageAdminGrants', false)
+            ->where('node.admin_grants', [])
+            ->has('node.orphaned_identities', 1)
+            ->where('node.orphaned_identities.0.account_name', null)
         );
+
+    expect($response->getContent())->not->toContain($otherDelegate->email)->not->toContain('Private Customer AB');
 });
 
 test('a delegated node admin sees only their own granted node on the index, never the full fleet', function () {
@@ -154,6 +163,7 @@ test('a delegated node admin sees only their own granted node on the index, neve
     Node::factory()->create(['name' => 'other-node']);
     $delegatedAdmin = User::factory()->create();
     NodeAdminGrant::factory()->for($delegatedAdmin)->for($node)->create();
+    $delegatedAdmin->refresh(); // the grant started the two-factor grace period
 
     $this->actingAs($delegatedAdmin)
         ->get(route('nodes.index'))
@@ -170,6 +180,7 @@ test('a delegated node admin searching the index still sees only their own node'
     Node::factory()->create(['name' => 'other-node', 'hostname' => 'node-two.example.com']);
     $delegatedAdmin = User::factory()->create();
     NodeAdminGrant::factory()->for($delegatedAdmin)->for($node)->create();
+    $delegatedAdmin->refresh(); // the grant started the two-factor grace period
 
     $this->actingAs($delegatedAdmin)
         ->get(route('nodes.index', ['search' => 'node']))
@@ -367,6 +378,7 @@ test('the edit page shows the disks and packages the node last reported', functi
     ]);
     $delegatedAdmin = User::factory()->create();
     NodeAdminGrant::factory()->for($delegatedAdmin)->for($node)->create();
+    $delegatedAdmin->refresh(); // the grant started the two-factor grace period
 
     $this->actingAs($delegatedAdmin)
         ->get(route('nodes.edit', $node))
@@ -382,6 +394,7 @@ test('the edit page says when the operation signer does not answer', function ()
     $node = Node::factory()->create();
     $delegatedAdmin = User::factory()->create();
     NodeAdminGrant::factory()->for($delegatedAdmin)->for($node)->create();
+    $delegatedAdmin->refresh(); // the grant started the two-factor grace period
 
     $this->actingAs($delegatedAdmin)
         ->get(route('nodes.edit', $node))
@@ -398,6 +411,7 @@ test('a delegated node admin cannot issue an enrollment token, change the hostna
     $node = Node::factory()->create(['hostname' => 'node.example.com', 'suspended_at' => now()]);
     $delegatedAdmin = User::factory()->create();
     NodeAdminGrant::factory()->for($delegatedAdmin)->for($node)->create();
+    $delegatedAdmin->refresh(); // the grant started the two-factor grace period
 
     $this->actingAs($delegatedAdmin)->post(route('nodes.enrollment-token', $node))->assertForbidden();
     $this->actingAs($delegatedAdmin)->post(route('nodes.unsuspend', $node))->assertForbidden();

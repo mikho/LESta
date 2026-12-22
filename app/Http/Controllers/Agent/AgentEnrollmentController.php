@@ -82,6 +82,11 @@ class AgentEnrollmentController extends Controller
                 $node->forceFill(['hostname' => $validated['hostname']])->save();
             }
 
+            AuditEvent::record($node, 'node.enrolled', null, null, [
+                'protocol_version' => $validated['protocol_version'],
+                'agent_version' => $validated['agent_version'],
+            ]);
+
             return $credential;
         });
 

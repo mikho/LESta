@@ -2,6 +2,7 @@
 
 use App\Enums\ProvisioningStatus;
 use App\Models\Account;
+use App\Models\AuditEvent;
 use App\Models\CronJob;
 use App\Models\CronJobExecution;
 use App\Models\DnsRecord;
@@ -140,4 +141,20 @@ test('a mail scanner the node does not have is shown as not available, not as on
             ->where('resource.facts', fn ($facts) => collect($facts)->contains(fn ($fact) => $fact['label'] === 'Antivirus' && $fact['value'] === 'Not available on this server')
                 && collect($facts)->contains(fn ($fact) => $fact['label'] === 'Antispam' && $fact['value'] === 'On'))
         );
+});
+
+test('each view is audited and a cron command shows its program only', function () {
+    $admin = Membership::factory()->providerAdmin()->create()->user;
+    $job = customerResource(CronJob::class);
+    $job->forceFill(['command' => '/usr/bin/curl -s https://example.com/hook?token=secret-cron-token'])->save();
+
+    $response = $this->actingAs($admin)->get(route('customer-resources.show', ['cron-jobs', $job->uuid]))
+        ->assertInertia(fn (Assert $page) => $page->where('resource.title', '/usr/bin/curl … (arguments hidden)'));
+
+    expect($response->getContent())->not->toContain('secret-cron-token');
+
+    $event = AuditEvent::query()->where('action', 'customer_resource.viewed')->sole();
+    expect($event->actor_id)->toBe($admin->id)
+        ->and($event->account_id)->toBe($job->account_id)
+        ->and($event->metadata)->toBe(['type' => 'cron-jobs']);
 });

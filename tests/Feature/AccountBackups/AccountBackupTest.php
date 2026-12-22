@@ -307,7 +307,8 @@ test('an owner turns on a daily schedule, which is set for the account night slo
     $this->actingAs($owner)->put(route('account-backups.schedule'), ['frequency' => 'off'])->assertSessionHasNoErrors();
 
     expect($schedule->fresh()->frequency)->toBe('off')
-        ->and($schedule->fresh()->next_run_at)->toBeNull();
+        ->and($schedule->fresh()->next_run_at)->toBeNull()
+        ->and(AuditEvent::query()->where('action', 'backup_schedule.updated')->where('account_id', $account->id)->orderBy('id')->pluck('metadata')->pluck('frequency')->all())->toBe(['daily', 'off']);
 });
 
 test('a schedule needs a valid frequency and parts, and only an owner can set it', function () {

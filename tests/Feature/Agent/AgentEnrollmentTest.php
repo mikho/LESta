@@ -28,7 +28,8 @@ test('a valid enrollment token exchanges for a node credential', function () {
     expect($node->enrollment_status)->toBe(NodeEnrollmentStatus::Enrolled)
         ->and($node->node_credential_hash)->not->toBeNull()
         ->and($node->enrollment_token_hash)->toBeNull()
-        ->and(hash('sha256', $response->json('node_credential')))->toBe($node->node_credential_hash);
+        ->and(hash('sha256', $response->json('node_credential')))->toBe($node->node_credential_hash)
+        ->and(AuditEvent::query()->where('action', 'node.enrolled')->where('auditable_id', $node->id)->sole()->metadata)->toBe(['protocol_version' => '1', 'agent_version' => '1.0.0']);
 });
 
 test('an expired enrollment token is rejected', function () {
