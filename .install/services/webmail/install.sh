@@ -760,11 +760,16 @@ CONFIG
 apply_roundcube_permissions() {
     local dir
 
-    chown -R root:lesta-webmail "${DEPLOY_DIR}" \
+    # temp/ and logs/ belong to the pool user (set at the end): root never acts by name inside
+    # them, where that user could swap a file for a link (audit A-03, 2026-12-17).
+    find "${DEPLOY_DIR}" \( -path "${DEPLOY_DIR}/temp" -o -path "${DEPLOY_DIR}/logs" \) -prune \
+        -o -exec chown -h root:lesta-webmail {} + \
         || fail_step "${EXIT_MUTATION_FAILURE}" chown_failed "${DEPLOY_DIR}" "failed to chown ${DEPLOY_DIR} to root:lesta-webmail"
-    find "${DEPLOY_DIR}" -type d -exec chmod 0750 {} + \
+    find "${DEPLOY_DIR}" \( -path "${DEPLOY_DIR}/temp" -o -path "${DEPLOY_DIR}/logs" \) -prune \
+        -o -type d -exec chmod 0750 {} + \
         || fail_step "${EXIT_MUTATION_FAILURE}" chmod_failed "${DEPLOY_DIR}" "failed to chmod directories under ${DEPLOY_DIR}"
-    find "${DEPLOY_DIR}" -type f -exec chmod 0640 {} + \
+    find "${DEPLOY_DIR}" \( -path "${DEPLOY_DIR}/temp" -o -path "${DEPLOY_DIR}/logs" \) -prune \
+        -o -type f -exec chmod 0640 {} + \
         || fail_step "${EXIT_MUTATION_FAILURE}" chmod_failed "${DEPLOY_DIR}" "failed to chmod files under ${DEPLOY_DIR}"
 
     chmod 0751 "${DEPLOY_DIR}" \
@@ -777,8 +782,6 @@ apply_roundcube_permissions() {
     for dir in "${DEPLOY_DIR}/temp" "${DEPLOY_DIR}/logs"; do
         install -d -m 0750 -o lesta-webmail -g lesta-webmail "${dir}" \
             || fail_step "${EXIT_MUTATION_FAILURE}" mkdir_failed "${dir}" "failed to create ${dir}"
-        chown -R lesta-webmail:lesta-webmail "${dir}" \
-            || fail_step "${EXIT_MUTATION_FAILURE}" chown_failed "${dir}" "failed to chown ${dir} to lesta-webmail"
     done
 
     add_change "${WEBMAIL_CAPABILITY}" ensured "${DEPLOY_DIR}" "ownership root:lesta-webmail (dirs 0750, files 0640); ${DEPLOY_DIR} 0751 and public_html/ world-readable for nginx; temp/ and logs/ owned lesta-webmail 0750"

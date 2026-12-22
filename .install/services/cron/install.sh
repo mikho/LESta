@@ -638,10 +638,10 @@ cron_ensure_existing_execution_dirs() {
         add_change "${SCHEDULER_CRON_CAPABILITY}" ensured "${CRON_STATE_ROOT}/executions/${account}" "execution log directory present, mode 0750 ${account}:lesta"
     done
 
-    # Logs an earlier version wrote 0640 in the job user's own group, which the daemon cannot read.
-    if [ -d "${CRON_STATE_ROOT}/executions" ]; then
-        find "${CRON_STATE_ROOT}/executions" -mindepth 2 -maxdepth 2 -type f -name '*.log' -exec chmod 0644 {} + 2>/dev/null || true
-    fi
+    # No chmod or chown inside executions/<account>: the account owns that folder, and root
+    # acting there by name follows a link the tenant swapped in (audit A-03, 2026-12-17: a
+    # chmod 0644 over its *.log files exposed /etc/lesta/mariadb-tenant-admin.cnf). Logs an
+    # earlier version wrote 0640 stay unreadable to the daemon; the next run writes a new one.
 }
 
 bootstrap_node_health() {

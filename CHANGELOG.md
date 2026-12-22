@@ -2,6 +2,23 @@
 
 Notable changes for people who run LESta. The agent version is the one `lesta-agent version` prints. Older history is in the git log.
 
+## Unreleased (agent 1.0.105 rebuilt, 2026-12-22)
+
+Fixes from the security audit of 2026-12-17.
+
+### Upgrading
+
+1. Update the panel as usual.
+2. On every node, run the installer of each service the node has, as in step 2 of 1.0.105. The firewall, cron and webmail changes are in the installers.
+3. Run `php artisan lesta:nodes:resync-web-domains --node <node>` for each web node, so every account's domains folder is closed (A-02) at once rather than at its next change.
+
+### Security
+
+- **Tenants can no longer read each other's websites (audit A-02).** Every site's files were readable by every local user. A tenant's cron job could read another tenant's `wp-config.php` or `.env` and take over its database. Each account's `domains` folder is now owned by root with mode 0750, and an access list lets in only the account itself (its PHP, SFTP and cron) and the web server, which may pass through but not list it. The node's file system must support access lists (ext4 and XFS do by default).
+- **The cron installer no longer changes file modes inside tenant folders (audit A-03).** On every run it set mode 0644 on the files in each account's cron log folder, by name, as root. A tenant could swap a log file for a link to a root-only file, such as the tenant database administrator's password file, and have it made readable. That step is removed. The webmail installer no longer works inside Roundcube's `temp` and `logs` folders, which the webmail user writes.
+- **Apache's backend port is closed to tenants (audit A-14).** On a node with nginx in front of Apache, Apache listens on `127.0.0.1:8080` without the protected folders, IP rules and WAF, which live in nginx. A tenant's script could ask it directly. The firewall now lets only root and the web server user connect to that port.
+- **Firewall baseline (audit A-36).** Tenants can no longer send mail directly to other servers on port 25; their mail goes through Exim, which with root and the panel user may still connect out on that port. SSH is open on the port sshd really uses, as well as on 22. More than 30 new SSH connections a minute from one address are dropped. If the rule set fails to load at boot, a minimal one (SSH only) is loaded and the firewall unit is shown as failed, where before the node ran with no rules.
+
 ## Agent 1.0.105 (2026-12-15)
 
 The agent's structure, from the December 2026 security audit.

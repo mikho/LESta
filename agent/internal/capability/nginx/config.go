@@ -34,6 +34,12 @@ type Config struct {
 	// are.
 	LogOwner string
 	LogGroup string
+	// DocrootWebUser is the user the web servers read docroots as. When set,
+	// ensureDocroot closes the account's domains folder to everyone but root,
+	// the account and this user (a POSIX ACL; see docroot.go). Production:
+	// www-data, which nginx and Apache both run as. Empty (tests): the folder
+	// keeps the modes MkdirAll gives it.
+	DocrootWebUser string
 	// WafLogDir holds each resource's ModSecurity audit log, removed with
 	// the domain. Production: /var/log/lesta/waf. Empty: nothing to remove.
 	WafLogDir string

@@ -374,14 +374,15 @@ func dispatchDirect(ctx context.Context, op protocol.OperationEnvelope) (protoco
 // by parameterizing the binary itself.
 func nginxProductionConfig() nginx.Config {
 	return nginx.Config{
-		LiveDir:       "/etc/nginx/lesta.d",
-		AuthDir:       "/etc/lesta/nginx-auth",
-		LogOwner:      "www-data",
-		LogGroup:      "lesta",
-		WafLogDir:     "/var/log/lesta/waf",
-		StateRoot:     "/var/lib/lesta/nginx",
-		NginxConfPath: "/etc/nginx/nginx.conf",
-		NginxBinary:   "nginx",
+		LiveDir:        "/etc/nginx/lesta.d",
+		AuthDir:        "/etc/lesta/nginx-auth",
+		LogOwner:       "www-data",
+		DocrootWebUser: "www-data",
+		LogGroup:       "lesta",
+		WafLogDir:      "/var/log/lesta/waf",
+		StateRoot:      "/var/lib/lesta/nginx",
+		NginxConfPath:  "/etc/nginx/nginx.conf",
+		NginxBinary:    "nginx",
 		// The real lesta-agent-daemon systemd unit runs as the
 		// unprivileged lesta-agent user, confirmed directly deploying to
 		// a real node: nginx -t/-s reload both refuse to open any real,

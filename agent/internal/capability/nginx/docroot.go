@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 
+	"github.com/mikho/LESta/agent/internal/posixacl"
 	"github.com/mikho/LESta/agent/internal/validate"
 )
 
@@ -24,16 +25,16 @@ var docrootUsernamePattern = validate.AccountUsernamePattern
 
 // ensureDocroot creates resourceID's own per-domain docroot directory
 // (Config.AccountsRoot/username/domains/resourceID/public) if it does not
-// already exist, owned by username's own uid/gid, mode 0755 -- unlike
-// identity's own "public" directory (0750, group-readable only, built for
-// a single flat account-wide webroot predating this capability), this one
-// is deliberately world-readable: it is a real web document root nginx
-// itself serves to anyone who asks over HTTP, so restricting read access
-// beyond that boundary buys no real confidentiality, while world-readable
-// (never world-writable) still keeps content changes themselves
-// exclusively up to this account's own SFTP session. Idempotent: safe to
-// call on every create/update, including a re-run against a domain that
-// already has one.
+// already exist, owned by username's own uid/gid, mode 0755, so the web
+// server reads it through the "other" bits. What keeps other tenants out is
+// the account's domains folder above it: root's, 0750, with an ACL that lets
+// the account (its PHP pool, SFTP and cron) read and pass it and the web
+// server pass it, and nobody else (audit A-02, 2026-12-17: the docroots were
+// world-readable, and PHP source such as wp-config.php is executed, never
+// served, so another tenant's cron job read its database password). The
+// ACL is set on every call, so a resync closes folders made before.
+// Idempotent: safe to call on every create/update, including a re-run against
+// a domain that already has one.
 func ensureDocroot(cfg Config, username, resourceID string) error {
 	u, err := user.Lookup(username)
 	if err != nil {
@@ -67,6 +68,10 @@ func ensureDocroot(cfg Config, username, resourceID string) error {
 		return fmt.Errorf("setting ownership on docroot %s: %w", docroot, err)
 	}
 
+	if err := closeDomainsFolder(cfg, filepath.Join(cfg.AccountsRoot, username, "domains"), uint32(uid)); err != nil {
+		return err
+	}
+
 	// The site's own temp folder, beside the docroot and never served: its PHP
 	// pool keeps uploads, sessions and temp files here and not in the shared
 	// /tmp, where another tenant could place a script for this pool to run
@@ -87,6 +92,41 @@ func ensureDocroot(cfg Config, username, resourceID string) error {
 	}
 
 	return nil
+}
+
+// closeDomainsFolder makes an account's domains folder root:root 0750 with the
+// ACL u::rwx, u:<account>:r-x, u:<web user>:--x, g::---, o::---. Nothing
+// happens without Config.DocrootWebUser.
+func closeDomainsFolder(cfg Config, domains string, accountUID uint32) error {
+	if cfg.DocrootWebUser == "" {
+		return nil
+	}
+
+	web, err := user.Lookup(cfg.DocrootWebUser)
+	if err != nil {
+		return fmt.Errorf("looking up web server user %s: %w", cfg.DocrootWebUser, err)
+	}
+
+	webUID, err := strconv.ParseUint(web.Uid, 10, 32)
+	if err != nil {
+		return fmt.Errorf("parsing uid %q for %s: %w", web.Uid, cfg.DocrootWebUser, err)
+	}
+
+	if err := os.Lchown(domains, 0, 0); err != nil {
+		return fmt.Errorf("setting ownership on %s: %w", domains, err)
+	}
+
+	if err := os.Chmod(domains, 0o750); err != nil {
+		return fmt.Errorf("setting permissions on %s: %w", domains, err)
+	}
+
+	return posixacl.Set(domains, posixacl.ACL{
+		Owner: posixacl.Read | posixacl.Write | posixacl.Execute,
+		Users: []posixacl.UserEntry{
+			{UID: accountUID, Perm: posixacl.Read | posixacl.Execute},
+			{UID: uint32(webUID), Perm: posixacl.Execute},
+		},
+	})
 }
 
 // EnsureDocrootPrivileged exposes ensureDocrootPrivileged to web.apache.v1,
