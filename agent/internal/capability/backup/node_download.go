@@ -30,6 +30,10 @@ func (c *BackupCapability) applyNodeDownload(ctx context.Context, op protocol.Op
 		return c.rejected(op, "invalid_upload_url", "the upload address is not a one-time backup upload address", "upload_url")
 	}
 
+	if !c.cfg.onControlPlane(target) {
+		return c.rejected(op, "invalid_upload_url", c.cfg.notOnControlPlane(target), "upload_url")
+	}
+
 	plain, closeArtifact, err := readableNodeArtifact(artifact, *payload.EncryptionKey, maxNodeArchiveBytes)
 	if errors.Is(err, os.ErrNotExist) {
 		return c.rejected(op, "artifact_not_found", "no artifact exists at the given path", "artifact_path")

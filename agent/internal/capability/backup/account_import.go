@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -73,6 +74,10 @@ func fetchImport(ctx context.Context, cfg Config, req accountRequest, tmp io.Wri
 		target, err := url.Parse(req.SourceURL)
 		if err != nil || target.Scheme != "https" || target.Host == "" || target.RawQuery != "" || !importPathPattern.MatchString(target.Path) {
 			return errors.New("the source address is not a one-time backup import address")
+		}
+
+		if !cfg.onControlPlane(target) {
+			return errors.New(cfg.notOnControlPlane(target))
 		}
 
 		httpReq, err = http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
@@ -152,8 +157,11 @@ func fetchImport(ctx context.Context, cfg Config, req accountRequest, tmp io.Wri
 
 // validateImport reads the whole tar.gz and returns what it holds. The first
 // entry must be the manifest, naming this account; every other entry must have a
-// name a restore would accept.
-func validateImport(r io.Reader, username string) (archiveReport, error) {
+// name a restore would accept. It refuses an archive of more than
+// maxArchiveEntries entries, one that expands to more than
+// maxImportExpandedBytes, and one with a Dovecot index file in its mail part
+// (a backup never holds one, see isMailCacheFile).
+func validateImport(ctx context.Context, r io.Reader, username string) (archiveReport, error) {
 	report := archiveReport{Parts: map[string]partReport{}}
 
 	gz, err := gzip.NewReader(r)
@@ -184,7 +192,13 @@ func validateImport(r io.Reader, username string) (archiveReport, error) {
 
 	var expanded int64
 
+	entries := 1
+
 	for {
+		if err := ctx.Err(); err != nil {
+			return report, err
+		}
+
 		header, err = tr.Next()
 		if errors.Is(err, io.EOF) {
 			break
@@ -194,9 +208,17 @@ func validateImport(r io.Reader, username string) (archiveReport, error) {
 			return report, fmt.Errorf("the archive is damaged: %w", err)
 		}
 
-		part, _, _, ok := splitEntryName(header.Name)
+		if entries++; entries > maxArchiveEntries {
+			return report, fmt.Errorf("the archive holds more than %d entries", maxArchiveEntries)
+		}
+
+		part, _, rel, ok := splitEntryName(header.Name)
 		if !ok || part == "" {
 			return report, errors.New("the archive holds an entry with an unsafe name")
+		}
+
+		if part == partMail && rel != "" && isMailCacheFile(path.Base(rel)) {
+			return report, errors.New("the archive holds a Dovecot index file in its mail part, which a backup never contains")
 		}
 
 		switch header.Typeflag {
@@ -264,7 +286,7 @@ func applyAccountImport(ctx context.Context, cfg Config, req accountRequest, art
 		return accountError("import_failed", err.Error())
 	}
 
-	report, err := validateImport(tmp, req.Account.Username)
+	report, err := validateImport(ctx, tmp, req.Account.Username)
 	if err != nil {
 		return accountError("import_invalid", err.Error())
 	}

@@ -22,7 +22,9 @@ func plainBackupOf(t *testing.T, h *accountHarness, parts ...string) []byte {
 	t.Helper()
 
 	panel := newFakePanel(t)
-	capability := backup.New(h.cfg)
+	cfg := h.cfg
+	cfg.ControlPlaneURL = panel.server.URL
+	capability := backup.New(cfg)
 	key := newTestEncryptionKey()
 	resourceID := newTestUUID()
 
@@ -95,6 +97,7 @@ func TestAccountImportFromTheControlPlaneThenRestore(t *testing.T) {
 	plain := plainBackupOf(t, h, "files", "databases")
 
 	sourceURL := serveImport(t, plain)
+	h.cfg.ControlPlaneURL = sourceURL
 	capability := backup.New(h.cfg)
 	ctx := context.Background()
 	key := newTestEncryptionKey()
@@ -147,11 +150,15 @@ func TestAccountImportRefusesFilesThatAreNotThisAccountsBackup(t *testing.T) {
 		"unsafe name":       tarGz(t, map[string]string{"manifest.json": manifest(h.username), "files/x/../../etc/passwd": "x"}, []string{"manifest.json", "files/x/../../etc/passwd"}),
 		"nothing in it":     tarGz(t, map[string]string{"manifest.json": manifest(h.username)}, []string{"manifest.json"}),
 		"bad manifest":      tarGz(t, map[string]string{"manifest.json": "{}"}, []string{"manifest.json"}),
+		// A backup leaves Dovecot's index files out; Dovecot would read one as its own (audit A-13).
+		"a dovecot index":      tarGz(t, map[string]string{"manifest.json": manifest(h.username), "mail/example.com/alice/dovecot.index": "x"}, []string{"manifest.json", "mail/example.com/alice/dovecot.index"}),
+		"a dovecot list index": tarGz(t, map[string]string{"manifest.json": manifest(h.username), "mail/example.com/alice/.Sent/dovecot.list.index.log": "x"}, []string{"manifest.json", "mail/example.com/alice/.Sent/dovecot.list.index.log"}),
 	}
 
 	for name, body := range cases {
 		resourceID := newTestUUID()
 		sourceURL := serveImport(t, body)
+		h.cfg.ControlPlaneURL = sourceURL
 		capability := backup.New(h.cfg)
 
 		result, err := capability.Apply(context.Background(), newOp(protocol.OperationCreate, resourceID, newTestUUID(), map[string]any{
@@ -163,6 +170,61 @@ func TestAccountImportRefusesFilesThatAreNotThisAccountsBackup(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(h.cfg.ArtifactsRoot, "accounts", h.username, resourceID+".acct.enc")); err == nil {
 			t.Errorf("%s: nothing may be kept for a refused file", name)
 		}
+	}
+}
+
+// TestAccountImportRefusesAnArchiveOfTooManyEntries is audit A-13: an import counts entries, so a
+// file of millions of empty entries cannot run a restore for hours or fill the mail root's inodes.
+func TestAccountImportRefusesAnArchiveOfTooManyEntries(t *testing.T) {
+	h := newAccountHarness(t)
+	defer backup.SetMaxArchiveEntriesForTest(4)()
+
+	manifest := `{"version":1,"username":"` + h.username + `","parts":["files"],"created":"2026-10-09T00:00:00Z"}`
+	files := map[string]string{"manifest.json": manifest}
+	order := []string{"manifest.json"}
+
+	for _, name := range []string{"a", "b", "c", "d"} {
+		files["files/x/"+name] = name
+		order = append(order, "files/x/"+name)
+	}
+
+	resourceID := newTestUUID()
+	sourceURL := serveImport(t, tarGz(t, files, order))
+	h.cfg.ControlPlaneURL = sourceURL
+	capability := backup.New(h.cfg)
+
+	result, err := capability.Apply(context.Background(), newOp(protocol.OperationCreate, resourceID, newTestUUID(), map[string]any{
+		"encryption_key": newTestEncryptionKey(), "account": h.account("files"), "source_url": sourceURL, "source_token": importToken,
+	}))
+	requireStatus(t, "too many entries", result, err, protocol.StatusFailed)
+	requireErrorCode(t, "too many entries", result, "import_invalid")
+
+	if !strings.Contains(result.Errors[0].Message, "more than 4 entries") {
+		t.Errorf("got %q, want the entry cap", result.Errors[0].Message)
+	}
+}
+
+// TestAccountImportFetchesOnlyFromTheControlPlane is audit A-31: an import address on another host
+// or port is refused before the node connects to it, so the token is never sent there.
+func TestAccountImportFetchesOnlyFromTheControlPlane(t *testing.T) {
+	h := newAccountHarness(t)
+
+	var fetched bool
+	elsewhere := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fetched = true }))
+	t.Cleanup(elsewhere.Close)
+
+	panel := newFakePanel(t)
+	h.cfg.ControlPlaneURL = panel.server.URL
+	capability := backup.New(h.cfg)
+
+	result, err := capability.Apply(context.Background(), newOp(protocol.OperationCreate, newTestUUID(), newTestUUID(), map[string]any{
+		"encryption_key": newTestEncryptionKey(), "account": h.account("files"), "source_url": elsewhere.URL + "/agent/v1/account-backup-imports", "source_token": importToken,
+	}))
+	requireStatus(t, "another host", result, err, protocol.StatusFailed)
+	requireErrorCode(t, "another host", result, "import_fetch_failed")
+
+	if fetched {
+		t.Error("the import connected to a host that is not the control plane")
 	}
 }
 
@@ -193,6 +255,7 @@ func TestAccountImportRefusesPlainHTTPAndRedirects(t *testing.T) {
 
 	client := redirector.Client()
 	h.cfg.UploadClient = client
+	h.cfg.ControlPlaneURL = redirector.URL
 	capability := backup.New(h.cfg)
 
 	for name, sourceURL := range map[string]string{
@@ -249,6 +312,7 @@ func TestAccountImportFromTheAccountsOwnStorage(t *testing.T) {
 func TestAccountDownloadAndImportStillAcceptAnAddressWithTheTokenInItsPath(t *testing.T) {
 	h := newAccountHarness(t)
 	panel := newFakePanel(t)
+	h.cfg.ControlPlaneURL = panel.server.URL
 	capability := backup.New(h.cfg)
 	ctx := context.Background()
 	key := newTestEncryptionKey()

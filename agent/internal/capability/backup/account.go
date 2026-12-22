@@ -42,8 +42,29 @@ var (
 	accountUsernamePattern = validate.AccountUsernamePattern
 	accountResourcePattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 	accountDomainPattern   = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`)
-	accountDatabasePattern = regexp.MustCompile(`^[A-Za-z0-9_]{1,64}$`)
+	// accountDatabasePattern is the mariadb capability's identifierPattern with the account id
+	// captured: the panel names a tenant database lesta_<account id>_<label>
+	// (CreateTenantDatabase), and the label starts with a letter, so the id is unambiguous.
+	accountDatabasePattern = regexp.MustCompile(`^lesta_([0-9]+)_[a-z][a-z0-9_]{0,32}$`)
+	// accountNumberPattern takes the account id out of the account's Linux user, lesta-t<id>.
+	accountNumberPattern = regexp.MustCompile(`^lesta-t([0-9]{1,12})$`)
 )
+
+// accountNumbersForTesting gives a test user (see validate.AllowAccountUsernameForTesting) an
+// account id, so its databases can be checked the way an account's are. Only tests set it.
+var accountNumbersForTesting = map[string]string{}
+
+// accountNumber returns the account id in username ("42" for lesta-t42). ok is false for a
+// name that carries none.
+func accountNumber(username string) (string, bool) {
+	if m := accountNumberPattern.FindStringSubmatch(username); m != nil {
+		return m[1], true
+	}
+
+	n, ok := accountNumbersForTesting[username]
+
+	return n, ok
+}
 
 const (
 	maxAccountItems = 200
@@ -92,9 +113,20 @@ func validateAccountPayload(a *AccountPayload) error {
 		}
 	}
 
+	// A database must be one of this account's own: lesta_<id>_<label> with the id of the
+	// account's user. The name alone is all the node has to go on (it keeps no record of which
+	// account owns a database), and a signed payload naming mysql or another account's database
+	// would otherwise back it up into, or restore it from, this account's archive (audit A-12).
+	number, hasNumber := accountNumber(a.Username)
+
 	for _, db := range a.Databases {
-		if !accountDatabasePattern.MatchString(db) {
-			return fail("databases", "a database name has characters other than letters, numbers and underscores")
+		m := accountDatabasePattern.FindStringSubmatch(db)
+		if m == nil {
+			return fail("databases", "a database name must have the form lesta_<account id>_<label>")
+		}
+
+		if !hasNumber || m[1] != number {
+			return fail("databases", fmt.Sprintf("database %s does not belong to account %s", db, a.Username))
 		}
 	}
 
@@ -407,7 +439,7 @@ func applyAccountRestore(ctx context.Context, cfg Config, req accountRequest, ar
 		return loadDatabase(ctx, cfg, socket, name, sql)
 	}
 
-	report, err := restoreAccountArchive(f, req.EncryptionKey, target)
+	report, err := restoreAccountArchive(ctx, f, req.EncryptionKey, target)
 	if err != nil {
 		return accountError("restore_failed", err.Error())
 	}
@@ -719,6 +751,10 @@ func applyAccountDownload(ctx context.Context, cfg Config, req accountRequest, a
 	target, err := url.Parse(req.UploadURL)
 	if err != nil || target.Scheme != "https" || target.Host == "" || target.RawQuery != "" || !uploadPathPattern.MatchString(target.Path) {
 		return accountError("invalid_upload_url", "the upload address is not a one-time backup upload address")
+	}
+
+	if !cfg.onControlPlane(target) {
+		return accountError("invalid_upload_url", cfg.notOnControlPlane(target))
 	}
 
 	f, err := os.OpenFile(artifact, os.O_RDONLY|syscall.O_NOFOLLOW, 0)

@@ -861,6 +861,9 @@ func backupProductionConfig() backup.Config {
 		// A storage endpoint on a private address is only allowed when an
 		// administrator has opted in (see backup.Config.AllowPrivateStorage).
 		AllowPrivateStorage: fileExists("/etc/lesta/backup-allow-private-storage"),
+		// A download's upload address and an import's source address must be on the panel
+		// this node enrolled with (daemon-config.json), whatever host a payload names.
+		ControlPlaneURL: backupControlPlaneURL(),
 		// The real lesta-agent-daemon systemd unit runs as the
 		// unprivileged lesta-agent user, confirmed directly
 		// deploying to a real node: dumpSocket's/restoreSocket's own
@@ -1122,6 +1125,15 @@ func readDaemonConfig(path string) (controlPlaneURL, nodeUUID, protocolVersion s
 	}
 
 	return parsed.ControlPlaneURL, parsed.NodeUUID, protocolVersion, heartbeatSeconds
+}
+
+// backupControlPlaneURL is the panel address from daemon-config.json, read the way the daemon
+// reads it; empty when the file is missing, which makes the backup capability refuse every upload
+// and import address.
+func backupControlPlaneURL() string {
+	controlPlaneURL, _, _, _ := readDaemonConfig(daemonConfigPath)
+
+	return controlPlaneURL
 }
 
 // fileExists reports whether path exists.

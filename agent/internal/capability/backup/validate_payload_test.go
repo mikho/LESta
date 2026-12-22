@@ -3,6 +3,7 @@ package backup
 import (
 	"encoding/json"
 	"errors"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -36,7 +37,7 @@ func validateBody(base map[string]any, changes map[string]any) json.RawMessage {
 }
 
 func validateAccount(changes map[string]any) map[string]any {
-	account := map[string]any{"username": "lesta-t42", "web_resources": []string{validateResourceID}, "mail_domains": []string{"example.com"}, "databases": []string{"t42_wp"}, "parts": []string{"files", "databases", "mail"}}
+	account := map[string]any{"username": "lesta-t42", "web_resources": []string{validateResourceID}, "mail_domains": []string{"example.com"}, "databases": []string{"lesta_42_wp"}, "parts": []string{"files", "databases", "mail"}}
 	for k, v := range changes {
 		account[k] = v
 	}
@@ -97,6 +98,13 @@ func TestValidatePayloadRefusesHostilePayloadsWithApplysCode(t *testing.T) {
 		"username dot dot":        {protocol.OperationCreate, accountCreate, map[string]any{"account": validateAccount(map[string]any{"username": "../root"})}, "invalid_account"},
 		"username nul":            {protocol.OperationCreate, accountCreate, map[string]any{"account": validateAccount(map[string]any{"username": "lesta-t42\x00"})}, "invalid_account"},
 		"database newline":        {protocol.OperationCreate, accountCreate, map[string]any{"account": validateAccount(map[string]any{"databases": []string{"a\nb"}})}, "invalid_account"},
+		"system database":         {protocol.OperationCreate, accountCreate, map[string]any{"account": validateAccount(map[string]any{"databases": []string{"mysql"}})}, "invalid_account"},
+		"other account's db":      {protocol.OperationCreate, accountCreate, map[string]any{"account": validateAccount(map[string]any{"databases": []string{"lesta_9_shop"}})}, "invalid_account"},
+		"db of id prefix":         {protocol.OperationCreate, accountCreate, map[string]any{"account": validateAccount(map[string]any{"databases": []string{"lesta_4_shop"}})}, "invalid_account"},
+		"restore other's db":      {protocol.OperationRestore, accountRestore, map[string]any{"account": validateAccount(map[string]any{"databases": []string{"lesta_9_shop"}})}, "invalid_account"},
+		"import other's db":       {protocol.OperationCreate, urlImport, map[string]any{"account": validateAccount(map[string]any{"databases": []string{"lesta_420_shop"}})}, "invalid_account"},
+		"download other's db":     {protocol.OperationObserve, accountObserve, map[string]any{"account": validateAccount(map[string]any{"databases": []string{"lesta_9_shop"}})}, "invalid_account"},
+		"copy other's db":         {protocol.OperationUpdate, accountCopy, map[string]any{"account": validateAccount(map[string]any{"databases": []string{"lesta_9_shop"}})}, "invalid_account"},
 		"domain newline":          {protocol.OperationCreate, accountCreate, map[string]any{"account": validateAccount(map[string]any{"mail_domains": []string{"example.com\nx.com"}})}, "invalid_account"},
 		"domain too long":         {protocol.OperationCreate, accountCreate, map[string]any{"account": validateAccount(map[string]any{"mail_domains": []string{strings.Repeat("a", 250) + ".com"}})}, "invalid_account"},
 		"no parts":                {protocol.OperationCreate, accountCreate, map[string]any{"account": validateAccount(map[string]any{"parts": []string{}})}, "invalid_account"},
@@ -137,6 +145,27 @@ func TestValidatePayloadRefusesUndecodablePayloads(t *testing.T) {
 			if err := ValidatePayload(operation, validateResourceID, json.RawMessage(raw)); err == nil {
 				t.Errorf("%s %s: accepted", operation, raw)
 			}
+		}
+	}
+}
+
+func TestOnControlPlaneComparesHostAndPort(t *testing.T) {
+	for _, tc := range []struct {
+		controlPlane, address string
+		want                  bool
+	}{
+		{"https://panel.example.com", "https://panel.example.com/agent/v1/backup-uploads", true},
+		{"https://panel.example.com/", "https://PANEL.example.com:443/agent/v1/backup-uploads", true},
+		{"https://panel.example.com:8443", "https://panel.example.com:8443/agent/v1/backup-uploads", true},
+		{"https://panel.example.com", "https://panel.example.com:8443/agent/v1/backup-uploads", false},
+		{"https://panel.example.com", "https://evil.example.com/agent/v1/backup-uploads", false},
+		{"https://panel.example.com", "https://panel.example.com.evil.net/agent/v1/backup-uploads", false},
+		{"http://panel.example.com", "https://panel.example.com/agent/v1/backup-uploads", false},
+		{"", "https://panel.example.com/agent/v1/backup-uploads", false},
+	} {
+		target, _ := url.Parse(tc.address)
+		if got := (Config{ControlPlaneURL: tc.controlPlane}).onControlPlane(target); got != tc.want {
+			t.Errorf("%q against %q: got %v, want %v", tc.address, tc.controlPlane, got, tc.want)
 		}
 	}
 }

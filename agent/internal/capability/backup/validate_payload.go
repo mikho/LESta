@@ -11,7 +11,9 @@ import (
 // ValidatePayload runs every check this capability makes on an operation's payload before it
 // touches the system, for each shape the operation can take (whole node or one account, a plain
 // observe or a download, a backup or an import). It leaves out what depends on the node: whether
-// artifact_path lies inside the artifacts root and whether the artifact exists. The operation
+// artifact_path lies inside the artifacts root, whether the artifact exists, and whether an
+// upload or import address is on the node's own control plane (Config.ControlPlaneURL; the
+// signer has no control plane address to compare with, audit A-31). The operation
 // signer calls it before signing; Apply and the root helper make the same checks.
 //
 // A payload that does not decode is returned as the decoding error, not a *ValidationError,
