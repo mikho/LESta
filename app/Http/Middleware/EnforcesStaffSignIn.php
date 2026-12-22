@@ -53,6 +53,6 @@ class EnforcesStaffSignIn
     {
         return Features::canManageTwoFactorAuthentication()
             && ! $user->hasEnabledTwoFactorAuthentication()
-            && ($user->isPlatformUser() || $user->nodeAdminGrants()->exists());
+            && $user->isStaffOrNodeAdmin();
     }
 }
