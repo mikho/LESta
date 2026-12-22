@@ -28,4 +28,6 @@ return [
 
     'failed_jobs_days' => (int) env('RETENTION_FAILED_JOBS_DAYS', 30),
 
+    'usage_snapshots_days' => (int) env('RETENTION_USAGE_SNAPSHOTS_DAYS', 90),
+
 ];

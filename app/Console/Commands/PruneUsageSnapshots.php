@@ -7,7 +7,7 @@ use Illuminate\Console\Command;
 
 /**
  * Deletes UsageSnapshot rows past the retention window, per the Statistics design's own bounded-
- * collection decision (90 days of raw snapshots): a real, disclosed bound, not an unbounded
+ * collection decision (90 days of raw snapshots by default, retention.usage_snapshots_days): a real, disclosed bound, not an unbounded
  * table left to grow forever. Long-range history survives this deletion via
  * App\Console\Commands\RollupUsageSnapshots, which aggregates each completed month into a
  * UsageSnapshotRollup row before its raw snapshots ever reach this command (see routes/console.php
@@ -27,15 +27,17 @@ class PruneUsageSnapshots extends Command
      *
      * @var string
      */
-    protected $description = 'Delete usage snapshots past the 90-day retention window.';
+    protected $description = 'Delete usage snapshots past their retention window.';
 
     public function handle(): int
     {
+        $days = (int) config('retention.usage_snapshots_days');
+
         $deleted = UsageSnapshot::query()
-            ->where('collected_at', '<', now()->subDays(90))
+            ->where('collected_at', '<', now()->subDays($days))
             ->delete();
 
-        $this->info("Deleted {$deleted} usage snapshot(s) older than 90 days.");
+        $this->info("Deleted {$deleted} usage snapshot(s) older than {$days} days.");
 
         return self::SUCCESS;
     }
