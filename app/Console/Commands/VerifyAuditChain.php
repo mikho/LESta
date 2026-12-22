@@ -5,8 +5,10 @@ namespace App\Console\Commands;
 use App\Models\AuditEvent;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 /**
+ * Runs daily (routes/console.php) and logs the verified head as a checkpoint outside the database.
  * Walks audit_events in insertion order, recomputing each row's own hash from its real stored
  * fields plus the previous row's real stored hash (the exact same formula AuditEvent's own
  * creating() hook already used when the row was first written -- see that hook's own doc comment
@@ -36,27 +38,7 @@ class VerifyAuditChain extends Command
     {
         // The chain starts at the hash of the last event retention removed (null if none was).
         $head = DB::table('audit_chain_head')->where('id', 1)->first();
-        $previousHash = $head?->anchor_hash;
-        $checked = 0;
-        $brokenAt = null;
-
-        AuditEvent::query()->orderBy('id')->chunkById(500, function ($events) use (&$previousHash, &$checked, &$brokenAt): bool {
-            foreach ($events as $event) {
-                $checked++;
-
-                $expectedHash = $event->chainHash($previousHash);
-
-                if ($event->previous_hash !== $previousHash || $event->hash !== $expectedHash) {
-                    $brokenAt = $event->id;
-
-                    return false;
-                }
-
-                $previousHash = $event->hash;
-            }
-
-            return true;
-        });
+        ['broken_at' => $brokenAt, 'checked' => $checked, 'last_hash' => $previousHash, 'keyed' => $keyed] = AuditEvent::walkChain($head?->anchor_hash);
 
         if ($brokenAt !== null) {
             $this->error("Audit chain broken at audit_events.id={$brokenAt} (checked {$checked} row(s) before stopping). This row, or one before it, was altered or removed after it was first written.");
@@ -69,6 +51,30 @@ class VerifyAuditChain extends Command
             $this->error("Audit chain head does not match the newest event (checked {$checked} row(s)). Events were removed from the end of the log, or the head row was changed.");
 
             return self::FAILURE;
+        }
+
+        // Removing the oldest events and setting the anchor by hand looks like a prune, except that
+        // audit:prune names the anchor in a keyed event. Events written before the key cannot tell.
+        if ($head?->anchor_hash !== null && AuditEvent::query()->orderBy('id')->value('chain_version') === AuditEvent::KEYED_CHAIN) {
+            $named = AuditEvent::query()
+                ->where('action', AuditEvent::PRUNED_ACTION)
+                ->where('auditable_type', AuditEvent::CHAIN_AUDITABLE)
+                ->orderByDesc('id')
+                ->first()?->metadata['anchor_hash'] ?? null;
+
+            if ($named !== $head->anchor_hash) {
+                $this->error('The chain anchor is not the one the last audit:prune recorded. The oldest events were removed outside the panel.');
+
+                return self::FAILURE;
+            }
+        }
+
+        // A checkpoint outside the database: the log keeps every day's head, so cutting the log
+        // back and rewriting it shows against an earlier day's head even with the key.
+        Log::info('Audit chain verified.', ['events' => $checked, 'head' => $previousHash, 'keyed' => $keyed]);
+
+        if (! $keyed && $checked > 0) {
+            $this->warn('No event is keyed yet (written before the 2026-12-22 upgrade); the next one will be.');
         }
 
         $this->info("Audit chain verified intact across {$checked} row(s).");

@@ -108,13 +108,15 @@ test('cutting events off the end of the log is detected', function () {
 
 test('retention removes old events and the rest still verifies', function () {
     $user = User::factory()->create();
+    $this->travelTo(now()->subDays(731));
     $old = AuditEvent::record($user, 'user.old', null);
-    DB::table('audit_events')->where('id', $old->id)->update(['created_at' => now()->subDays(731)]);
+    $this->travelBack();
     $kept = AuditEvent::record($user, 'user.kept', null);
 
     $this->artisan('audit:prune')->assertSuccessful();
 
-    expect(AuditEvent::query()->pluck('id')->all())->toBe([$kept->id])
+    expect(AuditEvent::query()->pluck('action')->all())->toBe(['user.kept', AuditEvent::PRUNED_ACTION])
+        ->and(AuditEvent::query()->first()->id)->toBe($kept->id)
         ->and(DB::table('audit_chain_head')->where('id', 1)->value('anchor_hash'))->toBe($old->hash);
 
     $this->artisan('audit:verify-chain')->assertSuccessful();
@@ -165,3 +167,35 @@ test('a second writer waits for the chain head while another holds it', function
 
     expect(AuditEvent::where('action', 'test.concurrent')->exists())->toBeFalse();
 })->skip(fn (): bool => ! in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true), 'Needs row locks between two connections.');
+
+test('a database credential alone cannot rewrite, date back or cut off keyed events', function () {
+    $user = User::factory()->create();
+    $first = AuditEvent::record($user, 'user.first', null);
+    $second = AuditEvent::record($user, 'user.second', null);
+    AuditEvent::record($user, 'user.third', null);
+
+    expect($first->chain_version)->toBe(AuditEvent::KEYED_CHAIN);
+
+    // Rewritten and rehashed the way an unkeyed chain allowed: without the key it does not verify,
+    // and turning it back into an unkeyed row after keyed ones is refused too.
+    $forged = $second->replicate();
+    $forged->action = 'user.forged';
+    DB::table('audit_events')->where('id', $second->id)->update(['action' => 'user.forged', 'hash' => $forged->chainHash($first->hash, 'not-the-key')]);
+    $this->artisan('audit:verify-chain')->assertFailed();
+    $forged->chain_version = null;
+    DB::table('audit_events')->where('id', $second->id)->update(['chain_version' => null, 'hash' => $forged->chainHash($first->hash)]);
+    $this->artisan('audit:verify-chain')->assertFailed();
+    DB::table('audit_events')->where('id', $second->id)->update(['action' => 'user.second', 'chain_version' => AuditEvent::KEYED_CHAIN, 'hash' => $second->hash]);
+    $this->artisan('audit:verify-chain')->assertSuccessful();
+
+    // Dated back past retention: the prune refuses instead of erasing it.
+    DB::table('audit_events')->where('id', $second->id)->update(['created_at' => now()->subDays(731)]);
+    $this->artisan('audit:prune')->assertFailed();
+    expect(AuditEvent::query()->count())->toBe(3);
+    DB::table('audit_events')->where('id', $second->id)->update(['created_at' => $second->created_at]);
+
+    // The oldest removed and the anchor moved by hand: no prune named that anchor.
+    DB::table('audit_events')->where('id', $first->id)->delete();
+    DB::table('audit_chain_head')->where('id', 1)->update(['anchor_hash' => $first->hash]);
+    $this->artisan('audit:verify-chain')->assertFailed();
+});

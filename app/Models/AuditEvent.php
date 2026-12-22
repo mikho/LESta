@@ -27,6 +27,7 @@ use Illuminate\Support\Str;
  * @property string|null $user_agent
  * @property string|null $previous_hash
  * @property string|null $hash
+ * @property int|null $chain_version
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
@@ -45,6 +46,7 @@ class AuditEvent extends Model
     {
         return [
             'metadata' => 'array',
+            'chain_version' => 'integer',
         ];
     }
 
@@ -129,6 +131,8 @@ class AuditEvent extends Model
             // The chain head is locked until the transaction save() opened commits, so two writes
             // at the same moment cannot take the same parent.
             $event->previous_hash = DB::table('audit_chain_head')->where('id', 1)->lockForUpdate()->value('hash');
+            $event->chain_version = self::KEYED_CHAIN;
+            $event->setCreatedAt($event->freshTimestamp());
             $event->hash = $event->chainHash($event->previous_hash);
         });
 
@@ -193,11 +197,103 @@ class AuditEvent extends Model
     }
 
     /**
+     * chain_version of an event keyed with chainKeys(), which also covers its time and account.
+     */
+    public const KEYED_CHAIN = 2;
+
+    /**
+     * The auditable_type and action of the event audit:prune writes after it moves the anchor.
+     */
+    public const CHAIN_AUDITABLE = 'audit_chain';
+
+    public const PRUNED_ACTION = 'audit.pruned';
+
+    /**
+     * The chain's HMAC keys, the one new events use first: AUDIT_CHAIN_KEY, or keys derived from
+     * APP_KEY and then APP_PREVIOUS_KEYS, so events keyed before an APP_KEY rotation still verify.
+     * Never stored in the database: whoever holds only a database credential cannot recompute a
+     * keyed hash.
+     *
+     * @return list<string>
+     */
+    public static function chainKeys(): array
+    {
+        $configured = config('app.audit_chain_key');
+
+        if (is_string($configured) && $configured !== '') {
+            return [$configured];
+        }
+
+        return array_values(array_map(
+            fn (string $appKey): string => hash_hmac('sha256', 'lesta-audit-chain', $appKey),
+            array_filter([(string) config('app.key'), ...(array) config('app.previous_keys')]),
+        ));
+    }
+
+    /**
+     * Whether the stored hash is this row's hash after $previousHash, under any chain key.
+     */
+    public function hasChainHash(?string $previousHash): bool
+    {
+        $keys = $this->chain_version === self::KEYED_CHAIN ? self::chainKeys() : [null];
+
+        foreach ($keys as $key) {
+            if (hash_equals((string) $this->hash, $this->chainHash($previousHash, $key))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Walks the chain from $anchor (the hash of the last event retention removed) through event
+     * $throughId (every event when null) and returns the first event that does not verify, with
+     * the number checked and the last good hash. An event written before the key (chain_version
+     * null) after a keyed one counts as broken: the chain is never downgraded to plain hashes.
+     *
+     * @return array{broken_at: int|null, checked: int, last_hash: string|null, keyed: bool}
+     */
+    public static function walkChain(?string $anchor, ?int $throughId = null): array
+    {
+        $previousHash = $anchor;
+        $checked = 0;
+        $brokenAt = null;
+        $keyed = false;
+
+        static::query()
+            ->when($throughId !== null, fn ($query) => $query->where('id', '<=', $throughId))
+            ->orderBy('id')
+            ->chunkById(500, function ($events) use (&$previousHash, &$checked, &$brokenAt, &$keyed): bool {
+                foreach ($events as $event) {
+                    $checked++;
+                    $downgraded = $keyed && $event->chain_version !== self::KEYED_CHAIN;
+                    $keyed = $keyed || $event->chain_version === self::KEYED_CHAIN;
+
+                    if ($downgraded || $event->previous_hash !== $previousHash || ! $event->hasChainHash($previousHash)) {
+                        $brokenAt = $event->id;
+
+                        return false;
+                    }
+
+                    $previousHash = $event->hash;
+                }
+
+                return true;
+            });
+
+        return ['broken_at' => $brokenAt, 'checked' => $checked, 'last_hash' => $previousHash, 'keyed' => $keyed];
+    }
+
+    /**
      * The row's hash in the chain, from the previous row's hash and this row's own fields. Shared
      * with audit:verify-chain. The API token id, the source address and the user agent are part of it
-     * only when set, so rows written before they were recorded still verify.
+     * only when set, so rows written before they were recorded still verify. A keyed row
+     * (chain_version 2) also covers its account and its time, and is an HMAC with chainKeys()[0]: with
+     * plain SHA-256 a database credential sufficed to rewrite events and every hash after them, or
+     * to date an event back so the nightly prune removed it (audit A-20).
      */
-    public function chainHash(?string $previousHash): string
+    public function chainHash(?string $previousHash, ?string $key = null): string
     {
         $fields = [
             (string) $previousHash,
@@ -220,6 +316,13 @@ class AuditEvent extends Model
 
         if ($this->user_agent !== null) {
             $fields[] = 'ua:'.$this->user_agent;
+        }
+
+        if ($this->chain_version === self::KEYED_CHAIN) {
+            $fields[] = 'account:'.$this->account_id;
+            $fields[] = 'at:'.$this->created_at?->getTimestamp();
+
+            return hash_hmac('sha256', implode('|', $fields), $key ?? self::chainKeys()[0]);
         }
 
         return hash('sha256', implode('|', $fields));

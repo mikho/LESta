@@ -7,6 +7,7 @@ use App\Models\OperationHandout;
 use App\Models\WebhookDelivery;
 use App\Models\WebmailAccessToken;
 use App\Services\PanelStatus;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schedule;
 
 // What the admin dashboard reads to say that the scheduler and the queue workers run.
@@ -30,6 +31,8 @@ Schedule::command('mail:retire-old-dkim-selectors')->hourly()->onOneServer()->wi
 Schedule::command('model:prune', ['--model' => [IdempotencyReceipt::class, OperationHandout::class, WebhookDelivery::class, CronJobExecution::class, AdminerAccessToken::class, WebmailAccessToken::class]])->daily()->onOneServer()->withoutOverlapping(720);
 Schedule::command('provisioning:prune')->daily()->onOneServer()->withoutOverlapping(720);
 Schedule::command('audit:prune')->daily()->onOneServer()->withoutOverlapping(720);
+Schedule::command('audit:verify-chain')->daily()->onOneServer()->withoutOverlapping(720)
+    ->onFailure(fn () => Log::critical('audit:verify-chain failed: the audit log was changed outside the panel. Run it by hand for the event.'));
 Schedule::command('queue:prune-failed', ['--hours' => 24 * (int) config('retention.failed_jobs_days')])->daily()->onOneServer()->withoutOverlapping(720);
 Schedule::command('auth:clear-resets')->daily()->onOneServer()->withoutOverlapping(720);
 Schedule::command('webhooks:deliver-due')->everyMinute()->onOneServer()->withoutOverlapping(5);

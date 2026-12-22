@@ -106,6 +106,14 @@ return [
     ],
 
     /*
+    | The key of the audit log's hash chain (audit A-20). It lives outside the database, so a stolen
+    | database credential cannot rewrite events and their hashes. Unset, it is derived from APP_KEY,
+    | and events keyed before an APP_KEY rotation verify through APP_PREVIOUS_KEYS.
+    */
+
+    'audit_chain_key' => env('AUDIT_CHAIN_KEY'),
+
+    /*
     |--------------------------------------------------------------------------
     | Maintenance Mode Driver
     |--------------------------------------------------------------------------
