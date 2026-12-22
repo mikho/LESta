@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\AccountNodeIdentity;
 use App\Models\CronJob;
 use App\Models\CronJobExecution;
 use App\Models\Node;
@@ -123,4 +124,21 @@ test('an execution with long or empty output is stored without failing the batch
         ->and(strlen($outputs[1]))->toBeLessThanOrEqual(65536)
         ->and(mb_check_encoding($outputs[1], 'UTF-8'))->toBeTrue()
         ->and($outputs[1])->toEndWith("\n... [truncated]");
+});
+
+test('an execution from another account\'s folder is skipped', function () {
+    $node = Node::factory()->create();
+    $credential = $node->completeEnrollment('1', '1.0.0');
+    $cronJob = CronJob::factory()->for($node)->create();
+    AccountNodeIdentity::factory()->for($cronJob->account)->for($node)->create(['system_username' => 'lesta-t'.$cronJob->account_id]);
+
+    $forged = executionEntry($cronJob, ['run_as' => 'lesta-t999999', 'output' => 'forged']);
+    $genuine = executionEntry($cronJob, ['started_at' => now()->subMinutes(2)->toIso8601String(), 'run_as' => 'lesta-t'.$cronJob->account_id]);
+
+    $this->withHeader('Authorization', 'Bearer '.$credential)
+        ->postJson('/agent/v1/cron-executions', cronExecutionsPayload([$forged, $genuine]))
+        ->assertOk()
+        ->assertJson(['accepted' => 1]);
+
+    expect(CronJobExecution::query()->where('cron_job_id', $cronJob->id)->pluck('output')->all())->toBe(['hello world']);
 });

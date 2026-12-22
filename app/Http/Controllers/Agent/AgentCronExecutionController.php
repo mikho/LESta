@@ -24,7 +24,9 @@ class AgentCronExecutionController extends Controller
     /**
      * Ingest a batch of cron execution-history entries reported by a node's daemon. An entry
      * whose resource_id does not resolve to a CronJob actually owned by the authenticated node
-     * is silently skipped (logged, not errored), so one bad entry never fails the whole batch.
+     * is silently skipped (logged, not errored), so one bad entry never fails the whole batch. So
+     * is one whose run_as is not the job's account user on the node: the log's file name is the
+     * tenant's choice, and another tenant could name it after a job of theirs (audit A-39).
      * firstOrCreate on the (cron_job_id, started_at) unique pair is the idempotency mechanism:
      * a resent batch naturally no-ops on rows already created. started_at is parsed and
      * normalised to whole seconds in the application timezone first: the agent sends RFC 3339 in
@@ -41,11 +43,22 @@ class AgentCronExecutionController extends Controller
 
         $accepted = 0;
 
+        /** @var array<int, string|null> $runAsByAccount */
+        $runAsByAccount = [];
+
         foreach ($validated['executions'] as $entry) {
             $cronJob = CronJob::query()
                 ->where('uuid', $entry['resource_id'])
                 ->where('node_id', $node->id)
                 ->first();
+
+            if ($cronJob !== null && isset($entry['run_as'])) {
+                $runAs = $runAsByAccount[$cronJob->account_id] ??= $cronJob->accountNodeIdentity()?->system_username;
+
+                if ($entry['run_as'] !== $runAs) {
+                    $cronJob = null;
+                }
+            }
 
             if ($cronJob === null) {
                 Log::warning('Skipping cron execution report for unresolved or unowned resource_id.', [

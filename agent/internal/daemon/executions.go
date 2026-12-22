@@ -25,8 +25,10 @@ const maxExecutionsPerCycle = 500
 // runner's own 1 MiB cap.
 const maxExecutionLogRead = 4 << 20
 
-// watermarkFile is the on-disk record of, per resource_id, the byte offset
-// already successfully reported to the control plane.
+// watermarkFile is the on-disk record of, per log (run_as/resource_id), the
+// byte offset already successfully reported to the control plane. Agents
+// before 2026-12-22 keyed it by resource_id alone; such a key is read once as
+// the starting offset and then replaced.
 type watermarkFile struct {
 	Offsets map[string]int64 `json:"offsets"`
 }
@@ -44,6 +46,10 @@ type executionLogEntry struct {
 // the log entry plus the resource_id its own filename carried.
 type reportedExecution struct {
 	ResourceID string `json:"resource_id"`
+	// RunAs is the account user whose folder held the log. The file name is
+	// the tenant's choice, so the panel accepts the entry only for a job of
+	// that account (audit A-39).
+	RunAs      string `json:"run_as"`
 	StartedAt  string `json:"started_at"`
 	FinishedAt string `json:"finished_at"`
 	ExitCode   int    `json:"exit_code"`
@@ -88,8 +94,15 @@ func reportCronExecutions(client *http.Client, cfg Config, credential string) er
 		}
 
 		resourceID := strings.TrimSuffix(filepath.Base(path), ".log")
+		runAs := filepath.Base(filepath.Dir(path))
+		key := runAs + "/" + resourceID
 
-		entries, offset, err := readNewEntries(path, watermark.Offsets[resourceID], maxExecutionsPerCycle-len(batch))
+		start, seen := watermark.Offsets[key]
+		if !seen {
+			start = watermark.Offsets[resourceID]
+		}
+
+		entries, offset, err := readNewEntries(path, start, maxExecutionsPerCycle-len(batch))
 		if err != nil {
 			// Only this file is skipped: the directories belong to the
 			// accounts, and one account's bad file must not stop every
@@ -102,6 +115,7 @@ func reportCronExecutions(client *http.Client, cfg Config, credential string) er
 		for _, entry := range entries {
 			batch = append(batch, reportedExecution{
 				ResourceID: resourceID,
+				RunAs:      runAs,
 				StartedAt:  entry.StartedAt,
 				FinishedAt: entry.FinishedAt,
 				ExitCode:   entry.ExitCode,
@@ -109,7 +123,7 @@ func reportCronExecutions(client *http.Client, cfg Config, credential string) er
 			})
 		}
 
-		newOffsets[resourceID] = offset
+		newOffsets[key] = offset
 	}
 
 	if len(batch) == 0 {
@@ -120,8 +134,10 @@ func reportCronExecutions(client *http.Client, cfg Config, credential string) er
 		return err
 	}
 
-	for resourceID, offset := range newOffsets {
-		watermark.Offsets[resourceID] = offset
+	for key, offset := range newOffsets {
+		watermark.Offsets[key] = offset
+		_, resourceID, _ := strings.Cut(key, "/")
+		delete(watermark.Offsets, resourceID)
 	}
 
 	return writeWatermark(cfg.WatermarkPath, watermark)

@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -329,5 +330,53 @@ func TestReportCronExecutionsNeverFollowsASymlinkAndStillReportsTheOthers(t *tes
 
 	if len(reported) != 1 || reported[0].ResourceID != "job-1" {
 		t.Fatalf("reported %+v, want only job-1 (the symlinked log must be skipped)", reported)
+	}
+}
+
+// Audit A-39: the log's name is the tenant's choice, so each entry names the
+// account whose folder held it, and the watermark is kept per account and
+// job. An older watermark keyed by the job alone is picked up and replaced.
+func TestReportCronExecutionsNamesTheFolderOwnerAndKeysTheWatermarkByIt(t *testing.T) {
+	dir := t.TempDir()
+	path := writeExecutionLog(t, dir, "job-1",
+		executionLogEntry{StartedAt: "2026-01-01T00:00:00Z", FinishedAt: "2026-01-01T00:00:01Z", Output: "old"},
+		executionLogEntry{StartedAt: "2026-01-01T00:01:00Z", FinishedAt: "2026-01-01T00:01:01Z", Output: "new"},
+	)
+	firstLine, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reported := int64(bytes.IndexByte(firstLine, '\n') + 1)
+
+	var got []reportedExecution
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req cronExecutionsRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatalf("decoding request: %v", err)
+		}
+		got = req.Executions
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	cfg := Config{ControlPlaneURL: server.URL, NodeUUID: "node-1", CronStateRoot: dir, WatermarkPath: filepath.Join(dir, "watermark.json")}
+	if err := writeWatermark(cfg.WatermarkPath, watermarkFile{Offsets: map[string]int64{"job-1": reported}}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := reportCronExecutions(server.Client(), cfg, "credential"); err != nil {
+		t.Fatalf("reportCronExecutions: %v", err)
+	}
+
+	if len(got) != 1 || got[0].Output != "new" || got[0].RunAs != "lesta-t1" {
+		t.Fatalf("want only the unreported entry, with run_as lesta-t1; got %+v", got)
+	}
+
+	watermark, err := readWatermark(cfg.WatermarkPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, old := watermark.Offsets["job-1"]; old || watermark.Offsets["lesta-t1/job-1"] == 0 {
+		t.Fatalf("want the watermark keyed by lesta-t1/job-1 only, got %v", watermark.Offsets)
 	}
 }

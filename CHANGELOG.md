@@ -11,6 +11,7 @@ Fixes from the security audit of 2026-12-17.
 1. Update the panel as usual, and run `php artisan migrate`.
 2. On every node, run the installer of each service the node has, as in step 2 of 1.0.105. The firewall, cron and webmail changes are in the installers.
 3. Run `php artisan lesta:nodes:resync-web-domains --node <node>` for each web node, so every account's domains folder is closed (A-02) at once rather than at its next change.
+4. After the nodes run this agent, run `php artisan lesta:nodes:resync-databases`, so every database's users get the narrower grants (A-32) at once.
 
 ### Security
 
@@ -30,6 +31,9 @@ Fixes from the security audit of 2026-12-17.
 - **The node waits as long as the applier works (audit A-38).** For the default and identity appliers the agent gave up after one minute, while they may work for ten; an operation over a minute lost its result.
 - **A cron time with a sign is refused (audit A-61).** A field such as `+5` was accepted, and cron then ignored the account's whole cron file.
 - **One cron job no longer stops the run history of the whole node (audit A-19).** A job that printed a lot was stored as 65,553 bytes, over the column's 65,535, and a job that printed nothing was refused as missing output. Either one failed the node's whole report, again every minute, so no job on the node got new history. The panel now stores up to 64 KiB per run, cut on a character boundary, and accepts empty output; the agent keeps its note inside that limit. Run `php artisan migrate`.
+- **A database user reaches only its own database (audit A-32).** MariaDB reads `_` in a database grant as "any character", so the user of `lesta_5_a_b` could also use, and create, `lesta_5_axb`, which the panel did not know of. Grants now escape it, and every update of a database grants its users again; step 4 sends each database one.
+- **Two databases of one account can no longer share a database user (audit A-33).** A database's users are named after it (`shop`, `shop_ro`, `shop_report`), so a database named `shop_ro` or `shop_report` took over a user of `shop`, and deleting either dropped it. The panel now refuses such a database name, and a user name that makes the name of another of the account's databases.
+- **A tenant cannot write or hide another tenant's cron history (audit A-39).** The node named each run after the log file's name, which the tenant chooses; with another account's job id a tenant could add runs to that job's history. The node now says which account's folder held the log, and the panel skips an entry whose account does not own the job.
 - **Opening SSH always needs a passkey (audit A-05).** A request whose payload named `open` twice in different letter case (`{"open":true,"Open":false}`) was read as closing, so the signer signed it without a passkey, and the node read it as opening. JSON with a repeated key, or two keys that differ only in case, is now refused by the signer and by the node, and such a key counts as opening. The signer is rebuilt: run `install-signer.sh --apply` on the panel host.
 
 ## Agent 1.0.105 (2026-12-15)
