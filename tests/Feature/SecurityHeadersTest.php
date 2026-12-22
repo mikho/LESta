@@ -1,6 +1,8 @@
 <?php
 
+use App\Models\User;
 use Illuminate\Http\Middleware\TrustProxies;
+use Inertia\Testing\AssertableInertia as Assert;
 
 test('every page carries the browser security headers', function () {
     $response = $this->get(route('login'));
@@ -8,9 +10,21 @@ test('every page carries the browser security headers', function () {
     $response->assertOk()
         ->assertHeader('X-Content-Type-Options', 'nosniff')
         ->assertHeader('X-Frame-Options', 'DENY')
-        ->assertHeader('Referrer-Policy', 'same-origin');
+        ->assertHeader('Referrer-Policy', 'same-origin')
+        ->assertHeader('X-Robots-Tag', 'noindex, nofollow');
 
-    expect($response->headers->get('Permissions-Policy'))->toContain('camera=()');
+    expect($response->headers->get('Permissions-Policy'))->toContain('camera=()')
+        ->and(file_get_contents(public_path('robots.txt')))->toContain("Disallow: /\n");
+});
+
+test('page history is encrypted, and signing out clears it', function () {
+    $user = User::factory()->create();
+
+    $this->actingAs($user)->get(route('dashboard'))
+        ->assertInertia(fn (Assert $page) => $page->component('dashboard'));
+    expect($this->actingAs($user)->get(route('dashboard'))->viewData('page')['encryptHistory'] ?? false)->toBeTrue();
+
+    $this->actingAs($user)->post(route('logout'))->assertSessionHas('inertia.clear_history', true);
 });
 
 test('the content security policy only allows this site and the nonce of the inline script', function () {

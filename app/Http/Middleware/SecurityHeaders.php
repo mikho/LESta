@@ -36,6 +36,8 @@ class SecurityHeaders
         $response->headers->set('X-Frame-Options', 'DENY');
         $response->headers->set('Referrer-Policy', 'same-origin');
         $response->headers->set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+        // A control panel is not for search engines (public/robots.txt says so too).
+        $response->headers->set('X-Robots-Tag', 'noindex, nofollow');
 
         if ($nonce !== null) {
             $response->headers->set('Content-Security-Policy', implode('; ', [
