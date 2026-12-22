@@ -59,6 +59,7 @@ test('handle returns early without registering an account while a domain is with
         'certificate_issued_at' => null,
         'last_certificate_error' => 'a previous attempt failed just now',
     ]);
+    $webDomain->forceFill(['certificate_retry_at' => now()->addHours(6)])->save();
 
     (new IssueAcmeCertificate($webDomain))->handle(
         app(EnsuresAcmeAccountExists::class),
@@ -80,7 +81,7 @@ test('handle proceeds past the backoff window once retry_after_hours has elapsed
         'certificate_issued_at' => null,
         'last_certificate_error' => 'an old failure',
     ]);
-    $webDomain->forceFill(['updated_at' => now()->subHours(7)])->saveQuietly();
+    $webDomain->forceFill(['certificate_retry_at' => now()->subHour()])->save();
 
     (new IssueAcmeCertificate($webDomain))->handle(
         app(EnsuresAcmeAccountExists::class),
@@ -153,7 +154,7 @@ test('a job with nothing to order uses none of the budget', function (array $att
     expect(RateLimiter::attempts('acme-issuance'))->toBe(0)
         ->and(AcmeAccount::query()->count())->toBe(0);
 })->with([
-    'in its backoff window' => [['last_certificate_error' => 'failed a moment ago']],
+    'in its backoff window' => [['last_certificate_error' => 'failed a moment ago', 'certificate_retry_at' => now()->addHours(6)]],
     'no longer on Let\'s Encrypt' => [['ssl_mode' => SslMode::None]],
     'a certificate that is not due' => [['certificate_issued_at' => now(), 'certificate_expires_at' => now()->addDays(80)]],
 ]);
@@ -167,4 +168,20 @@ test('a domain has one issuance job at a time, on the configured queue', functio
     expect($job)->toBeInstanceOf(ShouldBeUnique::class)
         ->and($job->uniqueId())->toBe((string) $webDomain->id)
         ->and($job->queue)->toBe('slow');
+});
+
+test('saving a domain does not restart the wait after a failed order', function () {
+    config(['acme.retry_after_hours' => 6, 'acme.directory_url' => 'http://127.0.0.1:1/unreachable-directory']);
+    $this->freezeSecond();
+
+    $webDomain = domainWaitingForCertificate();
+    $webDomain->forceFill(['last_certificate_error' => 'failed', 'certificate_retry_at' => IssueAcmeCertificate::retryAt()])->save();
+
+    $this->travel(7)->hours();
+    $webDomain->forceFill(['waf_mode' => 'detect'])->save();
+
+    RateLimiter::clear('acme-issuance');
+    runIssuance(new IssueAcmeCertificate($webDomain->fresh()));
+
+    expect(RateLimiter::attempts('acme-issuance'))->toBe(1);
 });

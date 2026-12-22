@@ -29,6 +29,7 @@ use App\Models\WebDomain;
 use App\Services\Acme\AcmeClientFactory;
 use App\Services\Provisioning\ProvisioningResult;
 use App\Services\Provisioning\RequestDigest;
+use Carbon\CarbonInterface;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Eloquent\Model;
@@ -227,6 +228,7 @@ class IssueAcmeCertificate implements ShouldBeUnique, ShouldQueue
         } catch (Throwable $e) {
             $webDomain->forceFill([
                 'last_certificate_error' => Str::limit($e->getMessage(), 500, ''),
+                'certificate_retry_at' => self::retryAt(),
             ])->save();
 
             report($e);
@@ -252,6 +254,7 @@ class IssueAcmeCertificate implements ShouldBeUnique, ShouldQueue
 
         $webDomain->forceFill([
             'last_certificate_error' => Str::limit('The certificate order was given up: '.($exception?->getMessage() ?? 'the job failed'), 500, ''),
+            'certificate_retry_at' => self::retryAt(),
         ])->save();
 
         $this->endOrder($webDomain, $state);
@@ -423,6 +426,7 @@ class IssueAcmeCertificate implements ShouldBeUnique, ShouldQueue
                     'certificate_issued_at' => now(),
                     'certificate_expires_at' => Carbon::createFromTimestamp($state['expires_at']),
                     'last_certificate_error' => null,
+                    'certificate_retry_at' => null,
                 ])->save();
 
                 // Deliberately its own try/catch, never allowed to reach handle()'s catch: the
@@ -435,6 +439,7 @@ class IssueAcmeCertificate implements ShouldBeUnique, ShouldQueue
                 } catch (Throwable $webCapabilityDispatchError) {
                     $webDomain->forceFill([
                         'last_certificate_error' => Str::limit(UpdateWebCapabilityCertificate::ERROR_PREFIX.$webCapabilityDispatchError->getMessage(), 500, ''),
+                        'certificate_retry_at' => self::retryAt(),
                     ])->save();
 
                     report($webCapabilityDispatchError);
@@ -525,21 +530,23 @@ class IssueAcmeCertificate implements ShouldBeUnique, ShouldQueue
     }
 
     /**
-     * Bounds retries for a single domain: a domain whose most recent
-     * issuance attempt failed is left alone for retry_after_hours, measured
-     * from WebDomain's own updated_at (bumped every time
-     * last_certificate_error is written), needing no dedicated
-     * next-attempt-at column.
+     * Bounds retries for a single domain: a domain whose most recent issuance attempt failed is
+     * left alone until its certificate_retry_at, set retry_after_hours after the failure. Not
+     * updated_at, which any other save of the domain moves.
      */
     private function isInBackoffWindow(WebDomain $webDomain): bool
     {
-        if ($webDomain->last_certificate_error === null) {
-            return false;
-        }
+        return $webDomain->last_certificate_error !== null
+            && $webDomain->certificate_retry_at !== null
+            && $webDomain->certificate_retry_at->isFuture();
+    }
 
-        $retryAfterHours = (int) config('acme.retry_after_hours', 6);
-
-        return $webDomain->updated_at !== null && $webDomain->updated_at->gt(now()->subHours($retryAfterHours));
+    /**
+     * When a domain whose order just failed may be tried again.
+     */
+    public static function retryAt(): CarbonInterface
+    {
+        return now()->addHours((int) config('acme.retry_after_hours', 6));
     }
 
     /**
