@@ -11,6 +11,7 @@ use App\Enums\PhpVersion;
 use App\Enums\SuspensionSource;
 use Database\Factories\NodeFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -48,6 +49,7 @@ use Illuminate\Validation\ValidationException;
  * @property Carbon|null $updated_at
  */
 #[Fillable(['uuid', 'name', 'hostname', 'mail_hostname'])]
+#[Hidden(['node_credential_hash', 'enrollment_token_hash'])]
 class Node extends Model implements ProviderAdminManaged
 {
     /** @use HasFactory<NodeFactory> */

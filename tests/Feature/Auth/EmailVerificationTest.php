@@ -3,8 +3,10 @@
 use App\Models\User;
 use Illuminate\Auth\Events\Verified;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\URL;
 use Laravel\Fortify\Features;
+use Symfony\Component\Finder\SplFileInfo;
 
 beforeEach(function () {
     $this->skipUnlessFortifyHas(Features::emailVerification());
@@ -98,4 +100,21 @@ test('already verified user visiting verification link is redirected without fir
 
     Event::assertNotDispatched(Verified::class);
     expect($user->fresh()->hasVerifiedEmail())->toBeTrue();
+});
+
+/**
+ * User does not implement MustVerifyEmail, so the "verified" middleware lets every login through.
+ * That is safe only while every way a login is created marks the address verified: CreateAccount
+ * and AcceptInvitation do (CreateAccountTest, AcceptInvitationTest). A new one must too, or User
+ * must implement MustVerifyEmail; this test names the places so a new one is noticed.
+ */
+test('logins are created only where the address is marked verified', function () {
+    $creators = collect(File::allFiles(app_path()))
+        ->filter(fn (SplFileInfo $file): bool => preg_match('/\bUser::(query\(\)->)?(create|forceCreate|firstOrCreate|updateOrCreate|insert)\(|new User\b/', $file->getContents()) === 1)
+        ->map(fn (SplFileInfo $file): string => $file->getRelativePathname())
+        ->sort()
+        ->values()
+        ->all();
+
+    expect($creators)->toBe(['Actions/Accounts/CreateAccount.php', 'Actions/Memberships/AcceptInvitation.php']);
 });

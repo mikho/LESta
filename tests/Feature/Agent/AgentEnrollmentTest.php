@@ -216,3 +216,10 @@ test('an enrollment without a well-formed result key is refused', function (?str
     'upper case' => [str_repeat('AB', 32)],
     'short' => [str_repeat('ab', 31)],
 ]);
+
+test('a node never serializes its credential or enrollment token hash', function () {
+    $node = Node::factory()->create();
+    $node->issueEnrollmentToken();
+
+    expect($node->refresh()->toArray())->not->toHaveKeys(['node_credential_hash', 'enrollment_token_hash']);
+});
