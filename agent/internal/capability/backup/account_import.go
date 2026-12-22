@@ -76,6 +76,10 @@ func fetchImport(ctx context.Context, cfg Config, req accountRequest, tmp io.Wri
 			return errors.New("the source address is not a one-time backup import address")
 		}
 
+		if !cfg.onControlPlane(target) {
+			return errors.New(cfg.notOnControlPlane(target))
+		}
+
 		httpReq, err = http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
 		if err != nil {
 			return err

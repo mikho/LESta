@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -397,6 +398,7 @@ func TestAccountBackupDownloadStreamsAPlainTarGzToTheUploadAddress(t *testing.T)
 	}
 
 	panel := newFakePanel(t)
+	h.cfg.ControlPlaneURL = panel.server.URL
 	capability := backup.New(h.cfg)
 	ctx := context.Background()
 
@@ -466,6 +468,11 @@ func TestAccountBackupDownloadRefusesBadAddressesWrongKeyAndATamperedBackup(t *t
 
 	path := filepath.Join(h.cfg.ArtifactsRoot, "accounts", h.username, resourceID+".acct.enc")
 	panel := newFakePanel(t)
+	h.cfg.ControlPlaneURL = panel.server.URL
+	capability = backup.New(h.cfg)
+
+	// A one-time upload address on a host that is not this node's control plane (audit A-31).
+	elsewhere := newFakePanel(t)
 
 	download := func(key, url string) protocol.ResultEnvelope {
 		result, err := capability.Apply(ctx, newOp(protocol.OperationObserve, resourceID, newTestUUID(), map[string]any{
@@ -483,13 +490,18 @@ func TestAccountBackupDownloadRefusesBadAddressesWrongKeyAndATamperedBackup(t *t
 		"not an upload token": panel.server.URL + "/agent/v1/account-backup-uploads/short",
 		"a file address":      "file:///etc/passwd",
 		"with a query":        panel.url() + "?x=1",
+		"another port":        elsewhere.url(),
+		"another host":        strings.Replace(panel.url(), panel.server.Listener.Addr().String(), "localhost:"+strconv.Itoa(panel.server.Listener.Addr().(*net.TCPAddr).Port), 1),
 	} {
-		if result := download(key, url); result.Status != protocol.StatusFailed {
+		result := download(key, url)
+		if result.Status != protocol.StatusFailed {
 			t.Errorf("%s: expected a refusal, got %s", name, result.Status)
 		}
+
+		requireErrorCode(t, name, result, "invalid_upload_url")
 	}
 
-	if panel.chunks != 0 {
+	if panel.chunks != 0 || elsewhere.chunks != 0 {
 		t.Errorf("a refused address must receive nothing")
 	}
 

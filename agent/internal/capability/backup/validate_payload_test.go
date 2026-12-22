@@ -3,6 +3,7 @@ package backup
 import (
 	"encoding/json"
 	"errors"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -144,6 +145,27 @@ func TestValidatePayloadRefusesUndecodablePayloads(t *testing.T) {
 			if err := ValidatePayload(operation, validateResourceID, json.RawMessage(raw)); err == nil {
 				t.Errorf("%s %s: accepted", operation, raw)
 			}
+		}
+	}
+}
+
+func TestOnControlPlaneComparesHostAndPort(t *testing.T) {
+	for _, tc := range []struct {
+		controlPlane, address string
+		want                  bool
+	}{
+		{"https://panel.example.com", "https://panel.example.com/agent/v1/backup-uploads", true},
+		{"https://panel.example.com/", "https://PANEL.example.com:443/agent/v1/backup-uploads", true},
+		{"https://panel.example.com:8443", "https://panel.example.com:8443/agent/v1/backup-uploads", true},
+		{"https://panel.example.com", "https://panel.example.com:8443/agent/v1/backup-uploads", false},
+		{"https://panel.example.com", "https://evil.example.com/agent/v1/backup-uploads", false},
+		{"https://panel.example.com", "https://panel.example.com.evil.net/agent/v1/backup-uploads", false},
+		{"http://panel.example.com", "https://panel.example.com/agent/v1/backup-uploads", false},
+		{"", "https://panel.example.com/agent/v1/backup-uploads", false},
+	} {
+		target, _ := url.Parse(tc.address)
+		if got := (Config{ControlPlaneURL: tc.controlPlane}).onControlPlane(target); got != tc.want {
+			t.Errorf("%q against %q: got %v, want %v", tc.address, tc.controlPlane, got, tc.want)
 		}
 	}
 }

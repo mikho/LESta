@@ -753,6 +753,10 @@ func applyAccountDownload(ctx context.Context, cfg Config, req accountRequest, a
 		return accountError("invalid_upload_url", "the upload address is not a one-time backup upload address")
 	}
 
+	if !cfg.onControlPlane(target) {
+		return accountError("invalid_upload_url", cfg.notOnControlPlane(target))
+	}
+
 	f, err := os.OpenFile(artifact, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
 	if errors.Is(err, os.ErrNotExist) {
 		return accountError("artifact_not_found", "the backup file no longer exists on this node")

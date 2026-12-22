@@ -67,7 +67,7 @@ func TestAWholeNodeBackupIsStreamedToTheControlPlaneAsPlaintext(t *testing.T) {
 	}
 
 	sink := newUploadSink(t)
-	cfg := backup.Config{ArtifactsRoot: t.TempDir(), StateRoots: map[string]string{"web.nginx.v1": stateRoot}, UploadClient: sink.server.Client()}
+	cfg := backup.Config{ArtifactsRoot: t.TempDir(), StateRoots: map[string]string{"web.nginx.v1": stateRoot}, UploadClient: sink.server.Client(), ControlPlaneURL: sink.server.URL}
 
 	path, key := createMailArtifact(t, cfg)
 	token := newTestEncryptionKey() // 64 hex characters, the shape of an upload token
@@ -102,7 +102,7 @@ func TestADamagedBackupIsNeverMarkedCompleteByTheDownload(t *testing.T) {
 	}
 
 	sink := newUploadSink(t)
-	cfg := backup.Config{ArtifactsRoot: t.TempDir(), StateRoots: map[string]string{"web.nginx.v1": stateRoot}, UploadClient: sink.server.Client()}
+	cfg := backup.Config{ArtifactsRoot: t.TempDir(), StateRoots: map[string]string{"web.nginx.v1": stateRoot}, UploadClient: sink.server.Client(), ControlPlaneURL: sink.server.URL}
 
 	path, key := createMailArtifact(t, cfg)
 
@@ -132,7 +132,7 @@ func TestADamagedBackupIsNeverMarkedCompleteByTheDownload(t *testing.T) {
 
 func TestTheDownloadRefusesAnAddressThatIsNotAOneTimeUpload(t *testing.T) {
 	sink := newUploadSink(t)
-	cfg := backup.Config{ArtifactsRoot: t.TempDir(), StateRoots: map[string]string{"web.nginx.v1": t.TempDir()}, UploadClient: sink.server.Client()}
+	cfg := backup.Config{ArtifactsRoot: t.TempDir(), StateRoots: map[string]string{"web.nginx.v1": t.TempDir()}, UploadClient: sink.server.Client(), ControlPlaneURL: sink.server.URL}
 
 	path, key := createMailArtifact(t, cfg)
 
@@ -141,5 +141,35 @@ func TestTheDownloadRefusesAnAddressThatIsNotAOneTimeUpload(t *testing.T) {
 			map[string]any{"artifact_path": path, "encryption_key": key, "upload_url": address, "upload_token": newTestEncryptionKey()}))
 		requireStatus(t, name, result, err, protocol.StatusRejected)
 		requireErrorCode(t, name, result, "invalid_upload_url")
+	}
+}
+
+// TestTheDownloadSendsTheWholeNodeBackupOnlyToTheControlPlane is audit A-31: a signed payload
+// cannot send the decrypted node backup to a host other than the panel the node enrolled with.
+func TestTheDownloadSendsTheWholeNodeBackupOnlyToTheControlPlane(t *testing.T) {
+	panel := newUploadSink(t)
+	elsewhere := newUploadSink(t)
+	cfg := backup.Config{ArtifactsRoot: t.TempDir(), StateRoots: map[string]string{"web.nginx.v1": t.TempDir()}, UploadClient: elsewhere.server.Client(), ControlPlaneURL: panel.server.URL}
+
+	path, key := createMailArtifact(t, cfg)
+
+	for name, c := range map[string]struct {
+		controlPlane string
+		address      string
+	}{
+		"another host":           {panel.server.URL, elsewhere.url()},
+		"the panel's host name":  {"https://panel.example.com", elsewhere.url()},
+		"no control plane known": {"", elsewhere.url()},
+	} {
+		cfg.ControlPlaneURL = c.controlPlane
+
+		result, err := backup.New(cfg).Apply(context.Background(), newOp(protocol.OperationObserve, newTestUUID(), newTestUUID(),
+			map[string]any{"artifact_path": path, "encryption_key": key, "upload_url": c.address, "upload_token": newTestEncryptionKey()}))
+		requireStatus(t, name, result, err, protocol.StatusRejected)
+		requireErrorCode(t, name, result, "invalid_upload_url")
+	}
+
+	if elsewhere.data.Len() != 0 || len(elsewhere.tokens) != 0 {
+		t.Fatal("another host received the backup or its token")
 	}
 }

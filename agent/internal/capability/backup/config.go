@@ -1,6 +1,11 @@
 package backup
 
-import "net/http"
+import (
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+)
 
 // Config parameterizes BackupCapability by the fixed, root-owned artifact
 // directory it writes to and the fixed set of other capabilities' own state
@@ -123,4 +128,48 @@ type Config struct {
 	// would let them reach the node's own network. Switched on by an
 	// administrator creating /etc/lesta/backup-allow-private-storage.
 	AllowPrivateStorage bool
+	// ControlPlaneURL is the panel address this node enrolled with
+	// (daemon-config.json's control_plane_url). A download's upload address and
+	// an import's source address must be on its host and port: the node sends
+	// a decrypted backup there, or fetches a file to seal as an account's
+	// backup, so a signed payload must not be able to name another host
+	// (audit A-31). Empty refuses every upload and import address.
+	ControlPlaneURL string
+}
+
+// onControlPlane reports whether target is on the control plane's host and
+// port. The ports are compared as used: an address without one uses its
+// scheme's default.
+func (c Config) onControlPlane(target *url.URL) bool {
+	panel, err := url.Parse(c.ControlPlaneURL)
+	if err != nil || panel.Hostname() == "" || target == nil || target.Hostname() == "" {
+		return false
+	}
+
+	return strings.EqualFold(panel.Hostname(), target.Hostname()) && effectivePort(panel) == effectivePort(target)
+}
+
+func effectivePort(u *url.URL) string {
+	if port := u.Port(); port != "" {
+		return port
+	}
+
+	switch strings.ToLower(u.Scheme) {
+	case "http":
+		return "80"
+	case "https":
+		return "443"
+	}
+
+	return ""
+}
+
+// notOnControlPlane is the message for an address on another host.
+func (c Config) notOnControlPlane(target *url.URL) string {
+	panel, _ := url.Parse(c.ControlPlaneURL)
+	if panel == nil || panel.Hostname() == "" {
+		return "this node has no control plane address configured, so it sends and fetches backups nowhere"
+	}
+
+	return "the address " + net.JoinHostPort(target.Hostname(), effectivePort(target)) + " is not this node's control plane (" + net.JoinHostPort(panel.Hostname(), effectivePort(panel)) + ")"
 }
