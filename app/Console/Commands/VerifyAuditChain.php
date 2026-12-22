@@ -55,7 +55,7 @@ class VerifyAuditChain extends Command
 
         // Removing the oldest events and setting the anchor by hand looks like a prune, except that
         // audit:prune names the anchor in a keyed event. Events written before the key cannot tell.
-        if ($head?->anchor_hash !== null && AuditEvent::query()->orderBy('id')->value('chain_version') === AuditEvent::KEYED_CHAIN) {
+        if ($head->anchor_hash !== null && AuditEvent::query()->orderBy('id')->value('chain_version') === AuditEvent::KEYED_CHAIN) {
             $named = AuditEvent::query()
                 ->where('action', AuditEvent::PRUNED_ACTION)
                 ->where('auditable_type', AuditEvent::CHAIN_AUDITABLE)
