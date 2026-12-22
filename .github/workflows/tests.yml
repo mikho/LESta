@@ -3537,3 +3537,27 @@ jobs:
 
       - name: "Scenario 32 cleanup: remove the canary cron job"
         run: sudo rm -f /etc/cron.d/os-canary
+
+      # --- Scenario 33: the last service using the default applier takes it along (audit A-49) --
+      #
+      # nginx is the only service left that owns lesta-applier.service (bind9 and cron went in
+      # Scenario 32, the mariadb tenant instance in Scenario 31). Removing it must stop and remove
+      # that unit and nginx's files outside its owned roots: the WAF rules and logs, the protected
+      # directories' password hashes and the http-level hardening.
+      - name: "Scenario 33: --remove nginx removes the default applier and nginx's WAF and password files"
+        run: |
+          set -eu
+          test -f /etc/systemd/system/lesta-applier.service
+          sudo sh .install/scripts/install-selected.sh --apply --yes --remove nginx | tail -1 | grep -q '"status":"applied"'
+          sudo systemctl daemon-reload
+          for path in /etc/systemd/system/lesta-applier.service /etc/systemd/system/lesta-applier.service.d /etc/lesta/nginx-auth /etc/lesta/waf /var/log/lesta/waf /etc/logrotate.d/lesta-waf /etc/nginx/conf.d/lesta-hardening.conf; do
+            if sudo test -e "${path}"; then
+              echo "expected ${path} to be removed with nginx" >&2
+              exit 1
+            fi
+          done
+          if sudo systemctl is-active lesta-applier.service; then
+            echo "expected lesta-applier.service to be stopped" >&2
+            exit 1
+          fi
+          sudo systemctl is-active mariadb

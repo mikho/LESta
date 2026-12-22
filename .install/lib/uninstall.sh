@@ -44,7 +44,12 @@
 # uninstall_remove_service below).
 uninstall_service_packages() {
     case "$1" in
-        nginx) printf '%s\n' nginx ;;
+        nginx)
+            printf '%s\n' nginx
+            # The WAF connector install_waf_rules adds; useless without nginx. modsecurity-crs, the
+            # rule set, stays: it is only data, and an operator's Apache ModSecurity may use it.
+            printf '%s\n' libnginx-mod-http-modsecurity
+            ;;
         apache) printf '%s\n' apache2 ;;
         bind9)
             printf '%s\n' bind9
@@ -91,6 +96,57 @@ uninstall_service_units() {
     esac
 }
 
+# uninstall_service_extra_paths <service_id> -> files and folders the service's installer writes
+# outside its manifest's owned_roots, removed with it (audit A-49).
+uninstall_service_extra_paths() {
+    case "$1" in
+        nginx)
+            # The WAF rule file, its audit logs and their rotation; the password hashes of
+            # protected directories; the http-level hardening (nginx/install.sh).
+            printf '%s\n' /etc/lesta/waf /var/log/lesta/waf /etc/logrotate.d/lesta-waf /etc/lesta/nginx-auth /etc/nginx/conf.d/lesta-hardening.conf
+            ;;
+        apache)
+            printf '%s\n' /etc/apache2/conf-enabled/zz-lesta-hardening.conf /etc/apache2/conf-available/zz-lesta-hardening.conf
+            ;;
+        *) return 0 ;;
+    esac
+}
+
+# uninstall_remove_mail_scanners -> stops, disables and purges ClamAV and spamd where the mail
+# installer added them (its --antivirus/--antispam markers, which are mail's owned roots and so
+# must be read before those are removed). They ran on after the mail service was gone (audit
+# A-49). Without a marker the packages are the operator's and stay.
+uninstall_remove_mail_scanners() {
+    local units="" packages="" unit pkg present=""
+
+    if [ -d /var/lib/lesta/mail-antivirus ]; then
+        units="${units} clamav-daemon.service clamav-freshclam.service"
+        packages="${packages} clamav-daemon clamav-freshclam"
+    fi
+
+    if [ -d /var/lib/lesta/mail-antispam ]; then
+        units="${units} spamd.service spamassassin.service"
+        packages="${packages} spamd spamassassin"
+    fi
+
+    [ -n "${packages}" ] || return 0
+
+    for unit in ${units}; do
+        systemctl disable --now "${unit}" >/dev/null 2>&1 || true
+    done
+
+    for pkg in ${packages}; do
+        if dpkg-query -W -f '${Status}' "${pkg}" 2>/dev/null | grep -q ' installed$'; then
+            present="${present} ${pkg}"
+        fi
+    done
+
+    if [ -n "${present}" ]; then
+        # shellcheck disable=SC2086 # one word per package, intended
+        apt-get purge -y ${present} >/dev/null 2>&1 || true
+    fi
+}
+
 # uninstall_service_is_stateful <service_id> -> exit 0 (true) for a service
 # whose own real data cannot be reconstructed from Laravel's own database.
 uninstall_service_is_stateful() {
@@ -119,14 +175,26 @@ uninstall_service_data_root() {
 # service's manifest.json also owns <path>: the shared applier units
 # (lesta-applier.service is nginx's, apache's, bind9's, mail's, mariadb's and
 # php-fpm's; lesta-applier-tenant.service is cron's and agent-daemon's).
+#
+# The default applier (lesta-applier.service and its drop-in folder) is shared only while another
+# service that owns it is installed on this node (uninstall_service_present), not merely listed in
+# the checkout: every one of its six owners can be told present, so the last of them to go takes it
+# along (audit A-49; it ran on for good before). The tenant unit keeps the manifest rule:
+# agent-daemon, its other owner, has no presence check, and must never lose it to cron's removal.
 uninstall_root_is_shared() {
-    local manifest="$1" path="$2" other
+    local manifest="$1" path="$2" other other_service
 
     for other in "$(dirname "$(dirname "${manifest}")")"/*/manifest.json; do
         [ -f "${other}" ] || continue
         [ "${other}" = "${manifest}" ] && continue
 
         if manifest_extract_array "${other}" owned_roots | grep -qxF "${path}"; then
+            case "${path}" in
+                /etc/systemd/system/lesta-applier.service | /etc/systemd/system/lesta-applier.service.d)
+                    other_service=$(basename "$(dirname "${other}")")
+                    uninstall_service_present "${other_service}" || continue
+                    ;;
+            esac
             return 0
         fi
     done
@@ -235,16 +303,23 @@ uninstall_service_present() {
 # function with no record of what already changed.
 uninstall_remove_service() {
     local manifest="$1" service_id="$2" data_root_quarantined="$3"
-    local unit pkg data_root
+    local unit pkg pkgs data_root path
 
     for unit in $(uninstall_service_units "${service_id}"); do
         systemctl disable --now "${unit}" >/dev/null 2>&1 || true
     done
 
-    pkg=$(uninstall_service_packages "${service_id}" | tr '\n' ' ')
-    if [ -n "${pkg}" ]; then
+    # Only the packages that are installed: apt-get purge refuses the whole list over one name it
+    # does not know (libnginx-mod-http-modsecurity on a node whose installer skipped the WAF).
+    pkgs=""
+    for pkg in $(uninstall_service_packages "${service_id}"); do
+        if dpkg-query -W -f '${Status}' "${pkg}" 2>/dev/null | grep -q ' installed$'; then
+            pkgs="${pkgs} ${pkg}"
+        fi
+    done
+    if [ -n "${pkgs}" ]; then
         # shellcheck disable=SC2086
-        apt-get purge -y ${pkg} >/dev/null 2>&1 || true
+        apt-get purge -y ${pkgs} >/dev/null 2>&1 || true
     fi
 
     if [ -d "${FIREWALL_PORTS_DIR:-/var/lib/lesta/firewall/ports.d}" ]; then
@@ -253,6 +328,11 @@ uninstall_remove_service() {
     fi
 
     data_root=$(uninstall_service_data_root "${service_id}")
+
+    # Before the owned roots: the scanners' markers are among them.
+    if [ "${service_id}" = "mail" ]; then
+        uninstall_remove_mail_scanners
+    fi
 
     uninstall_service_owned_roots "${manifest}" "${service_id}" | while IFS= read -r path; do
         [ -n "${path}" ] || continue
@@ -266,6 +346,13 @@ uninstall_remove_service() {
         esac
         rm -rf "${path}"
     done
+
+    for path in $(uninstall_service_extra_paths "${service_id}"); do
+        rm -rf "${path:?}"
+    done
+
+    # A removed applier unit leaves systemd's view until it is reloaded.
+    systemctl daemon-reload >/dev/null 2>&1 || true
 
     if [ "${service_id}" = "cron" ]; then
         rm -f /etc/cron.d/lesta-*
