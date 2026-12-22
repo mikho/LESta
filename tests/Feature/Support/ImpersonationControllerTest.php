@@ -1,11 +1,13 @@
 <?php
 
+use App\Http\Middleware\LimitsImpersonation;
 use App\Models\Account;
 use App\Models\AuditEvent;
 use App\Models\Membership;
 use App\Models\NodeAdminGrant;
 use App\Models\User;
 use App\Models\WebDomain;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 
 test('an admin with permission can start impersonation and lands on the dashboard', function () {
@@ -194,3 +196,41 @@ test('a user who holds a node grant or belongs to a reseller account cannot be i
 
     expect(auth()->id())->toBe($admin->id);
 })->with(['node grant', 'reseller', 'the admin']);
+
+// Audit A-06 (2026-12-17): a deny list missed nine routes that hand the customer's mail, databases,
+// files and backups to the administrator. Impersonation is now an allow list.
+test('while signed in as a customer, routes that hand over the customer\'s data are closed', function (string $route) {
+    expect(LimitsImpersonation::allows($route))->toBeFalse();
+})->with([
+    'mail.accounts.rotate-password', 'mail.accounts.update', 'tenant-databases.rotate-password',
+    'tenant-databases.users.store', 'tenant-databases.users.rotate-password', 'domains.files.index',
+    'domains.files.update', 'account-backups.destination', 'account-backups.copy',
+    'account-backups.import.begin', 'accounts.memberships.destroy',
+    // On neither list: closed until someone decides.
+    'nodes.index', 'some-future.route',
+]);
+
+test('while signed in as a customer, the hosting itself stays open', function (string $route) {
+    expect(LimitsImpersonation::allows($route))->toBeTrue();
+})->with(['dashboard', 'domains.edit', 'dns.records.store', 'mail.accounts.store', 'cron-jobs.update', 'account-backups.store', 'impersonation.destroy', 'logout']);
+
+test('every route the middleware lets through while impersonating is meant to be', function () {
+    $open = collect(Route::getRoutes()->getRoutes())
+        ->map(fn ($route) => $route->getName())
+        // The passkey metadata file every browser reads is public.
+        ->filter(fn (?string $name) => $name !== null && $name !== 'well-known.passkeys' && LimitsImpersonation::allows($name))
+        ->filter(fn (string $name) => Str::is(['*password*', '*token*', '*webhook*', '*passkey*', '*two-factor*', '*download*', '*export*', '*webmail*', '*adminer*', '*ssh-key*', '*files.*', '*destination*', '*copy*'], $name))
+        ->values()
+        ->all();
+
+    expect($open)->toBe([]);
+});
+
+test('while signed in as a customer, the file manager is refused over HTTP', function () {
+    impersonatingACustomer();
+
+    $webDomain = WebDomain::factory()->for(Account::query()->firstOrFail())->create();
+
+    $this->get(route('domains.files.index', $webDomain))->assertForbidden();
+    $this->get(route('domains.edit', $webDomain))->assertOk();
+});
