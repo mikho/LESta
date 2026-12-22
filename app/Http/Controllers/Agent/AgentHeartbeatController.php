@@ -121,18 +121,28 @@ class AgentHeartbeatController extends Controller
         // Fast-lane capabilities are only ever handed out by the fast lane
         // (AgentFileOperationController), once each; never here as well. Each is signed again
         // every time it is handed out; one the signer could not sign stays Dispatched for the next
-        // heartbeat.
+        // heartbeat. An operation past its deadline (about to be failed) or still waiting for an
+        // administrator's passkey takes no place in the batch.
+        $batchSize = (int) config('provisioning.heartbeat_batch_size');
+
         $pendingOperations = ProvisioningOperation::query()
             ->where('node_id', $node->id)
             ->where('status', ProvisioningStatus::Dispatched)
             ->whereNotIn('capability', ProvisioningOperation::FAST_LANE)
+            ->where(fn ($query) => $query->whereNull('deadline')->orWhere('deadline', '>', now()))
+            ->where(fn ($query) => $query
+                ->where('confirmation_required', false)
+                ->orWhereHas('handouts', fn ($handouts) => $handouts->whereNotNull('signed')->where('expires_at', '>', now())))
             ->oldest('dispatched_at')
-            ->limit(10)
+            ->limit($batchSize)
             ->get();
 
+        // A full batch means more are waiting: the node comes back in 10 seconds, not a minute, so a
+        // resync of a few hundred operations or one busy tenant is delivered before the deadline
+        // fails the rest (audit A-04, 2026-12-17: 10 a minute against a 5-minute deadline).
         return response()->json([
             'ack' => true,
-            'next_heartbeat_seconds' => 60,
+            'next_heartbeat_seconds' => $pendingOperations->count() >= $batchSize ? 10 : 60,
             'pending_operations' => app(SignsOperationsForNode::class)->handle($node, $pendingOperations)['signed'],
         ]);
     }

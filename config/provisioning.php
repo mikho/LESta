@@ -65,6 +65,17 @@ return [
     'dispatch_deadline_minutes' => (int) env('PROVISIONING_DISPATCH_DEADLINE_MINUTES', 5),
 
     /*
+    |--------------------------------------------------------------------------
+    | Heartbeat batch size
+    |--------------------------------------------------------------------------
+    |
+    | How many operations one heartbeat hands a node. A full batch asks the node back in 10
+    | seconds instead of 60, so a node takes about 150 a minute while it has a backlog.
+    |
+    */
+    'heartbeat_batch_size' => (int) env('PROVISIONING_HEARTBEAT_BATCH_SIZE', 25),
+
+    /*
     | Capabilities whose operations run longer than the dispatch deadline, in minutes: the node's
     | applier gives a backup or restore three hours (agent/cmd/lesta-agent/applier.go), and the
     | operation may wait a heartbeat or two first. A passkey-confirmed one gets this on top of the

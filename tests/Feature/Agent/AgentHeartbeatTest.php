@@ -423,3 +423,64 @@ test('an operation the signer refuses is rejected and audited, never handed out'
         ->and($operation->errors[0]['code'] ?? null)->toBe('sign_refused')
         ->and(AuditEvent::query()->where('action', 'operation.sign_refused')->where('auditable_id', $operation->id)->exists())->toBeTrue();
 });
+
+// Audit A-04 (2026-12-17): a node got 10 operations a minute against a 5-minute deadline, so a
+// resync or one busy tenant failed everyone else's changes.
+test('a full batch asks the node back in ten seconds and a partial one in a minute', function () {
+    config(['provisioning.heartbeat_batch_size' => 3]);
+
+    $node = Node::factory()->create();
+    $credential = $node->completeEnrollment('1', '1.0.0');
+
+    $dispatch = function (int $count) use ($node): void {
+        foreach (range(1, $count) as $ignored) {
+            $webDomain = WebDomain::factory()->for($node)->create();
+            ProvisioningOperation::factory()->dispatched()->create([
+                'provisionable_type' => $webDomain->getMorphClass(),
+                'provisionable_id' => $webDomain->id,
+                'node_id' => $node->id,
+                'resource_id' => $webDomain->uuid,
+            ]);
+        }
+    };
+
+    $dispatch(3);
+    $full = $this->withHeader('Authorization', 'Bearer '.$credential)->postJson('/agent/v1/heartbeat', heartbeatPayload());
+    expect(signedEnvelopes($full->json('pending_operations')))->toHaveCount(3)
+        ->and($full->json('next_heartbeat_seconds'))->toBe(10);
+
+    ProvisioningOperation::query()->update(['status' => ProvisioningStatus::Applied]);
+    $dispatch(2);
+    $partial = $this->withHeader('Authorization', 'Bearer '.$credential)->postJson('/agent/v1/heartbeat', heartbeatPayload());
+    expect(signedEnvelopes($partial->json('pending_operations')))->toHaveCount(2)
+        ->and($partial->json('next_heartbeat_seconds'))->toBe(60);
+});
+
+test('operations past their deadline or waiting for a passkey take no place in the batch', function () {
+    config(['provisioning.heartbeat_batch_size' => 1]);
+
+    $node = Node::factory()->create();
+    $credential = $node->completeEnrollment('1', '1.0.0');
+
+    $make = function (array $attributes) use ($node): ProvisioningOperation {
+        $webDomain = WebDomain::factory()->for($node)->create();
+
+        return ProvisioningOperation::factory()->dispatched()->create([
+            'provisionable_type' => $webDomain->getMorphClass(),
+            'provisionable_id' => $webDomain->id,
+            'node_id' => $node->id,
+            'resource_id' => $webDomain->uuid,
+            ...$attributes,
+        ]);
+    };
+
+    $make(['dispatched_at' => now()->subMinutes(10), 'deadline' => now()->subMinute()]);
+    $make(['dispatched_at' => now()->subMinutes(9), 'confirmation_required' => true]);
+    $deliverable = $make(['dispatched_at' => now()->subMinutes(8)]);
+
+    $response = $this->withHeader('Authorization', 'Bearer '.$credential)->postJson('/agent/v1/heartbeat', heartbeatPayload());
+
+    $pending = signedEnvelopes($response->json('pending_operations'));
+    expect($pending)->toHaveCount(1)
+        ->and($pending[0]['idempotency_key'])->toBe($deliverable->idempotency_key);
+});
