@@ -26,10 +26,12 @@ daemon_write_config() {
         "$(json_kv_raw "heartbeat_interval_seconds" "${heartbeat_interval}")" \
         "$(json_kv_str "protocol_version" "${protocol_version}")")
 
-    install -d -m 0750 -o lesta-agent -g lesta /etc/lesta/agent 2>/dev/null || true
+    # root:lesta, as agent.sh makes it: the daemon only reads here, and a folder it owned let it
+    # swap the names root writes through for links (audit A-09).
+    install -d -m 0750 -o root -g lesta /etc/lesta/agent 2>/dev/null || true
     printf '%s\n' "${payload}" > "${DAEMON_CONFIG_PATH}.tmp"
     chmod 0640 "${DAEMON_CONFIG_PATH}.tmp"
-    chown lesta-agent:lesta "${DAEMON_CONFIG_PATH}.tmp" 2>/dev/null || true
+    chown -h lesta-agent:lesta "${DAEMON_CONFIG_PATH}.tmp" 2>/dev/null || true
     mv -f "${DAEMON_CONFIG_PATH}.tmp" "${DAEMON_CONFIG_PATH}"
 }
 

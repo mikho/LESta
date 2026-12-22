@@ -315,7 +315,7 @@ func addTree(tw *tar.Writer, prefix, root string, skip func(name string) bool, c
 // file, a file that shrinks while being read is zero-filled to keep the archive
 // valid, and one that grows is cut at its recorded size.
 func addRegular(tw *tar.Writer, name, path string, count func(int64) error, report *archiveReport) error {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		report.Skipped = append(report.Skipped, name+": "+err.Error())
 

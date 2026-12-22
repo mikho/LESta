@@ -3,10 +3,12 @@ package cron
 import (
 	"archive/tar"
 	"compress/gzip"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"syscall"
 )
 
 // ArchiveState tars+gzips cfg.StateRoot in its entirety, writing the result
@@ -73,17 +75,38 @@ func archiveDirectory(root string, w io.Writer) error {
 			return nil
 		}
 
+		// executions/<account> belongs to the tenant: the name may be a link or a FIFO by now.
+		// Opened without following a link or blocking, checked on the descriptor, copied for
+		// exactly the header's size (audit A-10, 2026-12-17).
+		f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+		if err != nil {
+			return nil
+		}
+		defer func() { _ = f.Close() }()
+
+		opened, err := f.Stat()
+		if err != nil || !opened.Mode().IsRegular() {
+			return nil
+		}
+
+		hdr, err = tar.FileInfoHeader(opened, "")
+		if err != nil {
+			return err
+		}
+		hdr.Name = filepath.ToSlash(rel)
+
 		if err := tw.WriteHeader(hdr); err != nil {
 			return err
 		}
 
-		f, err := os.Open(path)
-		if err != nil {
+		written, err := io.CopyN(tw, f, hdr.Size)
+		if err != nil && !errors.Is(err, io.EOF) {
 			return err
 		}
-		defer f.Close()
 
-		_, err = io.Copy(tw, f)
+		if written < hdr.Size {
+			_, err = io.CopyN(tw, zeros{}, hdr.Size-written)
+		}
 
 		return err
 	})
@@ -96,4 +119,13 @@ func archiveDirectory(root string, w io.Writer) error {
 	}
 
 	return gz.Close()
+}
+
+// zeros fills a file that shrank while it was archived, without holding the gap in memory.
+type zeros struct{}
+
+func (zeros) Read(p []byte) (int, error) {
+	clear(p)
+
+	return len(p), nil
 }

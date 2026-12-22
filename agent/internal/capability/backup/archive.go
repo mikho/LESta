@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 )
 
 // schedulerCronCapability mirrors mailCapability's own established pattern
@@ -211,25 +213,48 @@ func addDirToTar(tw *tar.Writer, root, prefix string) error {
 			return nil
 		}
 
-		hdr, err := tar.FileInfoHeader(info, "")
-		if err != nil {
-			return err
-		}
-
-		hdr.Name = name
-
-		if err := tw.WriteHeader(hdr); err != nil {
-			return err
-		}
-
-		f, err := os.Open(path)
-		if err != nil {
-			return err
-		}
-		defer f.Close()
-
-		_, err = io.Copy(tw, f)
-
-		return err
+		return addWalkedRegular(tw, name, path)
 	})
+}
+
+// addWalkedRegular adds one file the walk found. A state root can hold folders a tenant owns (cron's
+// executions/<account>), where the name may be a link or a FIFO by the time it is opened: it is
+// opened without following a link and without blocking, checked on the descriptor, and copied for
+// exactly the size in its header, zero-filled if it shrank. A file that is gone or no longer
+// regular is left out, not an error (audit A-10, 2026-12-17).
+func addWalkedRegular(tw *tar.Writer, name, path string) error {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = f.Close() }()
+
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return nil
+	}
+
+	hdr, err := tar.FileInfoHeader(info, "")
+	if err != nil {
+		return err
+	}
+
+	hdr.Name = name
+
+	if err := tw.WriteHeader(hdr); err != nil {
+		return err
+	}
+
+	written, err := io.CopyN(tw, f, hdr.Size)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return fmt.Errorf("reading %s: %w", name, err)
+	}
+
+	if written < hdr.Size {
+		if _, err := io.CopyN(tw, zeroReader{}, hdr.Size-written); err != nil {
+			return fmt.Errorf("writing %s: %w", name, err)
+		}
+	}
+
+	return nil
 }

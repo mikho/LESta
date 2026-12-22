@@ -7,10 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/user"
 	"regexp"
 	"strconv"
+	"syscall"
 	"time"
 
 	"github.com/mikho/LESta/agent/internal/fsid"
@@ -156,7 +158,7 @@ func applyObserve(cfg Config, req applyRequest) applyResponse {
 			return errResponse("content_too_large", fmt.Sprintf("file exceeds the %d byte read limit", maxContentBytes))
 		}
 
-		content, err := os.ReadFile(resolved)
+		content, err := readRegular(resolved, maxContentBytes)
 		if err != nil {
 			return errResponse("read_failed", err.Error())
 		}
@@ -283,7 +285,7 @@ func applyUpdate(cfg Config, req applyRequest) applyResponse {
 		return errResponse("invalid_content", "content_base64 is not valid base64")
 	}
 
-	if err := os.WriteFile(resolved, content, 0o644); err != nil {
+	if err := overwriteRegular(resolved, content); err != nil {
 		return errResponse("write_failed", err.Error())
 	}
 
@@ -416,4 +418,58 @@ func applyPrivileged(ctx context.Context, cfg Config, req applyRequest) (applyRe
 	}
 
 	return resp, nil
+}
+
+// readRegular reads at most limit bytes of the regular file at path. The name is the tenant's and
+// may have become a link or a FIFO since it was looked at: it is opened without following a link
+// or blocking and checked on the descriptor (audit A-11, 2026-12-17).
+func readRegular(path string, limit int64) ([]byte, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("not a regular file")
+	}
+
+	content, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(content)) > limit {
+		return nil, fmt.Errorf("the file grew past the %d byte read limit", limit)
+	}
+
+	return content, nil
+}
+
+// overwriteRegular replaces the content of the regular file at path, opened as readRegular opens
+// it, and truncated only once the descriptor is known to be that file.
+func overwriteRegular(path string, content []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return err
+	}
+
+	info, err := f.Stat()
+	if err == nil && !info.Mode().IsRegular() {
+		err = fmt.Errorf("not a regular file")
+	}
+	if err == nil {
+		err = f.Truncate(0)
+	}
+	if err == nil {
+		_, err = f.Write(content)
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+
+	return err
 }

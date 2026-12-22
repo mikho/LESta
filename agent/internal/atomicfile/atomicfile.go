@@ -9,9 +9,11 @@ import (
 	"strconv"
 )
 
-// Write puts content at path with exactly mode. It is written to path+".tmp" beside it, flushed to
-// disk, and renamed into place, which is atomic on one filesystem; the temporary file is removed
-// when anything fails. The directory is created when it is missing.
+// Write puts content at path with exactly mode. It is written to a new temporary file beside it
+// (a random name, created exclusively, so nothing that can write the directory can have put a link
+// or another file there first; audit A-09, 2026-12-17), flushed to disk, and renamed into place,
+// which is atomic on one filesystem; the temporary file is removed when anything fails. The
+// directory is created when it is missing.
 func Write(path string, content []byte, mode os.FileMode) error {
 	return WriteOwned(path, content, mode, "")
 }
@@ -34,24 +36,23 @@ func WriteOwned(path string, content []byte, mode os.FileMode, group string) err
 		}
 	}
 
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	dir := filepath.Dir(path)
+
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("creating directory for %s: %w", path, err)
 	}
 
-	tmp := path + ".tmp"
-
-	if err := writeSynced(tmp, content, mode); err != nil {
-		_ = os.Remove(tmp)
-
-		return err
+	f, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return fmt.Errorf("creating a staged file for %s: %w", path, err)
 	}
 
-	if gid >= 0 {
-		if err := os.Chown(tmp, 0, gid); err != nil {
-			_ = os.Remove(tmp)
+	tmp := f.Name()
 
-			return fmt.Errorf("setting the owner of %s: %w", tmp, err)
-		}
+	if err := writeSynced(f, content, mode, gid); err != nil {
+		_ = os.Remove(tmp)
+
+		return fmt.Errorf("writing staged file for %s: %w", path, err)
 	}
 
 	if err := os.Rename(tmp, path); err != nil {
@@ -63,32 +64,35 @@ func WriteOwned(path string, content []byte, mode os.FileMode, group string) err
 	return nil
 }
 
-func writeSynced(path string, content []byte, mode os.FileMode) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode)
-	if err != nil {
-		return fmt.Errorf("writing staged file %s: %w", path, err)
-	}
-
+// writeSynced writes content to the open file, gives it exactly mode (the creation mode is cut by
+// the umask) and, when gid is not -1, root:gid, all through the descriptor, then flushes and
+// closes it.
+func writeSynced(f *os.File, content []byte, mode os.FileMode, gid int) error {
 	if _, err := f.Write(content); err != nil {
 		_ = f.Close()
 
-		return fmt.Errorf("writing staged file %s: %w", path, err)
+		return err
+	}
+
+	if err := f.Chmod(mode); err != nil {
+		_ = f.Close()
+
+		return fmt.Errorf("setting the mode: %w", err)
+	}
+
+	if gid >= 0 {
+		if err := f.Chown(0, gid); err != nil {
+			_ = f.Close()
+
+			return fmt.Errorf("setting the owner: %w", err)
+		}
 	}
 
 	if err := f.Sync(); err != nil {
 		_ = f.Close()
 
-		return fmt.Errorf("flushing staged file %s: %w", path, err)
+		return fmt.Errorf("flushing: %w", err)
 	}
 
-	if err := f.Close(); err != nil {
-		return fmt.Errorf("writing staged file %s: %w", path, err)
-	}
-
-	// The creation mode is cut by the umask; the file is to have exactly mode.
-	if err := os.Chmod(path, mode); err != nil {
-		return fmt.Errorf("setting the mode of %s: %w", path, err)
-	}
-
-	return nil
+	return f.Close()
 }

@@ -77,20 +77,21 @@ func MkdirAll(root *os.Root, rel string, mode fs.FileMode, own *Owner) error {
 	return nil
 }
 
-// WriteFile writes content to rel inside root, creating missing parents. A link already at rel is
-// replaced, never written through.
+// WriteFile writes content to rel inside root, creating missing parents. Anything at rel that is not
+// a regular file (a link, a FIFO, a device) is removed first, never written through or blocked on
+// (audit A-11, 2026-12-17: an existing FIFO hung the write).
 func WriteFile(root *os.Root, rel string, content io.Reader, mode fs.FileMode, own *Owner) error {
 	if err := MkdirAll(root, filepath.Dir(rel), 0o750, own); err != nil {
 		return err
 	}
 
-	if info, err := root.Lstat(rel); err == nil && info.Mode()&fs.ModeSymlink != 0 {
+	if info, err := root.Lstat(rel); err == nil && !info.Mode().IsRegular() && !info.IsDir() {
 		if err := root.Remove(rel); err != nil {
 			return err
 		}
 	}
 
-	f, err := root.OpenFile(rel, os.O_WRONLY|os.O_CREATE|os.O_TRUNC|syscall.O_NOFOLLOW, mode)
+	f, err := root.OpenFile(rel, os.O_WRONLY|os.O_CREATE|os.O_TRUNC|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, mode)
 	if err != nil {
 		return err
 	}

@@ -5,7 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // sandbox is a folder to extract into, inside a parent that holds one file nothing may touch.
@@ -178,4 +180,30 @@ func FuzzExtract(f *testing.F) {
 
 		assertContained(t, parent)
 	})
+}
+
+// Audit A-11 (2026-12-17): a FIFO already at the name made the write block forever.
+func TestWriteFileReplacesAFIFOInsteadOfBlockingOnIt(t *testing.T) {
+	_, dest, root := sandbox(t)
+
+	if err := syscall.Mkfifo(filepath.Join(dest, "f"), 0o644); err != nil {
+		t.Fatalf("mkfifo: %v", err)
+	}
+
+	done := make(chan error, 1)
+	go func() { done <- WriteFile(root, "f", strings.NewReader("content"), 0o640, nil) }()
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("WriteFile: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("WriteFile blocked on a FIFO")
+	}
+
+	got, err := os.ReadFile(filepath.Join(dest, "f"))
+	if err != nil || string(got) != "content" {
+		t.Fatalf("got %q, %v", got, err)
+	}
 }
