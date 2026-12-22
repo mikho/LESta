@@ -14,6 +14,14 @@ use Illuminate\Support\Facades\Log;
 class AgentCronExecutionController extends Controller
 {
     /**
+     * The most output bytes stored for one execution: the agent's own cap. Longer output, from
+     * an older agent or a tenant-written log, is cut on a character boundary and marked.
+     */
+    public const OUTPUT_LIMIT_BYTES = 65536;
+
+    private const TRUNCATION_NOTE = "\n... [truncated]";
+
+    /**
      * Ingest a batch of cron execution-history entries reported by a node's daemon. An entry
      * whose resource_id does not resolve to a CronJob actually owned by the authenticated node
      * is silently skipped (logged, not errored), so one bad entry never fails the whole batch.
@@ -56,7 +64,7 @@ class AgentCronExecutionController extends Controller
                 [
                     'finished_at' => $this->normalise($entry['finished_at']),
                     'exit_code' => $entry['exit_code'],
-                    'output' => $entry['output'],
+                    'output' => $this->bounded($entry['output'] ?? ''),
                 ],
             );
 
@@ -64,6 +72,15 @@ class AgentCronExecutionController extends Controller
         }
 
         return response()->json(['accepted' => $accepted]);
+    }
+
+    private function bounded(string $output): string
+    {
+        if (strlen($output) <= self::OUTPUT_LIMIT_BYTES) {
+            return $output;
+        }
+
+        return mb_strcut($output, 0, self::OUTPUT_LIMIT_BYTES - strlen(self::TRUNCATION_NOTE), 'UTF-8').self::TRUNCATION_NOTE;
     }
 
     private function normalise(string $timestamp): Carbon

@@ -102,3 +102,25 @@ test('an unauthenticated cron-executions request is rejected', function () {
 
     $response->assertStatus(401);
 });
+
+test('an execution with long or empty output is stored without failing the batch', function () {
+    $node = Node::factory()->create();
+    $credential = $node->completeEnrollment('1', '1.0.0');
+    $cronJob = CronJob::factory()->for($node)->create();
+
+    // 65,553 bytes: the old agent's capped output plus its note, over a TEXT column.
+    $long = executionEntry($cronJob, ['output' => str_repeat('é', 40000)."\n... [truncated]"]);
+    $silent = executionEntry($cronJob, ['started_at' => now()->subMinutes(2)->toIso8601String(), 'output' => '']);
+
+    $this->withHeader('Authorization', 'Bearer '.$credential)
+        ->postJson('/agent/v1/cron-executions', cronExecutionsPayload([$long, $silent]))
+        ->assertOk()
+        ->assertJson(['accepted' => 2]);
+
+    $outputs = CronJobExecution::query()->where('cron_job_id', $cronJob->id)->orderBy('started_at')->pluck('output');
+
+    expect($outputs[0])->toBe('')
+        ->and(strlen($outputs[1]))->toBeLessThanOrEqual(65536)
+        ->and(mb_check_encoding($outputs[1], 'UTF-8'))->toBeTrue()
+        ->and($outputs[1])->toEndWith("\n... [truncated]");
+});

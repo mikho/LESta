@@ -8,7 +8,7 @@ Fixes from the security audit of 2026-12-17.
 
 ### Upgrading
 
-1. Update the panel as usual.
+1. Update the panel as usual, and run `php artisan migrate`.
 2. On every node, run the installer of each service the node has, as in step 2 of 1.0.105. The firewall, cron and webmail changes are in the installers.
 3. Run `php artisan lesta:nodes:resync-web-domains --node <node>` for each web node, so every account's domains folder is closed (A-02) at once rather than at its next change.
 
@@ -29,6 +29,7 @@ Fixes from the security audit of 2026-12-17.
 - **Adminer and webmail cannot run programs through `passthru` (audit A-51)**, like the other ways to run a program, which were already off.
 - **The node waits as long as the applier works (audit A-38).** For the default and identity appliers the agent gave up after one minute, while they may work for ten; an operation over a minute lost its result.
 - **A cron time with a sign is refused (audit A-61).** A field such as `+5` was accepted, and cron then ignored the account's whole cron file.
+- **One cron job no longer stops the run history of the whole node (audit A-19).** A job that printed a lot was stored as 65,553 bytes, over the column's 65,535, and a job that printed nothing was refused as missing output. Either one failed the node's whole report, again every minute, so no job on the node got new history. The panel now stores up to 64 KiB per run, cut on a character boundary, and accepts empty output; the agent keeps its note inside that limit. Run `php artisan migrate`.
 - **Opening SSH always needs a passkey (audit A-05).** A request whose payload named `open` twice in different letter case (`{"open":true,"Open":false}`) was read as closing, so the signer signed it without a passkey, and the node read it as opening. JSON with a repeated key, or two keys that differ only in case, is now refused by the signer and by the node, and such a key counts as opening. The signer is rebuilt: run `install-signer.sh --apply` on the panel host.
 
 ## Agent 1.0.105 (2026-12-15)

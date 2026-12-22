@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"syscall"
 	"time"
+	"unicode/utf8"
 )
 
 const (
@@ -106,14 +107,23 @@ func RunJob(cfg Config, resourceID, runAs string) int {
 	return exitCode
 }
 
-// boundOutput truncates output to outputCapBytes, appending a note when it
-// does.
+// truncationNote marks output that boundOutput cut.
+const truncationNote = "\n... [truncated]"
+
+// boundOutput keeps output, note included, within outputCapBytes, cutting on a
+// UTF-8 character boundary: a cut mid-character would be sent as U+FFFD, which
+// is longer, and the panel stores no more than outputCapBytes.
 func boundOutput(output string) string {
 	if len(output) <= outputCapBytes {
 		return output
 	}
 
-	return output[:outputCapBytes] + "\n... [truncated]"
+	cut := outputCapBytes - len(truncationNote)
+	for cut > 0 && !utf8.RuneStart(output[cut]) {
+		cut--
+	}
+
+	return output[:cut] + truncationNote
 }
 
 // appendExecutionLog appends one JSON-lines entry to

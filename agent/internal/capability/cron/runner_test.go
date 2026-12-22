@@ -143,7 +143,7 @@ func TestRunJobTruncatesOutputExceedingTheCap(t *testing.T) {
 	if !strings.HasSuffix(entry.Output, "[truncated]") {
 		t.Fatalf("expected the logged output to end with a truncation note, got a %d-byte tail: %q", len(entry.Output), entry.Output[max(0, len(entry.Output)-40):])
 	}
-	if len(entry.Output) > 65536+len("\n... [truncated]") {
+	if len(entry.Output) > 65536 {
 		t.Fatalf("expected the logged output to stay bounded near the 65536-byte cap, got %d bytes", len(entry.Output))
 	}
 }
