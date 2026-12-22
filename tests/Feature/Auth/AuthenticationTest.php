@@ -1,7 +1,10 @@
 <?php
 
+use App\Actions\Fortify\UniformSignInTime;
 use App\Models\User;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Sleep;
 use Laravel\Fortify\Features;
 
 test('login screen can be rendered', function () {
@@ -77,6 +80,7 @@ test('users are rate limited', function () {
 });
 
 test('guesses at one address from many clients meet the hourly limit', function () {
+    Sleep::fake();
     $user = User::factory()->create();
 
     foreach (range(1, 60) as $client) {
@@ -88,4 +92,26 @@ test('guesses at one address from many clients meet the hourly limit', function 
     $this->withServerVariables(['REMOTE_ADDR' => '10.9.9.9'])
         ->post(route('login.store'), ['email' => $user->email, 'password' => 'password'])
         ->assertTooManyRequests();
+});
+
+test('one client trying many addresses meets its own limit', function () {
+    Sleep::fake();
+    foreach (range(1, 20) as $guess) {
+        $this->post(route('login.store'), ['email' => "nobody{$guess}@example.com", 'password' => 'wrong'])
+            ->assertSessionHasErrors('email');
+    }
+
+    $this->post(route('login.store'), ['email' => 'nobody21@example.com', 'password' => 'wrong'])
+        ->assertTooManyRequests();
+});
+
+test('an address no user has is answered no sooner than a wrong password and is logged', function () {
+    Log::spy();
+    $started = microtime(true);
+
+    $this->post(route('login.store'), ['email' => 'nobody@example.com', 'password' => 'wrong'])
+        ->assertSessionHasErrors('email');
+
+    expect(microtime(true) - $started)->toBeGreaterThanOrEqual(UniformSignInTime::MINIMUM_MICROSECONDS / 1_000_000);
+    Log::shouldHaveReceived('warning')->withArgs(fn (string $message, array $context): bool => $context === ['ip' => '127.0.0.1'])->once();
 });

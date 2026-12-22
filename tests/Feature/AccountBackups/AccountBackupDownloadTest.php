@@ -9,6 +9,7 @@ use App\Models\AccountBackup;
 use App\Models\AccountBackupDestination;
 use App\Models\AccountBackupDownload;
 use App\Models\AccountNodeIdentity;
+use App\Models\AuditEvent;
 use App\Models\MailDomain;
 use App\Models\Membership;
 use App\Models\Node;
@@ -274,6 +275,22 @@ test('an owner saves their own storage; the keys are encrypted and never sent ba
 
     expect($destination->fresh()->bucket)->toBe('other-bucket')
         ->and($destination->fresh()->secret_key)->toBe('example-secret-key/1234');
+});
+
+test('saving and removing the storage are audited without the keys', function () {
+    [$account, , $owner] = accountWithCompletedBackup();
+
+    $this->actingAs($owner)->put(route('account-backups.destination'), destinationInput())->assertSessionHasNoErrors();
+    $this->actingAs($owner)->delete(route('account-backups.destination.destroy'))->assertRedirect();
+
+    $saved = AuditEvent::query()->where('action', 'backup_destination.saved')->sole();
+    $removed = AuditEvent::query()->where('action', 'backup_destination.removed')->sole();
+
+    expect($saved->account_id)->toBe($account->id)
+        ->and($saved->actor_id)->toBe($owner->id)
+        ->and($saved->metadata)->toMatchArray(['bucket' => 'my-backups', 'keys_changed' => true])
+        ->and(json_encode($saved->metadata))->not->toContain('AKIAEXAMPLEKEY')->not->toContain('example-secret-key')
+        ->and($removed->metadata['bucket'])->toBe('my-backups');
 });
 
 test('unsafe storage settings are refused', function (array $override, string $field) {

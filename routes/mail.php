@@ -12,7 +12,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('mail/{mailDomain}/edit', [MailDomainController::class, 'edit'])->name('mail.edit');
     Route::put('mail/{mailDomain}', [MailDomainController::class, 'update'])->name('mail.update');
     Route::delete('mail/{mailDomain}', [MailDomainController::class, 'destroy'])->name('mail.destroy');
-    Route::post('mail/{mailDomain}/verify', [MailDomainController::class, 'verify'])->middleware('throttle:6,1')->name('mail.verify');
+    Route::post('mail/{mailDomain}/verify', [MailDomainController::class, 'verify'])->middleware('throttle:6,1,mail-verify')->name('mail.verify');
     Route::post('mail/{mailDomain}/suspend', [MailDomainController::class, 'suspend'])->name('mail.suspend');
     Route::post('mail/{mailDomain}/unsuspend', [MailDomainController::class, 'unsuspend'])->name('mail.unsuspend');
 

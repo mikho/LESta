@@ -13,7 +13,7 @@ The token's user and the token itself.
 **Answers:**
 
 - `200` The user. Data: [User](/docs/api-reference/chapter-14#user).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `429` Too many requests (about:blank), or too many failed tokens from this address (too-many-failed-tokens). A [problem document](/docs/api-reference/chapter-14#problem).
 
 ### `GET /accounts`
@@ -30,7 +30,7 @@ The user's own accounts, the accounts managed by a reseller account the user own
 **Answers:**
 
 - `200` A page of accounts. Data: [Account](/docs/api-reference/chapter-14#account) (a page of them).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
 - `429` Too many requests (about:blank), or too many failed tokens from this address (too-many-failed-tokens). A [problem document](/docs/api-reference/chapter-14#problem).
 
@@ -47,7 +47,7 @@ Only changes made through this token are found; another token's or the panel's a
 **Answers:**
 
 - `200` The operation. Data: [Operation](/docs/api-reference/chapter-14#operation).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `429` Too many requests (about:blank), or too many failed tokens from this address (too-many-failed-tokens). A [problem document](/docs/api-reference/chapter-14#problem).
 
@@ -71,7 +71,7 @@ Needs the web:read ability.
 **Answers:**
 
 - `200` A page of results. Data: [WebDomain](/docs/api-reference/chapter-14#webdomain) (a page of them).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -94,7 +94,7 @@ Needs the web:write ability. Refused (403) while the account is suspended.
 
 - `202` Accepted. The nodes apply the change next; poll the operation in Location. Data: [WebDomain](/docs/api-reference/chapter-14#webdomain).
 - `400` The Idempotency-Key header is not 1 to 255 printable characters (urn:lesta:problem:invalid-idempotency-key). A [problem document](/docs/api-reference/chapter-14#problem).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `409` The Idempotency-Key was used with another request (idempotency-key-reused), or that request is still running (idempotency-key-in-progress). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -116,7 +116,7 @@ Needs the web:read ability.
 **Answers:**
 
 - `200` The resource. Data: [WebDomain](/docs/api-reference/chapter-14#webdomain).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `429` Too many requests (about:blank), or too many failed tokens from this address (too-many-failed-tokens). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -137,7 +137,7 @@ Needs the web:write ability. Refused (403) while the account is suspended. Field
 **Answers:**
 
 - `202` Accepted. The nodes apply the change next; poll the operation in Location. Data: [WebDomain](/docs/api-reference/chapter-14#webdomain).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -158,7 +158,7 @@ Needs the web:write ability. Refused (403) while the account is suspended.
 **Answers:**
 
 - `202` Accepted. The nodes apply the change next; poll the operation in Location. Data: null.
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -182,7 +182,7 @@ Needs the web:write ability. Refused (403) while the account is suspended.
 - `200` Nothing to change (for example, already suspended). Data: [WebDomain](/docs/api-reference/chapter-14#webdomain).
 - `202` Accepted. The nodes apply the change next; poll the operation in Location. Data: [WebDomain](/docs/api-reference/chapter-14#webdomain).
 - `400` The Idempotency-Key header is not 1 to 255 printable characters (urn:lesta:problem:invalid-idempotency-key). A [problem document](/docs/api-reference/chapter-14#problem).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `409` The Idempotency-Key was used with another request (idempotency-key-reused), or that request is still running (idempotency-key-in-progress). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -207,7 +207,7 @@ Needs the web:write ability. Refused (403) while the account is suspended.
 - `200` Nothing to change (for example, already suspended). Data: [WebDomain](/docs/api-reference/chapter-14#webdomain).
 - `202` Accepted. The nodes apply the change next; poll the operation in Location. Data: [WebDomain](/docs/api-reference/chapter-14#webdomain).
 - `400` The Idempotency-Key header is not 1 to 255 printable characters (urn:lesta:problem:invalid-idempotency-key). A [problem document](/docs/api-reference/chapter-14#problem).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `409` The Idempotency-Key was used with another request (idempotency-key-reused), or that request is still running (idempotency-key-in-progress). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -235,7 +235,7 @@ Needs the dns:read ability.
 **Answers:**
 
 - `200` A page of results. Data: [DnsZone](/docs/api-reference/chapter-14#dnszone) (a page of them).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -258,7 +258,7 @@ Needs the dns:write ability. Refused (403) while the account is suspended.
 
 - `202` Accepted. The nodes apply the change next; poll the address in Location. Data: [DnsZone](/docs/api-reference/chapter-14#dnszone).
 - `400` The Idempotency-Key header is not 1 to 255 printable characters (urn:lesta:problem:invalid-idempotency-key). A [problem document](/docs/api-reference/chapter-14#problem).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `409` The Idempotency-Key was used with another request (idempotency-key-reused), or that request is still running (idempotency-key-in-progress). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -280,7 +280,7 @@ Needs the dns:read ability.
 **Answers:**
 
 - `200` The resource. Data: [DnsZone](/docs/api-reference/chapter-14#dnszone).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `429` Too many requests (about:blank), or too many failed tokens from this address (too-many-failed-tokens). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -301,7 +301,7 @@ Needs the dns:write ability. Refused (403) while the account is suspended. Field
 **Answers:**
 
 - `202` Accepted. The nodes apply the change next; poll the address in Location. Data: [DnsZone](/docs/api-reference/chapter-14#dnszone).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -322,7 +322,7 @@ Needs the dns:write ability. Refused (403) while the account is suspended.
 **Answers:**
 
 - `202` Accepted. The nodes apply the change next; poll the address in Location. Data: null.
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -346,7 +346,7 @@ Needs the dns:write ability. Refused (403) while the account is suspended.
 - `200` Nothing to change (for example, already suspended). Data: [DnsZone](/docs/api-reference/chapter-14#dnszone).
 - `202` Accepted. The nodes apply the change next; poll the address in Location. Data: [DnsZone](/docs/api-reference/chapter-14#dnszone).
 - `400` The Idempotency-Key header is not 1 to 255 printable characters (urn:lesta:problem:invalid-idempotency-key). A [problem document](/docs/api-reference/chapter-14#problem).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `409` The Idempotency-Key was used with another request (idempotency-key-reused), or that request is still running (idempotency-key-in-progress). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -371,7 +371,7 @@ Needs the dns:write ability. Refused (403) while the account is suspended.
 - `200` Nothing to change (for example, already suspended). Data: [DnsZone](/docs/api-reference/chapter-14#dnszone).
 - `202` Accepted. The nodes apply the change next; poll the address in Location. Data: [DnsZone](/docs/api-reference/chapter-14#dnszone).
 - `400` The Idempotency-Key header is not 1 to 255 printable characters (urn:lesta:problem:invalid-idempotency-key). A [problem document](/docs/api-reference/chapter-14#problem).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `409` The Idempotency-Key was used with another request (idempotency-key-reused), or that request is still running (idempotency-key-in-progress). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -395,7 +395,7 @@ Needs the dns:read ability.
 **Answers:**
 
 - `200` A page of results. Data: [DnsRecord](/docs/api-reference/chapter-14#dnsrecord) (a page of them).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -419,7 +419,7 @@ Needs the dns:write ability. Refused (403) while the account is suspended.
 
 - `202` Accepted. The nodes apply the change next; poll the address in Location. Data: [DnsRecord](/docs/api-reference/chapter-14#dnsrecord).
 - `400` The Idempotency-Key header is not 1 to 255 printable characters (urn:lesta:problem:invalid-idempotency-key). A [problem document](/docs/api-reference/chapter-14#problem).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `409` The Idempotency-Key was used with another request (idempotency-key-reused), or that request is still running (idempotency-key-in-progress). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -442,7 +442,7 @@ Needs the dns:read ability.
 **Answers:**
 
 - `200` The resource. Data: [DnsRecord](/docs/api-reference/chapter-14#dnsrecord).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `429` Too many requests (about:blank), or too many failed tokens from this address (too-many-failed-tokens). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -464,7 +464,7 @@ Needs the dns:write ability. Refused (403) while the account is suspended. Field
 **Answers:**
 
 - `202` Accepted. The nodes apply the change next; poll the address in Location. Data: [DnsRecord](/docs/api-reference/chapter-14#dnsrecord).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -486,7 +486,7 @@ Needs the dns:write ability. Refused (403) while the account is suspended.
 **Answers:**
 
 - `202` Accepted. The nodes apply the change next; poll the address in Location. Data: null.
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -511,7 +511,7 @@ Needs the dns:write ability. Refused (403) while the account is suspended.
 - `200` Nothing to change (for example, already suspended). Data: [DnsRecord](/docs/api-reference/chapter-14#dnsrecord).
 - `202` Accepted. The nodes apply the change next; poll the address in Location. Data: [DnsRecord](/docs/api-reference/chapter-14#dnsrecord).
 - `400` The Idempotency-Key header is not 1 to 255 printable characters (urn:lesta:problem:invalid-idempotency-key). A [problem document](/docs/api-reference/chapter-14#problem).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `409` The Idempotency-Key was used with another request (idempotency-key-reused), or that request is still running (idempotency-key-in-progress). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -537,7 +537,7 @@ Needs the dns:write ability. Refused (403) while the account is suspended.
 - `200` Nothing to change (for example, already suspended). Data: [DnsRecord](/docs/api-reference/chapter-14#dnsrecord).
 - `202` Accepted. The nodes apply the change next; poll the address in Location. Data: [DnsRecord](/docs/api-reference/chapter-14#dnsrecord).
 - `400` The Idempotency-Key header is not 1 to 255 printable characters (urn:lesta:problem:invalid-idempotency-key). A [problem document](/docs/api-reference/chapter-14#problem).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `409` The Idempotency-Key was used with another request (idempotency-key-reused), or that request is still running (idempotency-key-in-progress). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -565,7 +565,7 @@ Needs the mail:read ability.
 **Answers:**
 
 - `200` A page of results. Data: [MailDomain](/docs/api-reference/chapter-14#maildomain) (a page of them).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -588,7 +588,7 @@ Needs the mail:write ability. Refused (403) while the account is suspended.
 
 - `202` Accepted. The nodes apply the change next; poll the address in Location. Data: [MailDomain](/docs/api-reference/chapter-14#maildomain).
 - `400` The Idempotency-Key header is not 1 to 255 printable characters (urn:lesta:problem:invalid-idempotency-key). A [problem document](/docs/api-reference/chapter-14#problem).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `409` The Idempotency-Key was used with another request (idempotency-key-reused), or that request is still running (idempotency-key-in-progress). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -610,7 +610,7 @@ Needs the mail:read ability.
 **Answers:**
 
 - `200` The resource. Data: [MailDomain](/docs/api-reference/chapter-14#maildomain).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `429` Too many requests (about:blank), or too many failed tokens from this address (too-many-failed-tokens). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -631,7 +631,7 @@ Needs the mail:write ability. Refused (403) while the account is suspended. Fiel
 **Answers:**
 
 - `202` Accepted. The nodes apply the change next; poll the address in Location. Data: [MailDomain](/docs/api-reference/chapter-14#maildomain).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -652,7 +652,7 @@ Needs the mail:write ability. Refused (403) while the account is suspended.
 **Answers:**
 
 - `202` Accepted. The nodes apply the change next; poll the address in Location. Data: null.
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -676,7 +676,7 @@ Needs the mail:write ability. Refused (403) while the account is suspended.
 - `200` Nothing to change (for example, already suspended). Data: [MailDomain](/docs/api-reference/chapter-14#maildomain).
 - `202` Accepted. The nodes apply the change next; poll the address in Location. Data: [MailDomain](/docs/api-reference/chapter-14#maildomain).
 - `400` The Idempotency-Key header is not 1 to 255 printable characters (urn:lesta:problem:invalid-idempotency-key). A [problem document](/docs/api-reference/chapter-14#problem).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `409` The Idempotency-Key was used with another request (idempotency-key-reused), or that request is still running (idempotency-key-in-progress). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -701,7 +701,7 @@ Needs the mail:write ability. Refused (403) while the account is suspended.
 - `200` Nothing to change (for example, already suspended). Data: [MailDomain](/docs/api-reference/chapter-14#maildomain).
 - `202` Accepted. The nodes apply the change next; poll the address in Location. Data: [MailDomain](/docs/api-reference/chapter-14#maildomain).
 - `400` The Idempotency-Key header is not 1 to 255 printable characters (urn:lesta:problem:invalid-idempotency-key). A [problem document](/docs/api-reference/chapter-14#problem).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `409` The Idempotency-Key was used with another request (idempotency-key-reused), or that request is still running (idempotency-key-in-progress). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -725,7 +725,7 @@ Needs the mail:read ability.
 **Answers:**
 
 - `200` A page of results. Data: [Mailbox](/docs/api-reference/chapter-14#mailbox) (a page of them).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -749,7 +749,7 @@ Needs the mail:write ability. Refused (403) while the account is suspended. The 
 
 - `202` Accepted. The nodes apply the change next; poll the address in Location. Data: [MailboxWithPassword](/docs/api-reference/chapter-14#mailboxwithpassword).
 - `400` The Idempotency-Key header is not 1 to 255 printable characters (urn:lesta:problem:invalid-idempotency-key). A [problem document](/docs/api-reference/chapter-14#problem).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `409` The Idempotency-Key was used with another request (idempotency-key-reused), or that request is still running (idempotency-key-in-progress). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -772,7 +772,7 @@ Needs the mail:read ability.
 **Answers:**
 
 - `200` The resource. Data: [Mailbox](/docs/api-reference/chapter-14#mailbox).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `429` Too many requests (about:blank), or too many failed tokens from this address (too-many-failed-tokens). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -794,7 +794,7 @@ Needs the mail:write ability. Refused (403) while the account is suspended. Fiel
 **Answers:**
 
 - `202` Accepted. The nodes apply the change next; poll the address in Location. Data: [Mailbox](/docs/api-reference/chapter-14#mailbox).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -816,7 +816,7 @@ Needs the mail:write ability. Refused (403) while the account is suspended.
 **Answers:**
 
 - `202` Accepted. The nodes apply the change next; poll the address in Location. Data: null.
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -841,7 +841,7 @@ Needs the mail:write ability. Refused (403) while the account is suspended.
 - `200` Nothing to change (for example, already suspended). Data: [Mailbox](/docs/api-reference/chapter-14#mailbox).
 - `202` Accepted. The nodes apply the change next; poll the address in Location. Data: [Mailbox](/docs/api-reference/chapter-14#mailbox).
 - `400` The Idempotency-Key header is not 1 to 255 printable characters (urn:lesta:problem:invalid-idempotency-key). A [problem document](/docs/api-reference/chapter-14#problem).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `409` The Idempotency-Key was used with another request (idempotency-key-reused), or that request is still running (idempotency-key-in-progress). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -867,7 +867,7 @@ Needs the mail:write ability. Refused (403) while the account is suspended.
 - `200` Nothing to change (for example, already suspended). Data: [Mailbox](/docs/api-reference/chapter-14#mailbox).
 - `202` Accepted. The nodes apply the change next; poll the address in Location. Data: [Mailbox](/docs/api-reference/chapter-14#mailbox).
 - `400` The Idempotency-Key header is not 1 to 255 printable characters (urn:lesta:problem:invalid-idempotency-key). A [problem document](/docs/api-reference/chapter-14#problem).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `409` The Idempotency-Key was used with another request (idempotency-key-reused), or that request is still running (idempotency-key-in-progress). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -892,7 +892,7 @@ Needs the mail:write ability. Refused (403) while the account is suspended. The 
 
 - `202` Accepted. The nodes apply the change next; poll the address in Location. Data: [MailboxWithPassword](/docs/api-reference/chapter-14#mailboxwithpassword).
 - `400` The Idempotency-Key header is not 1 to 255 printable characters (urn:lesta:problem:invalid-idempotency-key). A [problem document](/docs/api-reference/chapter-14#problem).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `409` The Idempotency-Key was used with another request (idempotency-key-reused), or that request is still running (idempotency-key-in-progress). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -919,7 +919,7 @@ Needs the databases:read ability.
 **Answers:**
 
 - `200` A page of results. Data: [Database](/docs/api-reference/chapter-14#database) (a page of them).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -942,7 +942,7 @@ Needs the databases:write ability. Refused (403) while the account is suspended.
 
 - `202` Accepted. The nodes apply the change next; poll the address in Location. Data: [DatabaseWithPassword](/docs/api-reference/chapter-14#databasewithpassword).
 - `400` The Idempotency-Key header is not 1 to 255 printable characters (urn:lesta:problem:invalid-idempotency-key). A [problem document](/docs/api-reference/chapter-14#problem).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `409` The Idempotency-Key was used with another request (idempotency-key-reused), or that request is still running (idempotency-key-in-progress). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -964,7 +964,7 @@ Needs the databases:read ability.
 **Answers:**
 
 - `200` The resource. Data: [Database](/docs/api-reference/chapter-14#database).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `429` Too many requests (about:blank), or too many failed tokens from this address (too-many-failed-tokens). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -983,7 +983,7 @@ Needs the databases:write ability. Refused (403) while the account is suspended.
 **Answers:**
 
 - `202` Accepted. The nodes apply the change next; poll the address in Location. Data: null.
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1007,7 +1007,7 @@ Needs the databases:write ability. Refused (403) while the account is suspended.
 - `200` Nothing to change (for example, already suspended). Data: [Database](/docs/api-reference/chapter-14#database).
 - `202` Accepted. The nodes apply the change next; poll the address in Location. Data: [Database](/docs/api-reference/chapter-14#database).
 - `400` The Idempotency-Key header is not 1 to 255 printable characters (urn:lesta:problem:invalid-idempotency-key). A [problem document](/docs/api-reference/chapter-14#problem).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `409` The Idempotency-Key was used with another request (idempotency-key-reused), or that request is still running (idempotency-key-in-progress). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1032,7 +1032,7 @@ Needs the databases:write ability. Refused (403) while the account is suspended.
 - `200` Nothing to change (for example, already suspended). Data: [Database](/docs/api-reference/chapter-14#database).
 - `202` Accepted. The nodes apply the change next; poll the address in Location. Data: [Database](/docs/api-reference/chapter-14#database).
 - `400` The Idempotency-Key header is not 1 to 255 printable characters (urn:lesta:problem:invalid-idempotency-key). A [problem document](/docs/api-reference/chapter-14#problem).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `409` The Idempotency-Key was used with another request (idempotency-key-reused), or that request is still running (idempotency-key-in-progress). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1056,7 +1056,7 @@ Needs the databases:write ability. Refused (403) while the account is suspended.
 
 - `202` Accepted. The nodes apply the change next; poll the address in Location. Data: [DatabaseWithPassword](/docs/api-reference/chapter-14#databasewithpassword).
 - `400` The Idempotency-Key header is not 1 to 255 printable characters (urn:lesta:problem:invalid-idempotency-key). A [problem document](/docs/api-reference/chapter-14#problem).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `409` The Idempotency-Key was used with another request (idempotency-key-reused), or that request is still running (idempotency-key-in-progress). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1080,7 +1080,7 @@ Needs the databases:read ability.
 **Answers:**
 
 - `200` A page of results. Data: [DatabaseUser](/docs/api-reference/chapter-14#databaseuser) (a page of them).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1104,7 +1104,7 @@ Needs the databases:write ability. Refused (403) while the account is suspended.
 
 - `202` Accepted. The nodes apply the change next; poll the address in Location. Data: [DatabaseUserWithPassword](/docs/api-reference/chapter-14#databaseuserwithpassword).
 - `400` The Idempotency-Key header is not 1 to 255 printable characters (urn:lesta:problem:invalid-idempotency-key). A [problem document](/docs/api-reference/chapter-14#problem).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `409` The Idempotency-Key was used with another request (idempotency-key-reused), or that request is still running (idempotency-key-in-progress). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1127,7 +1127,7 @@ Needs the databases:read ability.
 **Answers:**
 
 - `200` The resource. Data: [DatabaseUser](/docs/api-reference/chapter-14#databaseuser).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `429` Too many requests (about:blank), or too many failed tokens from this address (too-many-failed-tokens). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1149,7 +1149,7 @@ Needs the databases:write ability. Refused (403) while the account is suspended.
 **Answers:**
 
 - `202` Accepted. The nodes apply the change next; poll the address in Location. Data: [DatabaseUser](/docs/api-reference/chapter-14#databaseuser).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1171,7 +1171,7 @@ Needs the databases:write ability. Refused (403) while the account is suspended.
 **Answers:**
 
 - `202` Accepted. The nodes apply the change next; poll the address in Location. Data: null.
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1195,7 +1195,7 @@ Needs the databases:write ability. Refused (403) while the account is suspended.
 
 - `202` Accepted. The nodes apply the change next; poll the address in Location. Data: [DatabaseUserWithPassword](/docs/api-reference/chapter-14#databaseuserwithpassword).
 - `400` The Idempotency-Key header is not 1 to 255 printable characters (urn:lesta:problem:invalid-idempotency-key). A [problem document](/docs/api-reference/chapter-14#problem).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `409` The Idempotency-Key was used with another request (idempotency-key-reused), or that request is still running (idempotency-key-in-progress). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1222,7 +1222,7 @@ Needs the cron:read ability.
 **Answers:**
 
 - `200` A page of results. Data: [CronJob](/docs/api-reference/chapter-14#cronjob) (a page of them).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1245,7 +1245,7 @@ Needs the cron:write ability. Refused (403) while the account is suspended.
 
 - `202` Accepted. The nodes apply the change next; poll the address in Location. Data: [CronJob](/docs/api-reference/chapter-14#cronjob).
 - `400` The Idempotency-Key header is not 1 to 255 printable characters (urn:lesta:problem:invalid-idempotency-key). A [problem document](/docs/api-reference/chapter-14#problem).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `409` The Idempotency-Key was used with another request (idempotency-key-reused), or that request is still running (idempotency-key-in-progress). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1267,7 +1267,7 @@ Needs the cron:read ability.
 **Answers:**
 
 - `200` The resource. Data: [CronJob](/docs/api-reference/chapter-14#cronjob).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `429` Too many requests (about:blank), or too many failed tokens from this address (too-many-failed-tokens). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1288,7 +1288,7 @@ Needs the cron:write ability. Refused (403) while the account is suspended. Fiel
 **Answers:**
 
 - `202` Accepted. The nodes apply the change next; poll the address in Location. Data: [CronJob](/docs/api-reference/chapter-14#cronjob).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1309,7 +1309,7 @@ Needs the cron:write ability. Refused (403) while the account is suspended.
 **Answers:**
 
 - `202` Accepted. The nodes apply the change next; poll the address in Location. Data: null.
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1333,7 +1333,7 @@ Needs the cron:write ability. Refused (403) while the account is suspended.
 - `200` Nothing to change (for example, already suspended). Data: [CronJob](/docs/api-reference/chapter-14#cronjob).
 - `202` Accepted. The nodes apply the change next; poll the address in Location. Data: [CronJob](/docs/api-reference/chapter-14#cronjob).
 - `400` The Idempotency-Key header is not 1 to 255 printable characters (urn:lesta:problem:invalid-idempotency-key). A [problem document](/docs/api-reference/chapter-14#problem).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `409` The Idempotency-Key was used with another request (idempotency-key-reused), or that request is still running (idempotency-key-in-progress). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1358,7 +1358,7 @@ Needs the cron:write ability. Refused (403) while the account is suspended.
 - `200` Nothing to change (for example, already suspended). Data: [CronJob](/docs/api-reference/chapter-14#cronjob).
 - `202` Accepted. The nodes apply the change next; poll the address in Location. Data: [CronJob](/docs/api-reference/chapter-14#cronjob).
 - `400` The Idempotency-Key header is not 1 to 255 printable characters (urn:lesta:problem:invalid-idempotency-key). A [problem document](/docs/api-reference/chapter-14#problem).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `409` The Idempotency-Key was used with another request (idempotency-key-reused), or that request is still running (idempotency-key-in-progress). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1385,7 +1385,7 @@ Needs the backups:read ability.
 **Answers:**
 
 - `200` A page of results. Data: [Backup](/docs/api-reference/chapter-14#backup) (a page of them).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1408,7 +1408,7 @@ Needs the backups:write ability. Refused (403) while the account is suspended.
 
 - `202` Accepted. The nodes apply the change next; poll the address in Location. Data: [Backup](/docs/api-reference/chapter-14#backup).
 - `400` The Idempotency-Key header is not 1 to 255 printable characters (urn:lesta:problem:invalid-idempotency-key). A [problem document](/docs/api-reference/chapter-14#problem).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `409` The Idempotency-Key was used with another request (idempotency-key-reused), or that request is still running (idempotency-key-in-progress). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1430,7 +1430,7 @@ Needs the backups:read ability.
 **Answers:**
 
 - `200` The resource. Data: [Backup](/docs/api-reference/chapter-14#backup).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `429` Too many requests (about:blank), or too many failed tokens from this address (too-many-failed-tokens). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1449,7 +1449,7 @@ Needs the backups:write ability. Refused (403) while the account is suspended.
 **Answers:**
 
 - `202` Accepted. The nodes apply the change next; poll the address in Location. Data: null.
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1474,7 +1474,7 @@ Needs the backups:write ability. Refused (403) while the account is suspended. A
 
 - `202` Accepted. The nodes apply the change next; poll the address in Location. Data: [Backup](/docs/api-reference/chapter-14#backup).
 - `400` The Idempotency-Key header is not 1 to 255 printable characters (urn:lesta:problem:invalid-idempotency-key). A [problem document](/docs/api-reference/chapter-14#problem).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `409` The Idempotency-Key was used with another request (idempotency-key-reused), or that request is still running (idempotency-key-in-progress). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1501,7 +1501,7 @@ Needs the usage:read ability.
 **Answers:**
 
 - `200` A page of results. Data: [UsageSnapshot](/docs/api-reference/chapter-14#usagesnapshot) (a page of them).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1522,7 +1522,7 @@ Needs the usage:read ability.
 **Answers:**
 
 - `200` A page of results. Data: [UsageMonth](/docs/api-reference/chapter-14#usagemonth) (a page of them).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1548,7 +1548,7 @@ Needs the admin:read ability and the accounts.view_as_support permission. The hi
 **Answers:**
 
 - `200` A page of results. Data: [Account](/docs/api-reference/chapter-14#account) (a page of them).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1570,7 +1570,7 @@ Needs the admin:write ability and the accounts.create permission. An owner witho
 
 - `201` Created. Data: [Account](/docs/api-reference/chapter-14#account).
 - `400` The Idempotency-Key header is not 1 to 255 printable characters (urn:lesta:problem:invalid-idempotency-key). A [problem document](/docs/api-reference/chapter-14#problem).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `409` The Idempotency-Key was used with another request (idempotency-key-reused), or that request is still running (idempotency-key-in-progress). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1590,7 +1590,7 @@ Needs the admin:read ability and the accounts.view_as_support permission.
 **Answers:**
 
 - `200` The resource. Data: [Account](/docs/api-reference/chapter-14#account).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `429` Too many requests (about:blank), or too many failed tokens from this address (too-many-failed-tokens). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1610,7 +1610,7 @@ Needs the admin:write ability and the accounts.update permission. Fields left ou
 **Answers:**
 
 - `200` Done. Data: [Account](/docs/api-reference/chapter-14#account).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1631,7 +1631,7 @@ Needs the admin:write ability and the accounts.delete permission. Its sites, mai
 **Answers:**
 
 - `200` Done. Data: null.
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1652,7 +1652,7 @@ Needs the admin:write ability and the accounts.suspend permission. Each resource
 
 - `200` Done. Data: [Account](/docs/api-reference/chapter-14#account).
 - `400` The Idempotency-Key header is not 1 to 255 printable characters (urn:lesta:problem:invalid-idempotency-key). A [problem document](/docs/api-reference/chapter-14#problem).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `409` The Idempotency-Key was used with another request (idempotency-key-reused), or that request is still running (idempotency-key-in-progress). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1674,7 +1674,7 @@ Needs the admin:write ability and the accounts.unsuspend permission.
 
 - `200` Done. Data: [Account](/docs/api-reference/chapter-14#account).
 - `400` The Idempotency-Key header is not 1 to 255 printable characters (urn:lesta:problem:invalid-idempotency-key). A [problem document](/docs/api-reference/chapter-14#problem).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `409` The Idempotency-Key was used with another request (idempotency-key-reused), or that request is still running (idempotency-key-in-progress). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1696,7 +1696,7 @@ Needs the admin:write ability and the accounts.update permission.
 **Answers:**
 
 - `200` Done. Data: [Account](/docs/api-reference/chapter-14#account).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1715,7 +1715,7 @@ Needs the admin:write ability and the accounts.update permission.
 **Answers:**
 
 - `200` Done. Data: [Account](/docs/api-reference/chapter-14#account).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1739,7 +1739,7 @@ Needs the admin:read ability and the packages.view_any permission.
 **Answers:**
 
 - `200` A page of results. Data: [Package](/docs/api-reference/chapter-14#package) (a page of them).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1761,7 +1761,7 @@ Needs the admin:write ability and the packages.create permission. A new package 
 
 - `201` Created. Data: [Package](/docs/api-reference/chapter-14#package).
 - `400` The Idempotency-Key header is not 1 to 255 printable characters (urn:lesta:problem:invalid-idempotency-key). A [problem document](/docs/api-reference/chapter-14#problem).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `409` The Idempotency-Key was used with another request (idempotency-key-reused), or that request is still running (idempotency-key-in-progress). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1781,7 +1781,7 @@ Needs the admin:read ability and the packages.view permission.
 **Answers:**
 
 - `200` The resource. Data: [Package](/docs/api-reference/chapter-14#package).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `429` Too many requests (about:blank), or too many failed tokens from this address (too-many-failed-tokens). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1801,7 +1801,7 @@ Needs the admin:write ability and the packages.update permission. Fields left ou
 **Answers:**
 
 - `200` Done. Data: [Package](/docs/api-reference/chapter-14#package).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1820,7 +1820,7 @@ Needs the admin:write ability and the packages.delete permission.
 **Answers:**
 
 - `200` Done. Data: null.
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1842,7 +1842,7 @@ Needs the admin:write ability and the packages.update permission.
 **Answers:**
 
 - `200` Done. Data: [Package](/docs/api-reference/chapter-14#package).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1866,7 +1866,7 @@ Needs the admin:read ability and the nodes.view_any permission.
 **Answers:**
 
 - `200` A page of results. Data: [Node](/docs/api-reference/chapter-14#node) (a page of them).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1885,7 +1885,7 @@ Needs the admin:read ability and the nodes.view permission.
 **Answers:**
 
 - `200` The resource. Data: [Node](/docs/api-reference/chapter-14#node).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `429` Too many requests (about:blank), or too many failed tokens from this address (too-many-failed-tokens). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1905,7 +1905,7 @@ Needs the admin:write ability and the nodes.suspend permission.
 
 - `200` Done. Data: [Node](/docs/api-reference/chapter-14#node).
 - `400` The Idempotency-Key header is not 1 to 255 printable characters (urn:lesta:problem:invalid-idempotency-key). A [problem document](/docs/api-reference/chapter-14#problem).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `409` The Idempotency-Key was used with another request (idempotency-key-reused), or that request is still running (idempotency-key-in-progress). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1927,7 +1927,7 @@ Needs the admin:write ability and the nodes.unsuspend permission.
 
 - `200` Done. Data: [Node](/docs/api-reference/chapter-14#node).
 - `400` The Idempotency-Key header is not 1 to 255 printable characters (urn:lesta:problem:invalid-idempotency-key). A [problem document](/docs/api-reference/chapter-14#problem).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `409` The Idempotency-Key was used with another request (idempotency-key-reused), or that request is still running (idempotency-key-in-progress). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1953,7 +1953,7 @@ Needs the admin:read ability and the backups.view_any permission.
 **Answers:**
 
 - `200` A page of results. Data: [NodeBackup](/docs/api-reference/chapter-14#nodebackup) (a page of them).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1975,7 +1975,7 @@ Needs the admin:write ability and the backups.create permission.
 
 - `202` Accepted; the nodes apply the change next. Poll the operation in Location. Data: [NodeBackup](/docs/api-reference/chapter-14#nodebackup).
 - `400` The Idempotency-Key header is not 1 to 255 printable characters (urn:lesta:problem:invalid-idempotency-key). A [problem document](/docs/api-reference/chapter-14#problem).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `409` The Idempotency-Key was used with another request (idempotency-key-reused), or that request is still running (idempotency-key-in-progress). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -1995,7 +1995,7 @@ Needs the admin:read ability and the backups.view permission.
 **Answers:**
 
 - `200` The resource. Data: [NodeBackup](/docs/api-reference/chapter-14#nodebackup).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `429` Too many requests (about:blank), or too many failed tokens from this address (too-many-failed-tokens). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -2013,7 +2013,7 @@ Needs the admin:write ability and the backups.delete permission.
 **Answers:**
 
 - `202` Accepted; the nodes apply the change next. Poll the operation in Location. Data: null.
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -2039,7 +2039,7 @@ Needs the admin:read ability and the web_domains.view_any permission. Read only;
 **Answers:**
 
 - `200` A page of results. Data: [WebDomain](/docs/api-reference/chapter-14#webdomain) (a page of them).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -2061,7 +2061,7 @@ Needs the admin:read ability and the dns_zones.view_any permission. Read only; e
 **Answers:**
 
 - `200` A page of results. Data: [DnsZone](/docs/api-reference/chapter-14#dnszone) (a page of them).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -2083,7 +2083,7 @@ Needs the admin:read ability and the mail_domains.view_any permission. Read only
 **Answers:**
 
 - `200` A page of results. Data: [MailDomain](/docs/api-reference/chapter-14#maildomain) (a page of them).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -2104,7 +2104,7 @@ Needs the admin:read ability and the tenant_databases.view_any permission. Read 
 **Answers:**
 
 - `200` A page of results. Data: [Database](/docs/api-reference/chapter-14#database) (a page of them).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -2125,7 +2125,7 @@ Needs the admin:read ability and the cron_jobs.view_any permission. Read only; e
 **Answers:**
 
 - `200` A page of results. Data: [CronJob](/docs/api-reference/chapter-14#cronjob) (a page of them).
-- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token). A [problem document](/docs/api-reference/chapter-14#problem).
+- `401` The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no longer has the role it was made with (token-no-longer-allowed), or its user is an administrator who has not turned on two-factor authentication (two-factor-required). A [problem document](/docs/api-reference/chapter-14#problem).
 - `403` The token lacks the ability (missing-ability), is restricted to another account (account-restricted), the account is suspended and the call changes it (account-suspended), the login lacks the platform permission (missing-permission), or the user may not do this (about:blank). A [problem document](/docs/api-reference/chapter-14#problem).
 - `404` No such resource here. A [problem document](/docs/api-reference/chapter-14#problem).
 - `422` The input is invalid (urn:lesta:problem:validation, with errors), or a package limit is reached (urn:lesta:problem:quota-exceeded). A [problem document](/docs/api-reference/chapter-14#problem).
@@ -2139,7 +2139,7 @@ The objects the calls take and answer. A type with `null` may be null. `uuid` an
 
 ### <a id="problem"></a>Problem
 
-An RFC 9457 problem document. type is urn:lesta:problem:<name> for the problems the API names (invalid-token, too-many-failed-tokens, missing-ability, missing-permission, account-restricted, account-suspended, validation, quota-exceeded, no-capacity, invalid-idempotency-key, idempotency-key-reused, idempotency-key-in-progress), otherwise about:blank with the status's own title.
+An RFC 9457 problem document. type is urn:lesta:problem:<name> for the problems the API names (invalid-token, token-no-longer-allowed, two-factor-required, too-many-failed-tokens, missing-ability, missing-permission, account-restricted, account-suspended, validation, quota-exceeded, no-capacity, invalid-idempotency-key, idempotency-key-reused, idempotency-key-in-progress), otherwise about:blank with the status's own title.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |

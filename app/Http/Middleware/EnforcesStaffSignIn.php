@@ -13,7 +13,8 @@ use Symfony\Component\HttpFoundation\Response;
 /**
  * Two rules for platform users (the provider's staff), whose login reaches every customer:
  * two-factor authentication is mandatory once their grace period is over (until it is on, every
- * page leads to the security settings), and "remember me" is not honoured for them.
+ * page leads to the security settings), and "remember me" is not honoured for them. The first
+ * rule also holds for node admin grant holders, who can stop services and open SSH on a node.
  */
 class EnforcesStaffSignIn
 {
@@ -45,12 +46,13 @@ class EnforcesStaffSignIn
     }
 
     /**
-     * Whether $user is a platform user who has not turned two-factor authentication on.
+     * Whether $user is a platform user or a node admin grant holder who has not turned
+     * two-factor authentication on.
      */
     public static function mustSetUp(User $user): bool
     {
         return Features::canManageTwoFactorAuthentication()
             && ! $user->hasEnabledTwoFactorAuthentication()
-            && $user->isPlatformUser();
+            && $user->isStaffOrNodeAdmin();
     }
 }

@@ -6,6 +6,7 @@ use App\Concerns\ResolvesCurrentAccount;
 use App\Http\Controllers\Controller;
 use App\Models\AccountBackup;
 use App\Models\AccountBackupSchedule;
+use App\Models\AuditEvent;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -42,6 +43,8 @@ class AccountBackupScheduleController extends Controller
 
         $schedule->forceFill(['account_id' => $account->id, 'frequency' => $data['frequency'], 'parts' => $parts === [] ? AccountBackup::PARTS : $parts]);
         $schedule->forceFill(['next_run_at' => $data['frequency'] === 'off' ? null : $schedule->nextRunAfter(now())])->save();
+
+        AuditEvent::record($account, 'backup_schedule.updated', $request->user(), null, ['frequency' => $schedule->frequency, 'parts' => $schedule->parts]);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => $data['frequency'] === 'off' ? __('Automatic backups are off.') : __('Automatic backups saved.')]);
 

@@ -1,8 +1,10 @@
 <?php
 
 use App\Models\Membership;
+use App\Models\NodeAdminGrant;
 use App\Models\User;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Assert;
 use Laravel\Fortify\Features;
@@ -74,4 +76,29 @@ test('signing out everywhere else removes the other session rows and the remembe
     expect(DB::table('sessions')->where('id', 'another-browser')->exists())->toBeFalse()
         ->and(DB::table('sessions')->where('id', 'someone-else')->exists())->toBeTrue()
         ->and($user->refresh()->remember_token)->not->toBe('old-token');
+});
+
+test('a node admin grant holder gets a grace period and after it must turn two-factor authentication on', function () {
+    $grant = NodeAdminGrant::factory()->create();
+    $holder = $grant->user->refresh();
+
+    expect($holder->two_factor_grace_until?->isFuture())->toBeTrue();
+    $this->actingAs($holder)->get(route('nodes.edit', $grant->node))->assertOk();
+
+    $holder->forceFill(['two_factor_grace_until' => now()->subMinute()])->save();
+
+    $this->actingAs($holder->refresh())->get(route('nodes.edit', $grant->node))->assertRedirect(route('security.edit'));
+});
+
+test('remember me is dropped for a platform user however they sign in, a passkey included', function () {
+    $admin = Membership::factory()->providerAdmin()->create()->user;
+    $customer = Membership::factory()->owner()->create()->user;
+    $recaller = Auth::guard('web')->getRecallerName();
+
+    // The passkey sign-in calls the guard's login() with the "remember" it read itself.
+    Auth::guard('web')->login($admin, remember: true);
+    expect(Cookie::hasQueued($recaller))->toBeFalse();
+
+    Auth::guard('web')->login($customer, remember: true);
+    expect(Cookie::hasQueued($recaller))->toBeTrue();
 });

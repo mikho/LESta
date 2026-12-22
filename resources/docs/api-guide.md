@@ -26,7 +26,7 @@ Create one under `Settings → API tokens` (`/settings/api-tokens`). The page as
 
 **The token is shown once**, right after you create it, with a copy button. Only a hash of it is stored, so nobody, administrators included, can show it to you again. If you lose it, revoke it and create a new one. Tokens start with `lesta_`, so a leaked one is easy to recognise in logs and secret scanners.
 
-The list shows each token's abilities, its account restriction, when it expires, and when and from which address it was last used. **Revoke** removes a token at once; a script using it gets `401` from its next call. Creating and revoking tokens is recorded in the audit log. Deleting your login deletes your tokens.
+The list shows each token's abilities, its account restriction, when it expires, and when and from which address it was last used. **Revoke** removes a token at once; a script using it gets `401` from its next call. Creating and revoking tokens is recorded in the audit log. Deleting your login deletes your tokens, and changing or resetting your password revokes them all. A platform administrator's tokens stop working once their two-factor grace period is over, until two-factor authentication is on.
 
 What a token can never do, whatever its abilities: create or revoke tokens, change your password, two-factor settings or passkeys, sign in as someone else, or open the support view of an account.
 
@@ -68,6 +68,8 @@ Every error is a problem document ([RFC 9457](https://www.rfc-editor.org/rfc/rfc
 | ------ | ----------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `400`  | `invalid-idempotency-key`           | The `Idempotency-Key` header is not 1 to 255 printable characters.                                             |
 | `401`  | `invalid-token`                     | The token is missing, unknown, revoked or expired. Checked first, before anything in the address is looked up. |
+| `401`  | `token-no-longer-allowed`           | The token's user no longer has the role the token was made with.                                               |
+| `401`  | `two-factor-required`               | The token belongs to an administrator who has not turned on two-factor authentication.                         |
 | `403`  | `missing-ability`                   | The token lacks the ability this call needs.                                                                   |
 | `403`  | `missing-permission`                | Your login lacks the platform permission an admin call needs (Chapter 5).                                      |
 | `403`  | `account-restricted`                | The token is restricted to another account.                                                                    |

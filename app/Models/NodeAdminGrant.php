@@ -33,6 +33,18 @@ class NodeAdminGrant extends Model implements ProviderAdminManaged
     /** @use HasFactory<NodeAdminGrantFactory> */
     use HasFactory, HasUuid;
 
+    /**
+     * A new grant holder gets a grace period to turn two-factor authentication on, as a new
+     * platform user does (App\Http\Middleware\EnforcesStaffSignIn).
+     */
+    protected static function booted(): void
+    {
+        static::created(function (NodeAdminGrant $grant): void {
+            User::query()->whereKey($grant->user_id)->whereNull('two_factor_grace_until')
+                ->update(['two_factor_grace_until' => now()->addDays((int) config('auth.staff_two_factor_grace_days', 7))]);
+        });
+    }
+
     public function getRouteKeyName(): string
     {
         return 'uuid';

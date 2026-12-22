@@ -41,6 +41,7 @@ use RuntimeException;
  * @property Carbon|null $certificate_issued_at
  * @property Carbon|null $certificate_expires_at
  * @property string|null $last_certificate_error
+ * @property Carbon|null $certificate_retry_at when a failed certificate order may be tried again
  * @property array<string, mixed>|null $acme_order_state
  * @property int $desired_state_version
  * @property Carbon|null $suspended_at
@@ -81,6 +82,7 @@ class WebDomain extends Model
             'hotlink_allowed_hosts' => 'array',
             'certificate_issued_at' => 'datetime',
             'certificate_expires_at' => 'datetime',
+            'certificate_retry_at' => 'datetime',
             'acme_order_state' => 'encrypted:array',
             'suspended_at' => 'datetime',
             'suspension_source' => SuspensionSource::class,

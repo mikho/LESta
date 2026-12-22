@@ -34,6 +34,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        $this->refuseUnsafeProductionSettings();
         $this->configureDefaults();
         $this->configureRateLimiting();
         $this->throttlePasswordResetRoutes();
@@ -41,6 +42,29 @@ class AppServiceProvider extends ServiceProvider
         TrustProxies::at(config('app.trusted_proxies'));
 
         Event::listen(DiagnosingHealth::class, $this->checkHealth(...));
+    }
+
+    /**
+     * Two settings that only make sense on a developer's machine, and fail quietly in production:
+     * SQLite ignores lockForUpdate (the quota, enrollment and audit chain locks), and the fake
+     * provisioning driver reports every change as applied without telling a node. An unset
+     * DB_CONNECTION or PROVISIONING_DRIVER gives exactly these, so production refuses to start.
+     */
+    protected function refuseUnsafeProductionSettings(): void
+    {
+        if (! $this->app->isProduction()) {
+            return;
+        }
+
+        $connection = (string) config('database.default');
+
+        if (config("database.connections.{$connection}.driver") === 'sqlite') {
+            throw new RuntimeException('LESta does not run in production on SQLite: set DB_CONNECTION=mariadb (or mysql) in .env.');
+        }
+
+        if (config('provisioning.driver') === 'fake') {
+            throw new RuntimeException('LESta does not run in production with PROVISIONING_DRIVER=fake: set PROVISIONING_DRIVER=daemon in .env.');
+        }
     }
 
     /**

@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Actions\Fortify\ResetUserPassword;
+use App\Actions\Fortify\UniformSignInTime;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Password as PasswordBroker;
@@ -11,9 +12,16 @@ use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
 use Inertia\Inertia;
+use Laravel\Fortify\Actions\AttemptToAuthenticate;
+use Laravel\Fortify\Actions\CanonicalizeUsername;
+use Laravel\Fortify\Actions\EnsureLoginIsNotThrottled;
+use Laravel\Fortify\Actions\PrepareAuthenticatedSession;
 use Laravel\Fortify\Contracts\FailedPasswordResetLinkRequestResponse;
+use Laravel\Fortify\Contracts\LogoutResponse as LogoutResponseContract;
+use Laravel\Fortify\Contracts\RedirectsIfTwoFactorAuthenticatable;
 use Laravel\Fortify\Features;
 use Laravel\Fortify\Fortify;
+use Laravel\Fortify\Http\Responses\LogoutResponse;
 use Laravel\Fortify\Http\Responses\SuccessfulPasswordResetLinkRequestResponse;
 
 class FortifyServiceProvider extends ServiceProvider
@@ -29,6 +37,18 @@ class FortifyServiceProvider extends ServiceProvider
             FailedPasswordResetLinkRequestResponse::class,
             fn () => new SuccessfulPasswordResetLinkRequestResponse(PasswordBroker::RESET_LINK_SENT),
         );
+
+        // Signing out clears the encrypted page history (config/inertia.php), so going back
+        // shows nothing the signed-out user saw.
+        $this->app->singleton(LogoutResponseContract::class, fn () => new class extends LogoutResponse
+        {
+            public function toResponse($request)
+            {
+                Inertia::clearHistory();
+
+                return parent::toResponse($request);
+            }
+        });
     }
 
     /**
@@ -47,6 +67,17 @@ class FortifyServiceProvider extends ServiceProvider
     private function configureActions(): void
     {
         Fortify::resetUserPasswordsUsing(ResetUserPassword::class);
+
+        // Fortify's own login pipeline with one step added: an unknown address is answered as
+        // slowly as a wrong password.
+        Fortify::authenticateThrough(fn (Request $request): array => array_filter([
+            config('fortify.limiters.login') ? null : EnsureLoginIsNotThrottled::class,
+            config('fortify.lowercase_usernames') ? CanonicalizeUsername::class : null,
+            UniformSignInTime::class,
+            Features::enabled(Features::twoFactorAuthentication()) ? RedirectsIfTwoFactorAuthenticatable::class : null,
+            AttemptToAuthenticate::class,
+            PrepareAuthenticatedSession::class,
+        ]));
     }
 
     /**
@@ -91,13 +122,22 @@ class FortifyServiceProvider extends ServiceProvider
             return [Limit::perMinute(5)->by($login), Limit::perHour(20)->by('hour|'.$login)];
         });
 
-        // By address and client, and by address alone: guesses spread over many clients still
-        // meet a limit. Sixty an hour is far above what a person mistypes.
+        // By address and client, by address alone, and by client alone: guesses spread over many
+        // clients, or one client trying many addresses, still meet a limit. Sixty an hour is far
+        // above what a person mistypes.
         RateLimiter::for('login', function (Request $request) {
             $email = Str::transliterate(Str::lower((string) $request->input(Fortify::username())));
 
-            return [Limit::perMinute(5)->by($email.'|'.$request->ip()), Limit::perHour(60)->by('email|'.$email)];
+            return [
+                Limit::perMinute(5)->by($email.'|'.$request->ip()),
+                Limit::perHour(60)->by('email|'.$email),
+                Limit::perMinute(20)->by('client|'.$request->ip()),
+            ];
         });
+
+        // Fortify's e-mail verification routes, six a minute as Fortify's default, under a name of
+        // their own so they are not counted with the user's other throttled routes.
+        RateLimiter::for('verification', fn (Request $request) => Limit::perMinute(6)->by((string) ($request->user()?->getAuthIdentifier() ?? $request->ip())));
 
         // By client address only: nothing the caller sends chooses the key.
         RateLimiter::for('passkeys', fn (Request $request) => Limit::perMinute(10)->by((string) $request->ip()));

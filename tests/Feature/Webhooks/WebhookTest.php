@@ -23,6 +23,7 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request as SentRequest;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Inertia\Testing\AssertableInertia as Assert;
 
 /**
@@ -288,4 +289,29 @@ test('a send resolves the host once, so a host that changes its answer cannot re
 
     expect($target->lookups)->toBe(1)
         ->and($delivery->refresh()->status)->toBe('delivered');
+});
+
+test('an account has at most webhooks.per_account webhooks', function () {
+    config(['webhooks.per_account' => 2]);
+    $membership = Membership::factory()->owner()->create();
+    Webhook::factory()->count(2)->for($membership->account)->create();
+    Webhook::factory()->count(2)->create();
+
+    $this->actingAs($membership->user)->withSession(confirmedPassword())->post(route('webhooks.store'), [
+        'url' => 'https://hooks.example.com/third',
+        'account' => $membership->account->public_id,
+        'events' => ['operation.finished'],
+    ])->assertSessionHasErrors('url');
+
+    expect(Webhook::query()->where('account_id', $membership->account_id)->count())->toBe(2);
+});
+
+test('deliveries go to the webhook queue', function () {
+    config(['webhooks.queue' => 'webhooks']);
+    Queue::fake();
+
+    $delivery = WebhookDelivery::factory()->for(Webhook::factory())->create(['next_attempt_at' => now()->subMinute()]);
+    Artisan::call('webhooks:deliver-due');
+
+    Queue::assertPushedOn('webhooks', DeliverWebhook::class, fn (DeliverWebhook $job): bool => $job->deliveryId === $delivery->id);
 });

@@ -110,6 +110,20 @@ class User extends Authenticatable implements PasskeyUser
     }
 
     /**
+     * Whether two-factor authentication is mandatory for this user: a platform user or a node
+     * admin grant holder (App\Http\Middleware\EnforcesStaffSignIn). One query for both.
+     */
+    public function isStaffOrNodeAdmin(): bool
+    {
+        return $this->rememberAuthorizationCheck('isStaffOrNodeAdmin', fn (): bool => static::query()
+            ->whereKey($this->getKey())
+            ->where(fn ($query) => $query
+                ->whereHas('memberships', fn ($memberships) => $memberships->whereNull('account_id'))
+                ->orWhereHas('nodeAdminGrants'))
+            ->exists());
+    }
+
+    /**
      * Whether this user is the owner of at least one account through a direct membership.
      */
     public function ownsAnyAccount(): bool

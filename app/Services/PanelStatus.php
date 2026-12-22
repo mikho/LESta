@@ -50,7 +50,7 @@ class PanelStatus
      */
     private function queues(): array
     {
-        return array_values(array_unique(['default', (string) config('acme.queue')]));
+        return array_values(array_unique(['default', (string) config('acme.queue'), (string) config('webhooks.queue')]));
     }
 
     /**

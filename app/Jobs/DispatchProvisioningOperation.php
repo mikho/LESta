@@ -6,6 +6,7 @@ use App\Actions\Provisioning\CompletesProvisioningOperation;
 use App\Contracts\Provisioner;
 use App\Enums\ProvisioningStatus;
 use App\Models\ProvisioningOperation;
+use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Foundation\Queue\Queueable;
@@ -13,11 +14,25 @@ use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\DB;
 
-class DispatchProvisioningOperation implements ShouldQueue
+/**
+ * Unique per operation while it waits in the queue (up to UNIQUE_SECONDS): when no worker runs,
+ * provisioning:dispatch-pending would otherwise queue one more copy every minute. After that
+ * time a lost job can be queued again.
+ */
+class DispatchProvisioningOperation implements ShouldBeUnique, ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
+    public const int UNIQUE_SECONDS = 600;
+
+    public int $uniqueFor = self::UNIQUE_SECONDS;
+
     public function __construct(public int $provisioningOperationId) {}
+
+    public function uniqueId(): string
+    {
+        return (string) $this->provisioningOperationId;
+    }
 
     // Deliberately still a single-dependency signature (Provisioner only):
     // existing tests (e.g. DuplicateDeliveryTest) call handle() directly

@@ -6,6 +6,7 @@ use App\Concerns\ResolvesCurrentAccount;
 use App\Http\Controllers\Controller;
 use App\Models\AccountBackup;
 use App\Models\AccountBackupDestination;
+use App\Models\AuditEvent;
 use App\Services\Webhooks\WebhookTarget;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -91,6 +92,12 @@ class AccountBackupDestinationController extends Controller
             $existing->update($attributes);
         }
 
+        // Where copies go, never the keys: only whether new ones were given.
+        AuditEvent::record($account, 'backup_destination.saved', $request->user(), null, [
+            ...array_intersect_key($attributes, array_flip(['enabled', 'endpoint', 'region', 'bucket', 'prefix'])),
+            'keys_changed' => isset($attributes['access_key']) || isset($attributes['secret_key']),
+        ]);
+
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Your storage is saved.')]);
 
         return to_route('account-backups.index');
@@ -104,7 +111,13 @@ class AccountBackupDestinationController extends Controller
 
         Gate::authorize('create', [AccountBackup::class, $account]);
 
-        $account->backupDestination()->delete();
+        $destination = $account->backupDestination;
+
+        if ($destination !== null) {
+            $destination->delete();
+
+            AuditEvent::record($account, 'backup_destination.removed', $request->user(), null, ['endpoint' => $destination->endpoint, 'bucket' => $destination->bucket]);
+        }
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Your storage is removed. Copies already made stay where they are.')]);
 

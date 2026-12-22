@@ -53,6 +53,12 @@ class AuthenticateApiToken
             throw new ApiProblemException(401, 'token-no-longer-allowed', 'The user of this API token no longer has the role it was created with.');
         }
 
+        // The panel's rule for staff applies to their tokens too: past the grace period, nothing
+        // works until two-factor authentication is on.
+        if (EnforcesStaffSignIn::mustSetUp($token->user) && ! $token->user->two_factor_grace_until?->isFuture()) {
+            throw new ApiProblemException(401, 'two-factor-required', 'Administrators must turn on two-factor authentication in the panel before their API tokens work.');
+        }
+
         if ($token->last_used_at === null || $token->last_used_at->diffInSeconds(now()) >= self::TOUCH_EVERY_SECONDS || $token->last_used_ip !== $request->ip()) {
             $token->forceFill(['last_used_at' => now(), 'last_used_ip' => $request->ip()])->saveQuietly();
         }

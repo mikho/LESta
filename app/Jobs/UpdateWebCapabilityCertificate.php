@@ -76,6 +76,7 @@ class UpdateWebCapabilityCertificate implements ShouldQueue
 
         $webDomain->forceFill([
             'last_certificate_error' => Str::limit(self::ERROR_PREFIX.($exception?->getMessage() ?? 'unknown error'), 500, ''),
+            'certificate_retry_at' => IssueAcmeCertificate::retryAt(),
         ])->save();
     }
 }

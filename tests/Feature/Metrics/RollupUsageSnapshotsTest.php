@@ -140,3 +140,29 @@ test('metrics:rollup keeps two different months for the same resource as separat
         ->and(UsageSnapshotRollup::pluck('period')->map(fn (CarbonInterface $period) => $period->toDateString())->sort()->values()->all())
         ->toBe([$twoMonthsAgo->toDateString(), $lastMonth->toDateString()]);
 });
+
+test('metrics:rollup leaves a resource-month that already has a rollup and fills in the ones that do not', function () {
+    $account = Account::factory()->create();
+    $node = Node::factory()->create();
+    [$done, $missing] = MailAccount::factory()->count(2)->create();
+    $lastMonth = now()->subMonthNoOverflow()->startOfMonth();
+
+    foreach ([$done, $missing] as $mailAccount) {
+        UsageSnapshot::factory()->for($account)->for($node)->for($mailAccount, 'snapshotable')->create([
+            'disk_bytes' => 4000,
+            'collected_at' => $lastMonth->copy()->addDays(3),
+        ]);
+    }
+
+    UsageSnapshotRollup::factory()->for($account)->for($node)->create([
+        'snapshotable_type' => $done->getMorphClass(),
+        'snapshotable_id' => $done->id,
+        'period' => $lastMonth->toDateString(),
+        'disk_bytes_last' => 1234,
+    ]);
+
+    $this->artisan('metrics:rollup')->assertExitCode(0);
+
+    expect(UsageSnapshotRollup::query()->where('snapshotable_id', $done->id)->sole()->disk_bytes_last)->toBe(1234)
+        ->and(UsageSnapshotRollup::query()->where('snapshotable_id', $missing->id)->sole()->disk_bytes_last)->toBe(4000);
+});

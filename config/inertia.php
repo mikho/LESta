@@ -52,6 +52,22 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | History
+    |--------------------------------------------------------------------------
+    |
+    | Page data is encrypted before the browser keeps it in its history, and
+    | signing out clears it (FortifyServiceProvider), so the back button on a
+    | shared computer does not show what the last user saw. The browser needs
+    | HTTPS for this (crypto.subtle).
+    |
+    */
+
+    'history' => [
+        'encrypt' => (bool) env('INERTIA_ENCRYPT_HISTORY', true),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Testing
     |--------------------------------------------------------------------------
     |

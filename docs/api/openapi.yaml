@@ -3889,7 +3889,10 @@ components:
         default: 50
   responses:
     Unauthorized:
-      description: The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token).
+      description: >
+        The token is missing, unknown, revoked or expired (urn:lesta:problem:invalid-token), its user no
+        longer has the role it was made with (token-no-longer-allowed), or its user is an administrator
+        who has not turned on two-factor authentication (two-factor-required).
       content:
         application/problem+json:
           schema:
@@ -3948,7 +3951,7 @@ components:
     Problem:
       description: >
         An RFC 9457 problem document. type is urn:lesta:problem:<name> for the problems the API
-        names (invalid-token, too-many-failed-tokens, missing-ability, missing-permission,
+        names (invalid-token, token-no-longer-allowed, two-factor-required, too-many-failed-tokens, missing-ability, missing-permission,
         account-restricted, account-suspended, validation, quota-exceeded, no-capacity,
         invalid-idempotency-key, idempotency-key-reused, idempotency-key-in-progress), otherwise
         about:blank with the status's own title.
