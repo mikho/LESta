@@ -57,6 +57,46 @@ func (d *Dir) Lookup(idempotencyKey string) (protocol.ResultEnvelope, bool) {
 	return result, true
 }
 
+// LookupRequest is Lookup for a receipt recorded with RecordRequest: it
+// answers only the request recorded, named by request (its operation, resource,
+// version and request digest). A key reused for another request has no receipt
+// (RF-4). A receipt recorded without a request, before 2026-12-22, answers any.
+func (d *Dir) LookupRequest(idempotencyKey, request string) (protocol.ResultEnvelope, bool) {
+	result, ok := d.Lookup(idempotencyKey)
+	if !ok {
+		return result, false
+	}
+
+	recorded, err := os.ReadFile(filepath.Join(d.path, idempotencyKey+".request"))
+	if err == nil && string(recorded) != request {
+		return protocol.ResultEnvelope{}, false
+	}
+
+	return result, true
+}
+
+// RecordRequest is Record, keeping request beside the receipt for LookupRequest.
+func (d *Dir) RecordRequest(idempotencyKey, request string, result protocol.ResultEnvelope) error {
+	if !keyPattern.MatchString(idempotencyKey) {
+		return nil
+	}
+
+	if err := os.MkdirAll(d.path, 0o700); err != nil {
+		return err
+	}
+
+	path := filepath.Join(d.path, idempotencyKey+".request")
+	if err := os.WriteFile(path+".tmp", []byte(request), 0o600); err != nil {
+		return err
+	}
+
+	if err := os.Rename(path+".tmp", path); err != nil {
+		return err
+	}
+
+	return d.Record(idempotencyKey, result)
+}
+
 // Record keeps result as idempotencyKey's receipt.
 func (d *Dir) Record(idempotencyKey string, result protocol.ResultEnvelope) error {
 	if !keyPattern.MatchString(idempotencyKey) {

@@ -31,6 +31,8 @@ var (
 	ErrReplayed = errors.New("replayed")
 	// ErrFull is a store at MaxEntries.
 	ErrFull = errors.New("replay_store_full")
+	// ErrClockBehind is an operation that expired before the latest time this store has seen.
+	ErrClockBehind = errors.New("expired_before_latest_clock")
 )
 
 // Store is one applier instance's record of accepted operation IDs, kept in one file.
@@ -56,7 +58,16 @@ func (s *Store) Admit(id string, expires, now time.Time) error {
 		return err
 	}
 
-	cutoff := now.Add(-protocol.OperationClockSkew).UnixMilli()
+	// The latest time this store has seen, kept beside it: a clock set back (by hand, or a host
+	// that lost its time) would let an operation that expired, and whose entry was dropped, run
+	// again (RF-4). Entries are dropped and expiry judged by this time, never by an earlier now.
+	latest := max(now.UnixMilli(), s.readLatest())
+	if expires.UnixMilli() < latest-protocol.OperationClockSkew.Milliseconds() {
+		return fmt.Errorf("%w: this node has seen %s; if its clock was wrong then, remove %s", ErrClockBehind,
+			time.UnixMilli(latest).UTC().Format(time.RFC3339), s.latestPath())
+	}
+
+	cutoff := latest - protocol.OperationClockSkew.Milliseconds()
 	kept := make(map[string]int64, len(entries)+1)
 
 	for entryID, until := range entries {
@@ -75,7 +86,66 @@ func (s *Store) Admit(id string, expires, now time.Time) error {
 
 	kept[id] = expires.UnixMilli()
 
-	return s.write(kept)
+	if err := s.write(kept); err != nil {
+		return err
+	}
+
+	return s.writeLatest(latest)
+}
+
+// latestPath holds the latest time Admit has seen, unix milliseconds. It is a
+// file of its own so an older agent reading the store is not confused by it.
+func (s *Store) latestPath() string {
+	return s.Path + ".clock"
+}
+
+// readLatest is the latest time recorded, or 0 when none is (or it is unreadable: the operation's
+// own expiry and the current time still apply).
+func (s *Store) readLatest() int64 {
+	f, err := os.OpenFile(s.latestPath(), os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return 0
+	}
+
+	defer func() { _ = f.Close() }()
+
+	raw := make([]byte, 32)
+	n, _ := f.Read(raw)
+
+	millis, err := strconv.ParseInt(strings.TrimSpace(string(raw[:n])), 10, 64)
+	if err != nil {
+		return 0
+	}
+
+	return millis
+}
+
+func (s *Store) writeLatest(millis int64) error {
+	tmp := s.latestPath() + ".tmp"
+	_ = os.Remove(tmp)
+
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600)
+	if err != nil {
+		return err
+	}
+
+	if _, err := fmt.Fprintf(f, "%d\n", millis); err != nil {
+		_ = f.Close()
+
+		return err
+	}
+
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+
+		return err
+	}
+
+	if err := f.Close(); err != nil {
+		return err
+	}
+
+	return os.Rename(tmp, s.latestPath())
 }
 
 // read parses the store: one "<operation id> <expires, unix milliseconds>" line per entry. A

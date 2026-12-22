@@ -63,6 +63,8 @@ func (v *Verifier) Verify(signed protocol.SignedOperation, hosted map[string]boo
 		reason := "replayed"
 		if errors.Is(err, replay.ErrFull) {
 			reason = "replay_store_full"
+		} else if errors.Is(err, replay.ErrClockBehind) {
+			reason = "expired"
 		} else if !errors.Is(err, replay.ErrReplayed) {
 			reason = "replay_store_unavailable"
 		}

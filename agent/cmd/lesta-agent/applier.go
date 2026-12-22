@@ -220,8 +220,12 @@ func dispatchHosted(ctx context.Context, op protocol.OperationEnvelope) (protoco
 	remember := op.Operation != protocol.OperationObserve && op.Capability != filesManagerCapability
 	receipts := idempotency.NewDir(receiptsDir(op.Capability), appliedReceiptMaxAge)
 
+	// A receipt answers only the request it was recorded for: a key reused with another payload
+	// runs (RF-4).
+	request := fmt.Sprintf("%s %s %d %s", op.Operation, op.ResourceID, op.DesiredStateVersion, op.RequestDigest)
+
 	if remember {
-		prior, ok := receipts.Lookup(op.IdempotencyKey)
+		prior, ok := receipts.LookupRequest(op.IdempotencyKey, request)
 		if !ok && appliedReceiptsRoot == "" {
 			prior, ok = idempotency.NewDir(filepath.Join(legacyReceiptsRoot, op.Capability), appliedReceiptMaxAge).Lookup(op.IdempotencyKey)
 		}
@@ -237,7 +241,7 @@ func dispatchHosted(ctx context.Context, op protocol.OperationEnvelope) (protoco
 
 	result, err := capability.Apply(ctx, op)
 	if err == nil && remember && (result.Status == protocol.StatusApplied || result.Status == protocol.StatusAlreadyApplied) {
-		if recordErr := receipts.Record(op.IdempotencyKey, result); recordErr != nil {
+		if recordErr := receipts.RecordRequest(op.IdempotencyKey, request, result); recordErr != nil {
 			log.Printf("applier: keeping the receipt of %s %s: %v", op.Capability, op.IdempotencyKey, recordErr)
 		}
 	}

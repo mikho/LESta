@@ -133,3 +133,29 @@ func TestAdmitRefusesAMalformedID(t *testing.T) {
 		t.Fatal("admitted a malformed id")
 	}
 }
+
+// RF-4: with the clock set back, an operation that expired and whose entry was
+// dropped would be admitted again; the latest time seen still refuses it.
+func TestAdmitRefusesAnExpiredOperationAfterTheClockIsSetBack(t *testing.T) {
+	store := &Store{Path: filepath.Join(t.TempDir(), "operation-ids")}
+	expires := now.Add(protocol.DefaultOperationLifetime)
+
+	if err := store.Admit(id(1), expires, now); err != nil {
+		t.Fatal(err)
+	}
+
+	later := expires.Add(protocol.OperationClockSkew + time.Hour)
+	if err := store.Admit(id(2), later.Add(time.Minute), later); err != nil {
+		t.Fatal(err)
+	}
+
+	// id(1)'s entry is gone; the clock goes back to when it was still valid.
+	err := (&Store{Path: store.Path}).Admit(id(1), expires, now)
+	if !errors.Is(err, ErrClockBehind) {
+		t.Fatalf("got %v, want the operation refused as expired", err)
+	}
+
+	if err := store.Admit(id(3), later.Add(time.Minute), now); err != nil {
+		t.Fatalf("an operation valid at the latest time is still admitted: %v", err)
+	}
+}
