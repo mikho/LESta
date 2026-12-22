@@ -34,19 +34,19 @@ Route::prefix('agent/v1')->middleware([AuthenticateNodeCredential::class, 'throt
 // A node streams a decrypted account backup here, in chunks, for the owner to download (see
 // PrepareAccountBackupDownload). No node credential: the one-time token in the address authorizes it.
 Route::put('agent/v1/account-backup-uploads', [AgentAccountBackupUploadController::class, 'store'])
-    ->middleware('throttle:600,1')
+    ->middleware('throttle:600,1,agent-account-backup-uploads')
     ->name('agent.account-backup-uploads');
 
 // A node streams a decrypted whole-node backup here, in chunks, for an administrator to download (see
 // PrepareBackupDownload). No node credential: the one-time token in the Authorization header authorizes it.
 Route::put('agent/v1/backup-uploads', [AgentBackupUploadController::class, 'store'])
-    ->middleware('throttle:600,1')
+    ->middleware('throttle:600,1,agent-backup-uploads')
     ->name('agent.backup-uploads');
 
 // A node fetches an uploaded account backup here, to seal it as a backup of the account (see
 // ImportAccountBackup). No node credential: the token in the address authorizes it.
 Route::get('agent/v1/account-backup-imports', [AgentAccountBackupImportController::class, 'show'])
-    ->middleware('throttle:60,1')
+    ->middleware('throttle:60,1,agent-account-backup-imports')
     ->name('agent.account-backup-imports');
 
 // A node fetches the signed agent release an upgrade was requested for (see UpgradeNodeAgent): the
@@ -54,5 +54,5 @@ Route::get('agent/v1/account-backup-imports', [AgentAccountBackupImportControlle
 // Authorization header authorizes it, and the node checks the signature, size and sha256 itself.
 Route::get('agent/v1/agent-release/{file}', [AgentReleaseController::class, 'show'])
     ->whereIn('file', ['manifest', 'manifest.sig', 'binary'])
-    ->middleware('throttle:60,1')
+    ->middleware('throttle:60,1,agent-release')
     ->name('agent.agent-release');

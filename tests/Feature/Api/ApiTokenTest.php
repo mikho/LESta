@@ -175,3 +175,33 @@ test('a token created from the form, where the number of days arrives as text, g
 
     expect(ApiToken::query()->sole()->expires_at->isSameDay(now()->addDays(90)))->toBeTrue();
 });
+
+test('changing the password revokes every API token of the user', function () {
+    $owner = Membership::factory()->owner()->create()->user;
+    ApiToken::factory()->for($owner)->withPlaintext('lesta_before_change')->create();
+
+    $this->actingAs($owner)->put(route('user-password.update'), [
+        'current_password' => 'password',
+        'password' => 'a-new-long-password-1',
+        'password_confirmation' => 'a-new-long-password-1',
+    ])->assertSessionHasNoErrors();
+
+    expect($owner->apiTokens()->count())->toBe(0);
+    $this->getJson('/api/v1/user', ['Authorization' => 'Bearer lesta_before_change'])->assertUnauthorized();
+});
+
+test('an administrator token works in the two-factor grace period and not after it until two-factor is on', function () {
+    $admin = Membership::factory()->providerAdmin()->create()->user;
+    ApiToken::factory()->for($admin)->withPlaintext('lesta_staff')->create();
+
+    $admin->forceFill(['two_factor_grace_until' => now()->addDay()])->save();
+    $this->getJson('/api/v1/user', ['Authorization' => 'Bearer lesta_staff'])->assertOk();
+
+    $admin->forceFill(['two_factor_grace_until' => now()->subMinute()])->save();
+    $this->getJson('/api/v1/user', ['Authorization' => 'Bearer lesta_staff'])
+        ->assertUnauthorized()
+        ->assertJsonPath('type', 'urn:lesta:problem:two-factor-required');
+
+    $admin->forceFill(['two_factor_secret' => encrypt('secret'), 'two_factor_confirmed_at' => now()])->save();
+    $this->getJson('/api/v1/user', ['Authorization' => 'Bearer lesta_staff'])->assertOk();
+});

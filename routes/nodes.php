@@ -27,10 +27,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::delete('nodes/{node}/admin-grants/{grant}', [NodeController::class, 'revokeAdminGrant'])->name('nodes.admin-grants.destroy');
 
     Route::get('operations/{operation:idempotency_key}/confirmation/options', [OperationConfirmationController::class, 'options'])
-        ->middleware('throttle:20,1')
+        ->middleware('throttle:20,1,operation-confirmation-options')
         ->name('operations.confirmation.options');
     Route::post('operations/{operation:idempotency_key}/confirmation', [OperationConfirmationController::class, 'store'])
-        ->middleware('throttle:20,1')
+        ->middleware('throttle:20,1,operation-confirmation-store')
         ->name('operations.confirmation.store');
 
     Route::post('nodes/{node}/capabilities', [NodeCapabilityController::class, 'store'])->name('nodes.capabilities.store');
@@ -40,14 +40,14 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::post('nodes/{node}/services/{unit}/{action}', [NodeServiceController::class, 'store'])
         ->where(['unit' => '[a-z0-9@._-]+', 'action' => 'start|stop|restart'])
-        ->middleware('throttle:30,1')
+        ->middleware('throttle:30,1,node-services')
         ->name('nodes.services.control');
     Route::put('nodes/{node}/ssh-access', [NodeServiceController::class, 'updateSsh'])
-        ->middleware('throttle:10,1')
+        ->middleware('throttle:10,1,node-ssh-access')
         ->name('nodes.ssh-access.update');
     Route::delete('nodes/{node}/installed-services/{service}', [NodeServiceController::class, 'destroy'])
         ->where('service', '[a-z0-9-]+')
-        ->middleware('throttle:10,1')
+        ->middleware('throttle:10,1,node-installed-services')
         ->name('nodes.installed-services.destroy');
 
     Route::delete('nodes/{node}/identities/{accountNodeIdentity}', [NodeController::class, 'destroyOrphanedIdentity'])->name('nodes.identities.destroy');

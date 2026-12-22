@@ -97,8 +97,10 @@ class SecurityController extends Controller
 
         Auth::logoutOtherDevices($request->password);
 
-        // A reset link asked for before the change no longer works.
+        // A reset link asked for before the change no longer works, and neither does an API
+        // token: whoever knew the old password may have made one.
         PasswordBroker::deleteToken($request->user());
+        $request->user()->apiTokens()->delete();
 
         SecurityLog::record($request->user(), 'auth.password_changed', null, __('Your password was changed.'));
 
