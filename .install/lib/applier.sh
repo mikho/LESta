@@ -89,11 +89,16 @@ UNIT
 # Sandbox. ReadWritePaths is extended per capability by a drop-in (applier_allow_paths).
 # Whatever a drop-in allows, these stay read-only (the more specific path wins): the agent binary,
 # which every instance and the unsandboxed maintenance instance run as root, and the units and
-# rules that decide what runs as root. Without this, a bug in any sandboxed capability could
-# become unsandboxed root on the next restart. /var/lib/lesta/agent (the binary, the upgrade marker
-# and its confirmation) and /var/lib/lesta/applier (every instance's replay record and receipts)
-# stay read-only too: an instance writes only its own StateDirectory below, which systemd keeps
-# writable as the more specific path.
+# sudo rules that decide what runs as root. That closes the direct way out: an instance cannot
+# rewrite its own unit, another unit or the binary to run unsandboxed on the next restart. It does
+# not close the indirect ones: an instance still writes the configuration of services whose
+# master runs as root (nginx, Apache, Exim, Dovecot, PHP-FPM), where a directive can have that
+# service run a program or write a file as root at its next reload, and the identity instance
+# writes the account database itself. What keeps those out is what the agent renders (its
+# templates and the checks on their input), not this sandbox. /var/lib/lesta/agent (the binary,
+# the upgrade marker and its confirmation) and /var/lib/lesta/applier (every instance's replay
+# record and receipts) stay read-only too: an instance writes only its own StateDirectory below,
+# which systemd keeps writable as the more specific path.
 ReadOnlyPaths=-/var/lib/lesta/agent -/var/lib/lesta/applier -/etc/systemd -/etc/sudoers -/etc/sudoers.d -/etc/lesta/installer-root
 # No way to systemd. Root that can reach the system bus or systemd's own sockets can have a unit
 # started with no sandbox at all, and then this sandbox stops accidents but no attacker. The bus is
