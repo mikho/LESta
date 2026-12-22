@@ -24,9 +24,13 @@ class DeliverWebhook implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable;
 
-    public const int TIMEOUT_SECONDS = 10;
+    public const int TIMEOUT_SECONDS = 5;
 
-    public function __construct(public int $deliveryId) {}
+    public function __construct(public int $deliveryId)
+    {
+        // Its own queue when one is configured (webhooks.queue), away from operations and mail.
+        $this->onQueue(config('webhooks.queue'));
+    }
 
     public function handle(WebhookTarget $target): void
     {
@@ -102,7 +106,7 @@ class DeliverWebhook implements ShouldQueue
                     'allow_redirects' => false,
                     'curl' => [CURLOPT_RESOLVE => [trim($host, '[]').':'.$port.':'.(str_contains($address, ':') ? '['.$address.']' : $address)]],
                 ])
-                ->connectTimeout(5)
+                ->connectTimeout(3)
                 ->timeout(self::TIMEOUT_SECONDS)
                 ->withBody($body, 'application/json')
                 ->post($url);
