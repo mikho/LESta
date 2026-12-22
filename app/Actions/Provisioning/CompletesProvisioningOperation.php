@@ -6,6 +6,7 @@ use App\Actions\Webhooks\QueuesFinishedWebhookEvents;
 use App\Contracts\OperationCompletionHandler;
 use App\Models\ProvisioningOperation;
 use App\Services\Provisioning\ProvisioningResult;
+use Illuminate\Database\DetectsConcurrencyErrors;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
@@ -17,6 +18,8 @@ use Throwable;
  */
 class CompletesProvisioningOperation
 {
+    use DetectsConcurrencyErrors;
+
     /**
      * Every handler, in the order they run. A new one is added here and nowhere else.
      *
@@ -43,8 +46,11 @@ class CompletesProvisioningOperation
      * on the status it was read with, so a result reported twice (a daemon resending a batch, two
      * requests racing) completes it only the first time. The claim and the handlers share one
      * transaction: if the process dies between them nothing is stored, and the node's resent result
-     * completes the operation in full. Each handler runs on its own, so one that throws is reported
-     * and the others still run.
+     * completes the operation in full. Each handler runs in its own savepoint, so one that throws
+     * is reported, its writes are undone and the others still run. A deadlock or lock timeout has
+     * already rolled back the whole transaction, claim included: it is thrown, the result is not
+     * acknowledged and the node sends it again, where catching it ran the later handlers outside
+     * any transaction (RF-9).
      *
      * @return bool whether this call completed the operation (false when another already had)
      */
@@ -78,8 +84,12 @@ class CompletesProvisioningOperation
 
             foreach (self::HANDLERS as $handler) {
                 try {
-                    app($handler)->handle($operation);
+                    DB::transaction(fn () => app($handler)->handle($operation));
                 } catch (Throwable $exception) {
+                    if ($this->causedByConcurrencyError($exception)) {
+                        throw $exception;
+                    }
+
                     report($exception);
                 }
             }

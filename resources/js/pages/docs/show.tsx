@@ -2,7 +2,7 @@ import { Head, Link } from '@inertiajs/react';
 import { DocsGuideSwitcher } from '@/components/docs-guide-switcher';
 import { DocsToc } from '@/components/docs-toc';
 import Heading from '@/components/heading';
-import { Markdown } from '@/components/markdown';
+import { ShippedDocsMarkdown } from '@/components/shipped-docs-markdown';
 import docs from '@/routes/docs';
 import type { DocsGuide, DocsGuideSummary } from '@/types';
 
@@ -27,7 +27,9 @@ export default function Show({
                             description={guide.description}
                         />
 
-                        {guide.intro && <Markdown content={guide.intro} />}
+                        {guide.intro && (
+                            <ShippedDocsMarkdown content={guide.intro} />
+                        )}
 
                         <div className="space-y-2">
                             {guide.chapters.map((chapter) => (

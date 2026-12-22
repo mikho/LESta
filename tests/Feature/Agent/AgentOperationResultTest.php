@@ -138,3 +138,33 @@ test('a hook that throws does not keep the ones after it from running', function
     expect($completed)->toBeTrue()
         ->and($operation->fresh()->status)->toBe(ProvisioningStatus::Applied);
 });
+
+test('a hook\'s failed writes are undone, and a deadlock leaves the result unstored to be sent again', function () {
+    $node = Node::factory()->create();
+    $operation = dispatchedOperationFor($node);
+    $result = new ProvisioningResult(
+        status: ProvisioningStatus::Applied,
+        observedStateVersion: $operation->desired_state_version,
+        observedStateDigest: 'sha256:'.hash('sha256', 'result'),
+        generationId: 'generation-1',
+        errors: [],
+        completedAt: now(),
+    );
+
+    $this->mock(TriggersAcmeCertificateIssuance::class)
+        ->shouldReceive('handle')->once()->andThrow(new RuntimeException('Deadlock found when trying to get lock'));
+
+    expect(fn () => app(CompletesProvisioningOperation::class)->handle($operation, $result))->toThrow(RuntimeException::class)
+        ->and($operation->fresh()->status)->not->toBe(ProvisioningStatus::Applied);
+
+    $this->mock(TriggersAcmeCertificateIssuance::class)
+        ->shouldReceive('handle')->once()->andReturnUsing(function () use ($node): void {
+            $node->forceFill(['name' => 'written-by-a-failing-hook'])->save();
+
+            throw new RuntimeException('hook failed');
+        });
+
+    expect(app(CompletesProvisioningOperation::class)->handle($operation->fresh(), $result))->toBeTrue()
+        ->and($operation->fresh()->status)->toBe(ProvisioningStatus::Applied)
+        ->and($node->fresh()->name)->not->toBe('written-by-a-failing-hook');
+});

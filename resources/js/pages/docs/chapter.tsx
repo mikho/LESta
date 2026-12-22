@@ -2,7 +2,7 @@ import { Head, Link } from '@inertiajs/react';
 import { DocsGuideSwitcher } from '@/components/docs-guide-switcher';
 import { DocsToc } from '@/components/docs-toc';
 import Heading from '@/components/heading';
-import { Markdown } from '@/components/markdown';
+import { ShippedDocsMarkdown } from '@/components/shipped-docs-markdown';
 import docs from '@/routes/docs';
 import type { DocsChapter, DocsGuide, DocsGuideSummary } from '@/types';
 
@@ -36,7 +36,7 @@ export default function Chapter({
                             />
                         </div>
 
-                        <Markdown content={chapter.body} />
+                        <ShippedDocsMarkdown content={chapter.body} />
 
                         <div className="flex items-center justify-between gap-4 border-t border-sidebar-border/70 pt-4 dark:border-sidebar-border">
                             {chapter.previous ? (
