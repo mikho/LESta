@@ -790,6 +790,12 @@ acl_check_rcpt:
           !authenticated = *
           message = "authentication required"
 
+  # A mailbox sends only as an address in its own domain: Exim signs with the key of the sender's
+  # domain, so another tenant's domain would leave DKIM-signed as theirs (audit A-08).
+  deny    authenticated = *
+          condition = \${if and{{!eq{\$sender_address}{}}{!eqi{\$sender_address_domain}{\${domain:\$authenticated_id}}}}}
+          message = "the sender address must be in the domain of the mailbox you signed in with"
+
   accept  authenticated = *
 
   warn    domains = +local_domains
@@ -935,6 +941,7 @@ remote_smtp:
 lesta_lmtp_delivery:
   driver = lmtp
   socket = /var/run/dovecot/lmtp
+  user = Debian-exim
 
 begin authenticators
 
@@ -987,8 +994,11 @@ service imap-login {
 }
 
 service lmtp {
+  # Only Exim delivers here: a socket anyone could write let any local user put mail in any
+  # mailbox past Exim's checks and scanners (audit A-34).
   unix_listener lmtp {
-    mode = 0666
+    mode = 0600
+    user = Debian-exim
   }
 }
 
@@ -1098,8 +1108,11 @@ service imap-login {
 }
 
 service lmtp {
+  # Only Exim delivers here: a socket anyone could write let any local user put mail in any
+  # mailbox past Exim's checks and scanners (audit A-34).
   unix_listener lmtp {
-    mode = 0666
+    mode = 0600
+    user = Debian-exim
   }
 }
 
