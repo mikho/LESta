@@ -8,7 +8,7 @@ Fixes from the security audit of 2026-12-17.
 
 ### Upgrading
 
-1. Update the panel as usual, and run `php artisan migrate`.
+1. Update the panel as usual, and run `php artisan migrate`. Before that, check that `.env` sets `DB_CONNECTION=mariadb` and `PROVISIONING_DRIVER=daemon`: the panel now refuses to start in production without them (RF-6, RF-7). Page history encryption (A-52) needs HTTPS; on a panel served over plain HTTP set `INERTIA_ENCRYPT_HISTORY=false`. Once a queue worker also runs `--queue=default,webhooks`, set `WEBHOOK_QUEUE=webhooks` (A-17).
 2. On every node, run the installer of each service the node has, as in step 2 of 1.0.105. The firewall, cron and webmail changes are in the installers.
 3. Run `php artisan lesta:nodes:resync-web-domains --node <node>` for each web node, so every account's domains folder is closed (A-02) at once rather than at its next change.
 4. After the nodes run this agent, run `php artisan lesta:nodes:resync-databases`, so every database's users get the narrower grants (A-32) at once.
@@ -58,6 +58,26 @@ Fixes from the security audit of 2026-12-17.
 - **Removing a service removes what it added (audit A-49).** Removing mail stops and purges the ClamAV and spamd it installed; removing nginx removes its WAF files and the protected folders' password hashes; the default applier unit goes with the last service that uses it.
 - **Enrollment tokens stay out of the process list (audit A-63).** The agent-daemon installer reads the token from `LESTA_ENROLLMENT_TOKEN` or `--enrollment-token-file`; `--enrollment-token` still works but warns. CI also runs ShellCheck on `install-panel-user.sh` and `check-applier-units.sh`, and Dependabot watches composer, npm and Go modules.
 - **The applier sandbox comment says what the sandbox gives (RF-10).** It stops an instance from rewriting units, sudo rules or the agent binary, not from writing configuration that a root-run service acts on.
+- **Webhooks have their own queue and a limit (audit A-17).** An account can have at most 10 webhooks, and so can the platform-wide set (`WEBHOOKS_PER_ACCOUNT`). Deliveries wait at most 5 seconds for an answer. With `WEBHOOK_QUEUE=webhooks` and a worker on that queue, slow receivers no longer hold up operations; until then deliveries stay on the default queue.
+- **The monthly usage rollup no longer loads everything into memory (audit A-21).** `metrics:rollup` adds up each month in the database and skips months already rolled up; a new index makes it and `metrics:prune` fast. The 90 days of raw readings can be set with `RETENTION_USAGE_SNAPSHOTS_DAYS`.
+- **Sign-in is harder to probe (audit A-24).** One client address can try 20 sign-ins a minute, whatever addresses it types. An address with no login is answered as slowly as a wrong password, and the attempt is logged with the client address.
+- **A password change revokes API tokens (audit A-25).** Changing a password revokes all of the user's API tokens, as a reset already did. Administrators past their grace period without two-factor authentication get `401 two-factor-required` from the API until they turn it on.
+- **Node admins must use two-factor authentication (audit A-26).** Users with admin rights on a node have the same rule as platform administrators; existing ones get the usual grace period from the day of the upgrade.
+- **Deleting a login allows six password tries a minute (audit A-27).**
+- **"Remember me" is off for staff signing in with a passkey (audit A-28).**
+- **More changes are in the audit log (audit A-40).** Saving or removing an account's backup storage (never the keys), changing the backup schedule, changing a package limit, and a node completing enrollment.
+- **Admin views of customer resources are audited (audit A-41).** Opening a customer resource's page is recorded, and a cron job shows its program but not its arguments, which can hold tokens.
+- **Node admins no longer see other people's details (audit A-42).** Only users who may manage nodes see the other node admins and the customer names of leftover system users on the node page.
+- **Expired cache rows are removed (audit A-43).** An hourly task, `cache:prune-expired`, deletes expired rows from the database cache, where rate limit counters piled up.
+- **A failed certificate is retried on time (audit A-44).** The six-hour wait after a failed Let's Encrypt order has its own column, so editing the domain no longer restarts it.
+- **Rate limits no longer share one counter (audit A-50).** Each limited page has its own count: a large backup upload no longer blocks a password change, nor a node's backup upload its agent download.
+- **The back button after sign-out shows nothing (audit A-52).** Page data in the browser history is encrypted, and signing out clears it.
+- **A stopped queue worker no longer piles up copies of one operation (audit A-54).** While no worker runs, a waiting operation is queued again at most every ten minutes, and the backstop goes through every overdue operation in one run.
+- **Old personal data and node records are removed (audit A-56).** Invitations and API tokens go 30 days after they expire; usage collections, service actions and agent upgrades 90 days after they finished, with their operations (`RETENTION_INVITATIONS_DAYS`, `RETENTION_API_TOKENS_DAYS`, `RETENTION_NODE_ACTIONS_DAYS`).
+- **Search engines are asked not to index the panel (audit A-58).** `robots.txt` disallows everything, and every page sends `X-Robots-Tag: noindex, nofollow`.
+- **New ways to create logins must mark the address verified (RF-1).** The panel does not ask users to confirm their e-mail address, so every way of creating a login marks it confirmed; a test names those places.
+- **Production refuses unsafe settings (RF-6, RF-7).** The panel will not start in production on SQLite or with `PROVISIONING_DRIVER=fake`.
+- **Node secrets stay out of any output (RF-8).** A node's credential and enrollment token hashes are hidden when a node is turned into page or API data.
 - **Opening SSH always needs a passkey (audit A-05).** A request whose payload named `open` twice in different letter case (`{"open":true,"Open":false}`) was read as closing, so the signer signed it without a passkey, and the node read it as opening. JSON with a repeated key, or two keys that differ only in case, is now refused by the signer and by the node, and such a key counts as opening. The signer is rebuilt: run `install-signer.sh --apply` on the panel host.
 
 ## Agent 1.0.105 (2026-12-15)
