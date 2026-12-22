@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"syscall"
 )
 
 // resourceIDPattern is the operation envelope's resource_id format (a UUID):
@@ -39,23 +40,41 @@ func ensureLogFiles(cfg Config, paths ...string) error {
 	}
 
 	for _, path := range paths {
-		file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o640) //nolint:gosec // fixed log directory, resource-id named file
-		if err != nil {
-			return fmt.Errorf("creating log file %s: %w", path, err)
+		if err := ensureLogFile(path, uid, gid); err != nil {
+			return err
 		}
-		_ = file.Close()
+	}
 
-		if uid == -1 && gid == -1 {
-			continue
-		}
+	return nil
+}
 
-		if err := os.Lchown(path, uid, gid); err != nil {
+// ensureLogFile creates path if needed and sets its owner and mode through
+// the opened descriptor: never through a link or onto a pipe left at that name
+// (RF-5), and only for an ordinary file.
+func ensureLogFile(path string, uid, gid int) error {
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0o640) //nolint:gosec // fixed log directory, resource-id named file
+	if err != nil {
+		return fmt.Errorf("creating log file %s: %w", path, err)
+	}
+	defer func() { _ = file.Close() }()
+
+	info, err := file.Stat()
+	if err != nil {
+		return fmt.Errorf("checking log file %s: %w", path, err)
+	}
+
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("log file %s is not a regular file", path)
+	}
+
+	if uid != -1 || gid != -1 {
+		if err := file.Chown(uid, gid); err != nil {
 			return fmt.Errorf("setting the owner of log file %s: %w", path, err)
 		}
+	}
 
-		if err := os.Chmod(path, 0o640); err != nil {
-			return fmt.Errorf("setting permissions on log file %s: %w", path, err)
-		}
+	if err := file.Chmod(0o640); err != nil {
+		return fmt.Errorf("setting permissions on log file %s: %w", path, err)
 	}
 
 	return nil

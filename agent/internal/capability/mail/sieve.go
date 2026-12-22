@@ -200,8 +200,11 @@ func (c *MailCapability) writeSieveScripts(ctx context.Context, domains []Payloa
 				return nil, fmt.Errorf("creating sieve directory for %s@%s: %w", a.LocalPart, d.Domain, err)
 			}
 
-			stagingPath := finalPath + ".staging"
-			if err := os.WriteFile(stagingPath, []byte(content), 0o644); err != nil {
+			// The directory is writable by vmail, so the staged copy is a new file
+			// under a random name: a fixed name could be a link vmail left there,
+			// and root would write through it (RF-5).
+			stagingPath, err := writeNewFile(filepath.Dir(finalPath), filepath.Base(finalPath)+".staging-*", []byte(content), 0o644)
+			if err != nil {
 				return nil, fmt.Errorf("writing staged sieve script for %s@%s: %w", a.LocalPart, d.Domain, err)
 			}
 
@@ -216,6 +219,33 @@ func (c *MailCapability) writeSieveScripts(ctx context.Context, domains []Payloa
 	}
 
 	return staged, nil
+}
+
+// writeNewFile writes content to a new file in dir, named from pattern as
+// os.CreateTemp does (created exclusively, so never through an existing entry),
+// and sets its mode on the descriptor. It returns the file's path.
+func writeNewFile(dir, pattern string, content []byte, mode os.FileMode) (string, error) {
+	f, err := os.CreateTemp(dir, pattern)
+	if err != nil {
+		return "", err
+	}
+
+	_, err = f.Write(content)
+	if err == nil {
+		err = f.Chmod(mode)
+	}
+
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+
+	if err != nil {
+		_ = os.Remove(f.Name())
+
+		return "", err
+	}
+
+	return f.Name(), nil
 }
 
 // ensureSieveDomainDir creates (or puts right) a domain's Sieve directory,

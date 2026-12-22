@@ -11,11 +11,15 @@ import (
 
 const testValidResourceID = "9d3f2b1a-4c5e-4a6b-8c7d-1e2f3a4b5c6d"
 
+const testAgentBinary = "/var/lib/lesta/agent/bin/lesta-agent"
+
+var testFragment = "0 3 * * * lesta-t1 " + testAgentBinary + " cron-run " + testValidResourceID + " lesta-t1\n"
+
 func TestInstallFragmentWritesContentForAValidResourceID(t *testing.T) {
 	dir := t.TempDir()
-	cfg := cron.Config{FragmentDir: dir}
+	cfg := cron.Config{FragmentDir: dir, AgentBinaryPath: testAgentBinary}
 
-	if code := cron.InstallFragment(cfg, testValidResourceID, strings.NewReader("* * * * * root true\n")); code != 0 {
+	if code := cron.InstallFragment(cfg, testValidResourceID, strings.NewReader(testFragment)); code != 0 {
 		t.Fatalf("InstallFragment returned %d, want 0", code)
 	}
 
@@ -24,7 +28,7 @@ func TestInstallFragmentWritesContentForAValidResourceID(t *testing.T) {
 		t.Fatalf("reading installed fragment: %v", err)
 	}
 
-	if string(got) != "* * * * * root true\n" {
+	if string(got) != testFragment {
 		t.Fatalf("installed fragment content = %q, want the exact content passed in", got)
 	}
 }
@@ -49,9 +53,9 @@ func TestInstallFragmentRejectsAnInvalidResourceID(t *testing.T) {
 
 func TestRemoveFragmentRemovesAnExistingFragmentAndToleratesRepeat(t *testing.T) {
 	dir := t.TempDir()
-	cfg := cron.Config{FragmentDir: dir}
+	cfg := cron.Config{FragmentDir: dir, AgentBinaryPath: testAgentBinary}
 
-	if code := cron.InstallFragment(cfg, testValidResourceID, strings.NewReader("* * * * * root true\n")); code != 0 {
+	if code := cron.InstallFragment(cfg, testValidResourceID, strings.NewReader(testFragment)); code != 0 {
 		t.Fatalf("InstallFragment returned %d, want 0", code)
 	}
 
@@ -171,5 +175,35 @@ func TestRemoveSidecarRejectsAnInvalidRunAsOrResourceID(t *testing.T) {
 
 	if code := cron.RemoveSidecar(cfg, testRunAs, "not-a-uuid"); code == 0 {
 		t.Fatalf("RemoveSidecar accepted a non-UUID resource id; must reject rather than attempt any removal")
+	}
+}
+
+// RF-5: root writes this into /etc/cron.d, so anything but a fragment the
+// capability renders is refused, whoever calls the helper.
+func TestInstallFragmentRefusesAnythingButARenderedFragment(t *testing.T) {
+	dir := t.TempDir()
+	cfg := cron.Config{FragmentDir: dir, AgentBinaryPath: testAgentBinary}
+	other := "0 3 * * * lesta-t1 " + testAgentBinary + " cron-run 00000000-0000-4000-8000-000000000000 lesta-t1\n"
+
+	for _, content := range []string{
+		"* * * * * root true\n",
+		"0 3 * * * root " + testAgentBinary + " cron-run " + testValidResourceID + " root\n",
+		"0 3 * * * lesta-t1 /bin/sh cron-run " + testValidResourceID + " lesta-t1\n",
+		other,
+		testFragment + "* * * * * root true\n",
+		"+5 3 * * * lesta-t1 " + testAgentBinary + " cron-run " + testValidResourceID + " lesta-t1\n",
+	} {
+		if code := cron.InstallFragment(cfg, testValidResourceID, strings.NewReader(content)); code == 0 {
+			t.Errorf("InstallFragment accepted %q", content)
+		}
+	}
+
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Fatalf("a refused fragment was written: %v", entries)
+	}
+
+	suspended := "# lesta-cron: job " + testValidResourceID + " suspended\n"
+	if code := cron.InstallFragment(cfg, testValidResourceID, strings.NewReader(suspended)); code != 0 {
+		t.Fatalf("the suspended comment was refused")
 	}
 }

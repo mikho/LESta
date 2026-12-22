@@ -8,8 +8,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strings"
 
 	"github.com/mikho/LESta/agent/internal/atomicfile"
+	"github.com/mikho/LESta/agent/internal/validate"
 )
 
 // resourceIDPattern is a strict UUID shape. Unlike runAsPattern (already
@@ -170,6 +172,12 @@ func InstallFragment(cfg Config, resourceID string, r io.Reader) int {
 		return 1
 	}
 
+	if !isRenderedFragment(cfg, resourceID, string(content)) {
+		fmt.Fprintln(os.Stderr, "cron-install-fragment: the content is not a fragment this capability renders")
+
+		return 1
+	}
+
 	if err := atomicfile.Write(fragmentPathFor(cfg.FragmentDir, resourceID), content, 0o644); err != nil {
 		fmt.Fprintln(os.Stderr, "cron-install-fragment:", err)
 
@@ -177,6 +185,39 @@ func InstallFragment(cfg Config, resourceID string, r io.Reader) int {
 	}
 
 	return 0
+}
+
+// isRenderedFragment reports whether content is exactly what renderFragment
+// writes for resourceID: the suspended comment, or one schedule line running
+// cron-run for an account's user. Root writes it into /etc/cron.d, where any
+// other line could run anything as anyone, so the helper takes nothing else
+// even though only the applier reaches it today (RF-5).
+func isRenderedFragment(cfg Config, resourceID, content string) bool {
+	if content == fmt.Sprintf("# lesta-cron: job %s suspended\n", resourceID) {
+		return true
+	}
+
+	line, ok := strings.CutSuffix(content, "\n")
+	if !ok || strings.ContainsAny(line, "\n\r") {
+		return false
+	}
+
+	fields := strings.Split(line, " ")
+	if len(fields) != 10 || cfg.AgentBinaryPath == "" {
+		return false
+	}
+
+	ranges := [5][2]int{{0, 59}, {0, 23}, {1, 31}, {1, 12}, {0, 7}}
+	for i, r := range ranges {
+		if !validateCronField(fields[i], r[0], r[1]) {
+			return false
+		}
+	}
+
+	runAs := fields[5]
+
+	return validate.IsAccountUsername(runAs) && fields[6] == cfg.AgentBinaryPath && fields[7] == "cron-run" &&
+		fields[8] == resourceID && fields[9] == runAs
 }
 
 // RemoveFragment is this CLI mode's own entry point (see
