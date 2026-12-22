@@ -55,10 +55,30 @@ function encodeBase64(text: string): string {
     );
 }
 
-function decodeBase64(base64: string): string {
+/** The largest file the editor opens. */
+const MAX_EDIT_BYTES = 1024 * 1024;
+
+/**
+ * The file's text, or null when it is not text the editor can give back
+ * unchanged: invalid UTF-8 (a picture, a Latin-1 file), a NUL byte, or over
+ * MAX_EDIT_BYTES. A lenient decode turned bad bytes into U+FFFD, and saving
+ * wrote that back over the file. A byte order mark is kept.
+ */
+function decodeBase64(base64: string): string | null {
     const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
 
-    return new TextDecoder().decode(bytes);
+    if (bytes.length > MAX_EDIT_BYTES || bytes.includes(0)) {
+        return null;
+    }
+
+    try {
+        return new TextDecoder('utf-8', {
+            fatal: true,
+            ignoreBOM: true,
+        }).decode(bytes);
+    } catch {
+        return null;
+    }
 }
 
 const waitForOperation = (statusUrl: string): Promise<OperationStatus> =>
@@ -166,7 +186,17 @@ export default function Index({
                 return;
             }
 
-            setEditingContent(decodeBase64(result.data.content_base64));
+            const text = decodeBase64(result.data.content_base64);
+
+            if (text === null) {
+                setError(
+                    'This file is not UTF-8 text or is over 1 MB, so it cannot be edited here. Use SFTP for it.',
+                );
+
+                return;
+            }
+
+            setEditingContent(text);
             setEditingFile(name);
         } catch (e) {
             setError(e instanceof Error ? e.message : 'Something went wrong.');
