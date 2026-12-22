@@ -23,3 +23,12 @@ func SetAccountNumberForTest(username, number string) (restore func()) {
 
 	return func() { delete(accountNumbersForTesting, username) }
 }
+
+// SetMaxArchiveEntriesForTest lowers the entry cap of an imported or restored account archive to
+// n, until the returned function is called.
+func SetMaxArchiveEntriesForTest(n int) (restore func()) {
+	previous := maxArchiveEntries
+	maxArchiveEntries = n
+
+	return func() { maxArchiveEntries = previous }
+}

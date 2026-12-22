@@ -439,7 +439,7 @@ func applyAccountRestore(ctx context.Context, cfg Config, req accountRequest, ar
 		return loadDatabase(ctx, cfg, socket, name, sql)
 	}
 
-	report, err := restoreAccountArchive(f, req.EncryptionKey, target)
+	report, err := restoreAccountArchive(ctx, f, req.EncryptionKey, target)
 	if err != nil {
 		return accountError("restore_failed", err.Error())
 	}

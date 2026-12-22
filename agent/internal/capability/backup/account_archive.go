@@ -3,6 +3,7 @@ package backup
 import (
 	"archive/tar"
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -42,6 +43,16 @@ const (
 	// defaultMaxSourceBytes is how much source data one account backup may hold.
 	defaultMaxSourceBytes int64 = 5 << 30
 )
+
+// maxArchiveEntries is the most entries (folders, files and links, the manifest included) an
+// account archive may hold when it is imported or restored, 1,000,000. A real account with that
+// many files is far past what a 5 GB backup holds in practice; the cap keeps a crafted archive of
+// empty entries from running a restore for hours or filling the mail root with inodes. A var so
+// the tests can lower it.
+var maxArchiveEntries = 1_000_000
+
+// errRestoreTooLarge is returned when an archive expands to more than a restore's byte budget.
+var errRestoreTooLarge = errors.New("the backup expands to more than the restore limit")
 
 // ErrBackupTooLarge is returned when an account's data exceeds the size limit.
 var ErrBackupTooLarge = errors.New("the account's data is larger than the backup size limit")
@@ -211,7 +222,10 @@ func sortedKeys(m map[string]string) []string {
 }
 
 // isMailCacheFile reports Dovecot's rebuildable index caches, which are not
-// worth keeping and are inconsistent with a restored mailbox.
+// worth keeping and are inconsistent with a restored mailbox. A backup leaves
+// them out, so an archive that holds one was not made by a backup: an import
+// refuses it and a restore skips it, because Dovecot reads these binary files
+// as its own and they would come from whoever built the archive (audit A-13).
 func isMailCacheFile(name string) bool {
 	return strings.HasPrefix(name, "dovecot.index") || strings.HasPrefix(name, "dovecot.list.index")
 }
@@ -385,6 +399,35 @@ type restoreTarget struct {
 	// MailOwner owns everything the mail part creates, whatever owner the
 	// archive names; nil leaves the owner (tests).
 	MailOwner *owner
+	// MaxBytes is how much the archive may expand to: every byte read out of
+	// it counts, whatever its headers claim. Zero means maxImportExpandedBytes,
+	// the most an import accepts.
+	MaxBytes int64
+}
+
+// budgetReader returns errRestoreTooLarge once more than remaining bytes have
+// been read through it.
+type budgetReader struct {
+	r         io.Reader
+	remaining int64
+	exceeded  bool
+}
+
+func (b *budgetReader) Read(p []byte) (int, error) {
+	if b.remaining <= 0 {
+		b.exceeded = true
+
+		return 0, errRestoreTooLarge
+	}
+
+	if int64(len(p)) > b.remaining {
+		p = p[:b.remaining]
+	}
+
+	n, err := b.r.Read(p)
+	b.remaining -= int64(n)
+
+	return n, err
 }
 
 // restoreReport says what a restore did.
@@ -397,7 +440,10 @@ type restoreReport struct {
 // The whole stream must authenticate before the restore counts as done: a
 // failure at the end (a truncated or modified archive) is returned even though
 // earlier entries were already applied, so the caller reports it.
-func restoreAccountArchive(r io.Reader, hexKey string, t restoreTarget) (restoreReport, error) {
+//
+// The restore stops with an error when ctx ends, when the archive holds more
+// than maxArchiveEntries entries, or when it expands to more than t.MaxBytes.
+func restoreAccountArchive(ctx context.Context, r io.Reader, hexKey string, t restoreTarget) (restoreReport, error) {
 	report := restoreReport{}
 
 	sr, err := newSealReader(r, hexKey)
@@ -410,17 +456,36 @@ func restoreAccountArchive(r io.Reader, hexKey string, t restoreTarget) (restore
 		return report, fmt.Errorf("the backup is not readable: %w", err)
 	}
 
-	tr := tar.NewReader(gz)
+	maxBytes := t.MaxBytes
+	if maxBytes <= 0 {
+		maxBytes = maxImportExpandedBytes
+	}
+
+	budget := &budgetReader{r: gz, remaining: maxBytes}
+	tr := tar.NewReader(budget)
 	touched := map[string]bool{}
+	entries := 0
 
 	for {
+		if err := ctx.Err(); err != nil {
+			return report, err
+		}
+
 		header, err := tr.Next()
 		if errors.Is(err, io.EOF) {
 			break
 		}
 
+		if budget.exceeded {
+			return report, errRestoreTooLarge
+		}
+
 		if err != nil {
 			return report, fmt.Errorf("reading the backup: %w", err)
+		}
+
+		if entries++; entries > maxArchiveEntries {
+			return report, fmt.Errorf("the backup holds more than %d entries", maxArchiveEntries)
 		}
 
 		part, id, rel, ok := splitEntryName(header.Name)
@@ -444,6 +509,10 @@ func restoreAccountArchive(r io.Reader, hexKey string, t restoreTarget) (restore
 			}
 
 			if err := t.RestoreDatabase(name, tr); err != nil {
+				if budget.exceeded {
+					return report, errRestoreTooLarge
+				}
+
 				return report, fmt.Errorf("restoring database %s: %w", name, err)
 			}
 
@@ -455,6 +524,12 @@ func restoreAccountArchive(r io.Reader, hexKey string, t restoreTarget) (restore
 			}
 
 			if dest == "" {
+				continue
+			}
+
+			if part == partMail && isMailCacheFile(path.Base(rel)) {
+				report.Skipped = append(report.Skipped, header.Name+": a Dovecot index file is never restored")
+
 				continue
 			}
 
@@ -470,6 +545,10 @@ func restoreAccountArchive(r io.Reader, hexKey string, t restoreTarget) (restore
 			}
 
 			if err := run(func() error { return extractEntry(tr, header, dest, rel, own, part == partFiles) }); err != nil {
+				if budget.exceeded {
+					return report, errRestoreTooLarge
+				}
+
 				report.Skipped = append(report.Skipped, header.Name+": "+err.Error())
 
 				continue

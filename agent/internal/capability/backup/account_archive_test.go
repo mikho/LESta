@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -90,7 +91,7 @@ func TestAccountArchiveRoundTripsFilesMailAndDatabases(t *testing.T) {
 	newDocroot, newMail := t.TempDir(), t.TempDir()
 	var restoredSQL strings.Builder
 
-	got, err := restoreAccountArchive(bytes.NewReader(sealed.Bytes()), key, restoreTarget{
+	got, err := restoreAccountArchive(context.Background(), bytes.NewReader(sealed.Bytes()), key, restoreTarget{
 		Parts:     map[string]bool{partFiles: true, partMail: true, partDatabases: true},
 		DocRoots:  map[string]string{"11111111-1111-1111-1111-111111111111": newDocroot},
 		MailDirs:  map[string]string{"example.com": newMail},
@@ -156,7 +157,7 @@ func TestRestoreOnlyAppliesTheSelectedPartsAndKnownTargets(t *testing.T) {
 
 	dest, other := t.TempDir(), t.TempDir()
 
-	got, err := restoreAccountArchive(bytes.NewReader(sealed.Bytes()), key, restoreTarget{
+	got, err := restoreAccountArchive(context.Background(), bytes.NewReader(sealed.Bytes()), key, restoreTarget{
 		Parts:    map[string]bool{partFiles: true},
 		DocRoots: map[string]string{"11111111-1111-1111-1111-111111111111": dest},
 		MailDirs: map[string]string{"example.com": other},
@@ -256,7 +257,7 @@ func TestRestoreRefusesEntriesThatWouldWriteOutsideTheAccount(t *testing.T) {
 		"files/" + id + "/ok.txt": "fine",
 	})
 
-	got, err := restoreAccountArchive(bytes.NewReader(sealed), key, restoreTarget{
+	got, err := restoreAccountArchive(context.Background(), bytes.NewReader(sealed), key, restoreTarget{
 		Parts:    map[string]bool{partFiles: true, partMail: true, partDatabases: true},
 		DocRoots: map[string]string{id: dest},
 	})
@@ -317,7 +318,7 @@ func TestRestoreReplacesAPlantedLinkInsteadOfWritingThroughIt(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := restoreAccountArchive(bytes.NewReader(sealed.Bytes()), key, restoreTarget{
+	got, err := restoreAccountArchive(context.Background(), bytes.NewReader(sealed.Bytes()), key, restoreTarget{
 		Parts:    map[string]bool{partFiles: true},
 		DocRoots: map[string]string{id: dest},
 	})
@@ -373,7 +374,7 @@ func TestRestoreDoesNotFollowALinkAnEarlierEntryMade(t *testing.T) {
 
 		me := owner{uint32(os.Getuid()), uint32(os.Getgid())}
 
-		got, err := restoreAccountArchive(bytes.NewReader(sealed), key, restoreTarget{
+		got, err := restoreAccountArchive(context.Background(), bytes.NewReader(sealed), key, restoreTarget{
 			Parts:     map[string]bool{part: true},
 			DocRoots:  map[string]string{id: dest},
 			MailDirs:  map[string]string{id: dest},
@@ -425,7 +426,7 @@ func TestRestoreIgnoresTheOwnerAnArchiveNames(t *testing.T) {
 
 		me := owner{uint32(os.Getuid()), uint32(os.Getgid())}
 
-		if _, err := restoreAccountArchive(bytes.NewReader(sealed), key, restoreTarget{
+		if _, err := restoreAccountArchive(context.Background(), bytes.NewReader(sealed), key, restoreTarget{
 			Parts:     map[string]bool{part: true},
 			DocRoots:  map[string]string{id: dest},
 			MailDirs:  map[string]string{id: dest},
@@ -478,18 +479,112 @@ func TestRestoreFailsOnATruncatedOrModifiedArchive(t *testing.T) {
 		return restoreTarget{Parts: map[string]bool{partFiles: true}, DocRoots: map[string]string{"11111111-1111-1111-1111-111111111111": t.TempDir()}}
 	}
 
-	if _, err := restoreAccountArchive(bytes.NewReader(sealed.Bytes()[:sealed.Len()-40]), key, target()); err == nil {
+	if _, err := restoreAccountArchive(context.Background(), bytes.NewReader(sealed.Bytes()[:sealed.Len()-40]), key, target()); err == nil {
 		t.Errorf("a truncated backup must fail")
 	}
 
 	modified := bytes.Clone(sealed.Bytes())
 	modified[len(modified)-5] ^= 0xff
 
-	if _, err := restoreAccountArchive(bytes.NewReader(modified), key, target()); err == nil {
+	if _, err := restoreAccountArchive(context.Background(), bytes.NewReader(modified), key, target()); err == nil {
 		t.Errorf("a modified backup must fail")
 	}
 
-	if _, err := restoreAccountArchive(bytes.NewReader(sealed.Bytes()), testKey(t), target()); err == nil {
+	if _, err := restoreAccountArchive(context.Background(), bytes.NewReader(sealed.Bytes()), testKey(t), target()); err == nil {
 		t.Errorf("the wrong key must fail")
 	}
+}
+
+// TestRestoreBoundsTheMailPart is audit A-13: a restore skips Dovecot index files (a backup never
+// holds one), and stops at the entry cap, at its byte budget counted from what is actually read,
+// and when its context ends.
+func TestRestoreBoundsTheMailPart(t *testing.T) {
+	key := testKey(t)
+
+	target := func(dest string) restoreTarget {
+		return restoreTarget{Parts: map[string]bool{partMail: true}, MailDirs: map[string]string{"example.com": dest}}
+	}
+
+	t.Run("dovecot index files are skipped", func(t *testing.T) {
+		dest := filepath.Join(t.TempDir(), "example.com")
+		sealed := hostileArchive(t, key, []tar.Header{
+			{Name: "mail/example.com/alice/dovecot.index"},
+			{Name: "mail/example.com/alice/dovecot.index.cache"},
+			{Name: "mail/example.com/alice/dovecot.list.index.log"},
+			{Name: "mail/example.com/alice/cur/1"},
+		}, map[string]string{"mail/example.com/alice/cur/1": "a message"})
+
+		if _, err := restoreAccountArchive(context.Background(), bytes.NewReader(sealed), key, target(dest)); err != nil {
+			t.Fatal(err)
+		}
+
+		if readFile(t, filepath.Join(dest, "alice", "cur", "1")) != "a message" {
+			t.Fatal("the message was not restored")
+		}
+
+		for _, name := range []string{"dovecot.index", "dovecot.index.cache", "dovecot.list.index.log"} {
+			if _, err := os.Lstat(filepath.Join(dest, "alice", name)); err == nil {
+				t.Errorf("%s was restored", name)
+			}
+		}
+	})
+
+	t.Run("more entries than the cap", func(t *testing.T) {
+		defer func(previous int) { maxArchiveEntries = previous }(maxArchiveEntries)
+		maxArchiveEntries = 3
+
+		dest := filepath.Join(t.TempDir(), "example.com")
+		sealed := hostileArchive(t, key, []tar.Header{
+			{Name: "mail/example.com/a/cur/1"}, {Name: "mail/example.com/a/cur/2"}, {Name: "mail/example.com/a/cur/3"}, {Name: "mail/example.com/a/cur/4"}, {Name: "mail/example.com/a/cur/5"},
+		}, nil)
+
+		if _, err := restoreAccountArchive(context.Background(), bytes.NewReader(sealed), key, target(dest)); err == nil || !strings.Contains(err.Error(), "more than 3 entries") {
+			t.Fatalf("got %v, want the entry cap", err)
+		}
+
+		if _, err := os.Lstat(filepath.Join(dest, "a", "cur", "4")); err == nil {
+			t.Error("an entry past the cap was restored")
+		}
+	})
+
+	t.Run("more bytes than the budget", func(t *testing.T) {
+		dest := filepath.Join(t.TempDir(), "example.com")
+		big := strings.Repeat("x", 64<<10)
+		sealed := hostileArchive(t, key, []tar.Header{
+			{Name: "mail/example.com/a/cur/1"}, {Name: "mail/example.com/a/cur/2"},
+		}, map[string]string{"mail/example.com/a/cur/1": big, "mail/example.com/a/cur/2": big})
+
+		bounded := target(dest)
+		bounded.MaxBytes = 100 << 10
+
+		if _, err := restoreAccountArchive(context.Background(), bytes.NewReader(sealed), key, bounded); !errors.Is(err, errRestoreTooLarge) {
+			t.Fatalf("got %v, want errRestoreTooLarge", err)
+		}
+
+		var written int64
+
+		_ = filepath.Walk(dest, func(_ string, info os.FileInfo, err error) error {
+			if err == nil && info.Mode().IsRegular() {
+				written += info.Size()
+			}
+
+			return nil
+		})
+
+		if written > bounded.MaxBytes {
+			t.Errorf("%d bytes were written past a budget of %d", written, bounded.MaxBytes)
+		}
+	})
+
+	t.Run("a cancelled context", func(t *testing.T) {
+		dest := filepath.Join(t.TempDir(), "example.com")
+		sealed := hostileArchive(t, key, []tar.Header{{Name: "mail/example.com/a/cur/1"}}, nil)
+
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+
+		if _, err := restoreAccountArchive(ctx, bytes.NewReader(sealed), key, target(dest)); !errors.Is(err, context.Canceled) {
+			t.Fatalf("got %v, want context.Canceled", err)
+		}
+	})
 }
