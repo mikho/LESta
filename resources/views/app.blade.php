@@ -43,6 +43,12 @@
         </x-inertia::head>
     </head>
     <body class="font-sans antialiased">
-        <x-inertia::app />
+        {{-- Inertia's <x-inertia::app /> without SSR, but with < > & escaped in the page JSON: an HTML parser reading "<!--<script>" in tenant text inside the script element blanked the page (audit A-29). --}}
+        @php($inertiaSsr = app(\Inertia\Ssr\SsrState::class)->dispatch())
+        @if ($inertiaSsr)
+            {!! $inertiaSsr->body !!}
+        @else
+            <script data-page="app" type="application/json">{!! json_encode($page, JSON_HEX_TAG | JSON_HEX_AMP | JSON_THROW_ON_ERROR) !!}</script><div id="app"></div>
+        @endif
     </body>
 </html>

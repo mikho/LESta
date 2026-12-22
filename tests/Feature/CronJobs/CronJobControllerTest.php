@@ -160,3 +160,14 @@ test('an outsider and a plain member can change nothing about a cron job', funct
     expect($cronJob->refresh()->command)->toBe('echo original')
         ->and($cronJob->suspended_at)->toBeNull();
 })->with(['member', 'outsider']);
+
+test('tenant text cannot open an HTML comment inside the page data', function () {
+    [$account, $owner] = actingAsOwnerWithCronCapableAccount();
+    CronJob::factory()->for($account)->create(['command' => 'echo "<!--<script>" && true']);
+
+    $this->actingAs($owner)
+        ->get(route('cron-jobs.index'))
+        ->assertOk()
+        ->assertDontSee('<!--<script>', false)
+        ->assertInertia(fn (Assert $page) => $page->where('cronJobs.data.0.command', 'echo "<!--<script>" && true'));
+});
