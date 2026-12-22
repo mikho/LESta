@@ -88,7 +88,7 @@ func newAgentBinaryStub(t *testing.T, accountsRoot, authorizedKeysDir string) st
 case "$1" in
 identity-useradd)
     # The production helper (identity.SystemUserAdd) runs useradd with these fixed flags.
-    useradd --system --no-create-home --shell /usr/sbin/nologin --home-dir /public "$2" || exit 1
+    useradd --system --no-create-home --no-log-init --shell /usr/sbin/nologin --home-dir /public "$2" || exit 1
     ;;
 identity-userdel)
     userdel "$2" || exit 1

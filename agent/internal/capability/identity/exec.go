@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"strconv"
 	"strings"
 )
 
@@ -71,9 +72,44 @@ func createSystemUser(ctx context.Context, cfg Config, username string) error {
 	return nil
 }
 
-// systemUserArgs is the one fixed argument list every useradd this capability runs uses.
+// accountUIDBase puts account users above every range useradd allocates from.
+// useradd --system took them from SYS_UID_MIN..SYS_UID_MAX (101-999 on
+// Ubuntu), shared with packaged services: about 900 accounts filled a node,
+// and a freed UID went to the next account, which then owned the files the
+// deleted one left behind (audit A-15).
+const accountUIDBase = 200000
+
+// accountUID is the UID of an account's user, lesta-t<id>: accountUIDBase+id,
+// never handed to anyone else. ok is false for a name without an account id
+// (the installers' lesta-t0 self-test, a test's own user), which useradd
+// numbers as before.
+func accountUID(username string) (uid int, ok bool) {
+	digits, found := strings.CutPrefix(username, "lesta-t")
+	if !found {
+		return 0, false
+	}
+
+	id, err := strconv.Atoi(digits)
+	if err != nil || id < 1 || id > 1<<31-1-accountUIDBase || strconv.Itoa(id) != digits {
+		return 0, false
+	}
+
+	return accountUIDBase + id, true
+}
+
+// systemUserArgs is the one fixed argument list every useradd this capability
+// runs uses. --no-log-init keeps the high UIDs out of lastlog and faillog,
+// which are sized by UID. Checked with useradd on Ubuntu 24.04.
 func systemUserArgs(username string) []string {
-	return []string{"--system", "--no-create-home", "--shell", "/usr/sbin/nologin", "--home-dir", "/public", username}
+	args := []string{"--system", "--no-create-home", "--no-log-init", "--shell", "/usr/sbin/nologin", "--home-dir", "/public"}
+	if uid, ok := accountUID(username); ok {
+		// The user's own group gets the same number: the SYS_GID bounds
+		// narrowed to it, so useradd fails rather than pick a shared one.
+		n := strconv.Itoa(uid)
+		args = append(args, "--uid", n, "-K", "SYS_GID_MIN="+n, "-K", "SYS_GID_MAX="+n)
+	}
+
+	return append(args, username)
 }
 
 // deleteSystemUser execs userdel <username>.

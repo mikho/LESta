@@ -54,7 +54,7 @@ func TestRootUserModesAcceptOnlyPerAccountNames(t *testing.T) {
 	}
 
 	added, _ := os.ReadFile(addLog)
-	if strings.TrimSpace(string(added)) != "--system --no-create-home --shell /usr/sbin/nologin --home-dir /public lesta-t42" {
+	if strings.TrimSpace(string(added)) != "--system --no-create-home --no-log-init --shell /usr/sbin/nologin --home-dir /public --uid 200042 -K SYS_GID_MIN=200042 -K SYS_GID_MAX=200042 lesta-t42" {
 		t.Errorf("useradd was run with unexpected arguments: %q", added)
 	}
 
