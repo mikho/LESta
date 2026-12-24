@@ -105,6 +105,7 @@ func TestMariaDBCapability_RemoteAccessLifecycle(t *testing.T) {
 	cfg.NftBinary = "true"
 	cfg.BindConfPath = bindPath
 	cfg.RestartCommand = []string{"sh", "-c", "echo restart >> " + restartLog}
+	cfg.BindCloseAfter = time.Nanosecond
 	capability := mariadb.New(cfg)
 	ctx := context.Background()
 
