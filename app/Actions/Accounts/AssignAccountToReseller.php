@@ -26,6 +26,14 @@ class AssignAccountToReseller
             throw new AuthorizationException;
         }
 
+        // The platform account holds every node's tools domain: under a reseller, that reseller's
+        // owners would own those, and as a reseller it would own customers.
+        if ($account->is_platform || $resellerAccount->is_platform) {
+            throw ValidationException::withMessages([
+                'reseller_account_id' => 'The platform account cannot be reseller-managed or act as a reseller.',
+            ]);
+        }
+
         if ($account->is($resellerAccount)) {
             throw ValidationException::withMessages([
                 'reseller_account_id' => 'An account cannot be its own reseller.',

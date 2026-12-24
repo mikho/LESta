@@ -132,3 +132,27 @@ test('an account owner cannot use the reseller candidate search to list other cu
         ->getJson(route('accounts.reseller-candidates', $membership->account).'?q=another')
         ->assertForbidden();
 });
+
+test('the platform account is never put under a reseller, nor made one (scan F48)', function (bool $platformIsManaged) {
+    $admin = Membership::factory()->providerAdmin()->create()->user;
+    $platform = Account::factory()->create(['is_platform' => true]);
+    $customer = Account::factory()->create();
+
+    expect(fn () => $platformIsManaged
+        ? app(AssignAccountToReseller::class)->handle($admin, $platform, $customer)
+        : app(AssignAccountToReseller::class)->handle($admin, $customer, $platform))
+        ->toThrow(ValidationException::class);
+
+    expect($platform->refresh()->reseller_account_id)->toBeNull()
+        ->and($customer->refresh()->reseller_account_id)->toBeNull();
+})->with([true, false]);
+
+test('the panel form does not take the platform account as a reseller (scan F48)', function () {
+    $admin = Membership::factory()->providerAdmin()->create()->user;
+    $platform = Account::factory()->create(['is_platform' => true]);
+    $customer = Account::factory()->create();
+
+    $this->actingAs($admin)
+        ->post(route('accounts.reseller.store', $customer), ['reseller_account_public_id' => $platform->public_id])
+        ->assertSessionHasErrors('reseller_account_public_id');
+});

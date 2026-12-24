@@ -1,8 +1,11 @@
 <?php
 
+use App\Contracts\OperationSigner;
 use App\Models\Membership;
 use App\Models\User;
 use App\Notifications\ConfirmEmailChangeNotification;
+use App\Support\Base64Url;
+use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\URL;
 
@@ -71,6 +74,37 @@ test('an address someone else took in the meantime is not taken over', function 
         ->assertRedirect(route('profile.edit'));
 
     expect($user->refresh()->email)->toBe($email)->and($user->pending_email)->toBeNull();
+});
+
+test('asking for an address another login has is answered as for any other address (scan F67)', function () {
+    Notification::fake();
+    User::factory()->create(['email' => 'taken@example.com']);
+    $user = User::factory()->create();
+
+    $this->actingAs($user)
+        ->patch(route('profile.update'), ['name' => 'Test User', 'email' => 'taken@example.com'])
+        ->assertSessionHasErrors('current_password')
+        ->assertSessionDoesntHaveErrors('email');
+
+    $this->actingAs($user)
+        ->patch(route('profile.update'), ['name' => 'Test User', 'email' => 'taken@example.com', 'current_password' => 'password'])
+        ->assertSessionHasNoErrors();
+
+    expect($user->refresh()->email)->not->toBe('taken@example.com')
+        ->and($user->pending_email)->toBe('taken@example.com');
+});
+
+test('a name with Markdown in it is not a link or an image in the mail (scan F72)', function () {
+    $user = User::factory()->create([
+        'name' => '[Verify your billing](https://evil.example/login) ![](https://evil.example/t.png)',
+        'pending_email' => 'victim@example.com',
+    ]);
+
+    $html = (string) (new ConfirmEmailChangeNotification($user))->toMail(new AnonymousNotifiable)->render();
+
+    expect($html)->not->toContain('href="https://evil.example')
+        ->and($html)->not->toContain('src="https://evil.example')
+        ->and($html)->toContain('Verify your billing');
 });
 
 test('a new email address needs the current password', function (?string $password) {
@@ -145,6 +179,36 @@ test('the only owner of an account cannot delete their login', function () {
         ->assertSessionHasErrors('deletion');
 
     expect($owner->fresh())->not->toBeNull();
+});
+
+test('a login whose passkey the operation signer still accepts cannot be deleted (scan F36)', function () {
+    $user = User::factory()->create();
+    $passkey = $user->passkeys()->create([
+        'name' => 'Laptop',
+        'credential_id' => Base64Url::encode(random_bytes(16)),
+        'credential' => ['credentialPublicKey' => Base64Url::encode('key')],
+    ]);
+    $signer = app(OperationSigner::class);
+    $signer->listPasskey($passkey->credential_id);
+
+    $this->actingAs($user)
+        ->from(route('profile.edit'))
+        ->delete(route('profile.destroy'), ['password' => 'password'])
+        ->assertSessionHasErrors('deletion');
+    expect($user->fresh())->not->toBeNull();
+
+    $signer->unavailable = true;
+    $this->actingAs($user)
+        ->from(route('profile.edit'))
+        ->delete(route('profile.destroy'), ['password' => 'password'])
+        ->assertSessionHasErrors('deletion');
+
+    $signer->unavailable = false;
+    $signer->passkeys = [];
+    $this->actingAs($user)
+        ->delete(route('profile.destroy'), ['password' => 'password'])
+        ->assertSessionHasNoErrors();
+    expect($user->fresh())->toBeNull();
 });
 
 test('an owner can delete their login when the account has another owner', function () {

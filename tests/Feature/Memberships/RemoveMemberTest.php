@@ -2,6 +2,7 @@
 
 use App\Actions\Memberships\RemoveMember;
 use App\Models\Account;
+use App\Models\AccountInvitation;
 use App\Models\AuditEvent;
 use App\Models\Membership;
 use App\Models\User;
@@ -72,4 +73,36 @@ test('removing a member disables the webhooks they created on the account and le
 
     expect($theirs->refresh()->disabled_at)->not->toBeNull()
         ->and($ownersOwn->refresh()->disabled_at)->toBeNull();
+});
+
+test('removing an owner withdraws the invitations they sent, so they cannot join again through one (scan F39)', function () {
+    $account = Account::factory()->create();
+    $alice = Membership::factory()->for($account)->owner()->create()->user;
+    $mallory = Membership::factory()->for($account)->owner()->create();
+    $planted = AccountInvitation::factory()->for($account)->create(['invited_by' => $mallory->user_id]);
+    $alicesInvitation = AccountInvitation::factory()->for($account)->create(['invited_by' => $alice->id]);
+
+    app(RemoveMember::class)->handle($alice, $mallory);
+
+    expect(AccountInvitation::find($planted->id))->toBeNull()
+        ->and(AccountInvitation::find($alicesInvitation->id))->not->toBeNull();
+});
+
+test('removing a reseller account owner also stops their webhooks and invitations on the managed accounts (scan F39, F54)', function () {
+    $resellerAccount = Account::factory()->create();
+    $coOwner = Membership::factory()->for($resellerAccount)->owner()->create()->user;
+    $removed = Membership::factory()->for($resellerAccount)->owner()->create();
+    $managed = Account::factory()->create(['reseller_account_id' => $resellerAccount->id]);
+    $ownedDirectly = Account::factory()->create(['reseller_account_id' => $resellerAccount->id]);
+    Membership::factory()->for($ownedDirectly)->owner()->create(['user_id' => $removed->user_id]);
+
+    $managedHook = Webhook::factory()->for($managed)->create(['created_by' => $removed->user_id]);
+    $keptHook = Webhook::factory()->for($ownedDirectly)->create(['created_by' => $removed->user_id]);
+    $managedInvitation = AccountInvitation::factory()->for($managed)->create(['invited_by' => $removed->user_id]);
+
+    app(RemoveMember::class)->handle($coOwner, $removed);
+
+    expect($managedHook->refresh()->disabled_at)->not->toBeNull()
+        ->and($keptHook->refresh()->disabled_at)->toBeNull()
+        ->and(AccountInvitation::find($managedInvitation->id))->toBeNull();
 });

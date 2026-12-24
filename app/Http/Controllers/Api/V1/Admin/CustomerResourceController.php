@@ -3,9 +3,9 @@
 namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Http\Controllers\Api\V1\ApiController;
-use App\Http\Resources\Api\V1\CronJobResource;
 use App\Http\Resources\Api\V1\DnsZoneResource;
 use App\Http\Resources\Api\V1\MailDomainResource;
+use App\Http\Resources\Api\V1\MaskedCronJobResource;
 use App\Http\Resources\Api\V1\TenantDatabaseResource;
 use App\Http\Resources\Api\V1\WebDomainResource;
 use App\Models\CronJob;
@@ -58,7 +58,7 @@ class CustomerResourceController extends ApiController
     {
         Gate::authorize('viewAnyAcrossAccounts', CronJob::class);
 
-        return CronJobResource::collection($this->list($request, CronJob::query()->with('latestProvisioningOperation'), domain: false));
+        return MaskedCronJobResource::collection($this->list($request, CronJob::query()->with('latestProvisioningOperation'), domain: false));
     }
 
     /**

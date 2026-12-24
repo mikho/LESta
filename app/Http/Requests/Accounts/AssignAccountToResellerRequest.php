@@ -16,7 +16,7 @@ class AssignAccountToResellerRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'reseller_account_public_id' => ['required', 'string', 'size:12', Rule::exists('accounts', 'public_id')],
+            'reseller_account_public_id' => ['required', 'string', 'size:12', Rule::exists('accounts', 'public_id')->where('is_platform', false)],
         ];
     }
 }

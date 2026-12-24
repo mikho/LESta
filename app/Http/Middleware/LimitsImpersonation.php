@@ -18,7 +18,8 @@ use Symfony\Component\HttpFoundation\Response;
  * files or backups (passwords, forwarding, webmail, Adminer, the file manager, backup downloads,
  * copies and storage, the data export, the SFTP key). A route on neither list is refused, so a new
  * route is closed until someone decides (audit A-06, 2026-12-17: a deny list had missed nine). The
- * impersonation ends on its own after lifetimes.impersonation_minutes.
+ * impersonation ends on its own after lifetimes.impersonation_minutes, and at once when the
+ * administrator's password, other sessions or permission change (StopImpersonation::stillAllowed).
  */
 class LimitsImpersonation
 {
@@ -70,6 +71,14 @@ class LimitsImpersonation
             app(StopImpersonation::class)->handle($request);
 
             Inertia::flash('toast', ['type' => 'info', 'message' => __('Signing in as the customer ended after :minutes minutes.', ['minutes' => config('lifetimes.impersonation_minutes')])]);
+
+            return to_route('accounts.index');
+        }
+
+        if (! app(StopImpersonation::class)->stillAllowed($request)) {
+            app(StopImpersonation::class)->handle($request);
+
+            Inertia::flash('toast', ['type' => 'info', 'message' => __('Signing in as the customer ended: your sign-in or your permission changed.')]);
 
             return to_route('accounts.index');
         }

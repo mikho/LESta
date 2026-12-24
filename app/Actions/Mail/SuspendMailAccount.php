@@ -2,6 +2,8 @@
 
 namespace App\Actions\Mail;
 
+use App\Actions\Accounts\RaisesSuspension;
+use App\Actions\Accounts\ResolvesSuspensionAuthority;
 use App\Actions\Provisioning\RecordsProvisioningOperation;
 use App\Actions\Provisioning\ResolvesMailCapableNode;
 use App\Enums\ProvisioningVerb;
@@ -15,12 +17,17 @@ use Illuminate\Support\Str;
 
 class SuspendMailAccount
 {
-    public function handle(User $actor, MailAccount $mailAccount, SuspensionSource $source = SuspensionSource::Manual): void
+    public function handle(User $actor, MailAccount $mailAccount, ?SuspensionSource $source = null): void
     {
         Gate::forUser($actor)->authorize('suspend', $mailAccount);
 
+        // A reseller's suspension is the reseller's, not the customer's to lift.
+        $source ??= app(ResolvesSuspensionAuthority::class)->suspendingLevel($actor, $mailAccount->mailDomain->account);
+
         if ($mailAccount->isSuspended()) {
-            return; // duplicate submission: no second audit row
+            app(RaisesSuspension::class)->handle($actor, $mailAccount, $source, 'mail_account.suspension_raised');
+
+            return;
         }
 
         DB::transaction(function () use ($actor, $mailAccount, $source): void {

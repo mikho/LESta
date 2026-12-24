@@ -35,22 +35,31 @@ class MailAccountPolicy
         return $user->hasAccountRole($mailAccount->mailDomain->account, 'owner');
     }
 
+    public function unsuspend(User $user, MailAccount $mailAccount): bool
+    {
+        return $user->hasAccountRole($mailAccount->mailDomain->account, 'owner') && $this->mayLiftSuspension($user, $mailAccount);
+    }
+
+    /**
+     * An owner deletes a suspended mailbox only if they could lift its suspension: deleting and
+     * adding it again would undo a suspension by the reseller (audit A-07).
+     */
+    public function delete(User $user, MailAccount $mailAccount): bool
+    {
+        return $user->hasAccountRole($mailAccount->mailDomain->account, 'owner')
+            && (! $mailAccount->isSuspended() || $this->mayLiftSuspension($user, $mailAccount));
+    }
+
     /**
      * A suspension that came down from the domain (and through it from the account) is lifted only by
      * someone who may lift that one, as for every other resource of an account.
      */
-    public function unsuspend(User $user, MailAccount $mailAccount): bool
+    private function mayLiftSuspension(User $user, MailAccount $mailAccount): bool
     {
         $source = $mailAccount->suspension_source === SuspensionSource::Cascade
             ? $mailAccount->mailDomain->suspension_source
             : $mailAccount->suspension_source;
 
-        return $user->hasAccountRole($mailAccount->mailDomain->account, 'owner')
-            && app(ResolvesSuspensionAuthority::class)->mayLiftResource($user, $mailAccount->mailDomain->account, $source);
-    }
-
-    public function delete(User $user, MailAccount $mailAccount): bool
-    {
-        return $user->hasAccountRole($mailAccount->mailDomain->account, 'owner');
+        return app(ResolvesSuspensionAuthority::class)->mayLiftResource($user, $mailAccount->mailDomain->account, $source);
     }
 }

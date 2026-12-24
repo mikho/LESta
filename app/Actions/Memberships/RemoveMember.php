@@ -2,10 +2,13 @@
 
 namespace App\Actions\Memberships;
 
+use App\Models\Account;
+use App\Models\AccountInvitation;
 use App\Models\AuditEvent;
 use App\Models\Membership;
 use App\Models\User;
 use App\Models\Webhook;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
@@ -37,17 +40,51 @@ class RemoveMember
                 }
             }
 
-            AuditEvent::record($membership, 'membership.removed', $actor, null, ['user_id' => $membership->user_id, 'email' => $membership->user->email, 'role' => $membership->role->name]);
+            // What the member set up stops working: invitations they sent would let them, or anyone
+            // they chose, join again, and their webhooks would keep sending events to an address of
+            // their choosing. That holds on this account and, for a reseller account, on the
+            // accounts it manages, except those the member still owns in their own right.
+            $reach = $this->accountsReachedThrough($membership);
 
-            // Webhooks the member created stop delivering: they would otherwise keep sending the
-            // account's events to an address chosen by someone who no longer has access.
+            $invitationsWithdrawn = AccountInvitation::query()
+                ->whereIn('account_id', $reach)
+                ->where('invited_by', $membership->user_id)
+                ->whereNull('accepted_at')
+                ->delete();
+
             Webhook::query()
-                ->where('account_id', $membership->account_id)
+                ->whereIn('account_id', $reach)
                 ->where('created_by', $membership->user_id)
                 ->whereNull('disabled_at')
                 ->update(['disabled_at' => now()]);
 
+            AuditEvent::record($membership, 'membership.removed', $actor, null, [
+                'user_id' => $membership->user_id,
+                'email' => $membership->user->email,
+                'role' => $membership->role->name,
+                'invitations_withdrawn' => $invitationsWithdrawn,
+            ]);
+
             $membership->delete();
         });
+    }
+
+    /**
+     * The membership's account and the accounts it manages as a reseller, less those where the
+     * member keeps an owner membership of their own.
+     *
+     * @return Collection<int, int>
+     */
+    private function accountsReachedThrough(Membership $membership): Collection
+    {
+        $managed = Account::query()->where('reseller_account_id', $membership->account_id)->pluck('id');
+
+        $ownedDirectly = Membership::query()
+            ->where('user_id', $membership->user_id)
+            ->whereIn('account_id', $managed)
+            ->whereHas('role', fn ($query) => $query->where('name', 'owner'))
+            ->pluck('account_id');
+
+        return $managed->diff($ownedDirectly)->push($membership->account_id)->values();
     }
 }

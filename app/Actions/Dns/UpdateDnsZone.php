@@ -2,6 +2,7 @@
 
 namespace App\Actions\Dns;
 
+use App\Actions\Accounts\RefusesHeldBackChange;
 use App\Actions\Provisioning\RecordsProvisioningOperation;
 use App\Actions\Provisioning\ResolvesDnsCapableNode;
 use App\Enums\ProvisioningVerb;
@@ -20,6 +21,7 @@ class UpdateDnsZone
     public function handle(User $actor, DnsZone $dnsZone, array $data): DnsZone
     {
         Gate::forUser($actor)->authorize('update', $dnsZone);
+        app(RefusesHeldBackChange::class)->assertAllowed($actor, $dnsZone, 'domain');
 
         return DB::transaction(function () use ($actor, $dnsZone, $data): DnsZone {
             $dnsZone->forceFill([

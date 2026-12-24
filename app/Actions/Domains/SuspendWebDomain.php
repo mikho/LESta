@@ -2,6 +2,7 @@
 
 namespace App\Actions\Domains;
 
+use App\Actions\Accounts\RaisesSuspension;
 use App\Actions\Accounts\ResolvesSuspensionAuthority;
 use App\Actions\Provisioning\RecordsProvisioningOperation;
 use App\Actions\Provisioning\ResolvesWebCapableNode;
@@ -23,7 +24,9 @@ class SuspendWebDomain
         $source ??= app(ResolvesSuspensionAuthority::class)->suspendingLevel($actor, $webDomain->account);
 
         if ($webDomain->isSuspended()) {
-            return; // duplicate submission: no second audit row
+            app(RaisesSuspension::class)->handle($actor, $webDomain, $source, 'web_domain.suspension_raised');
+
+            return;
         }
 
         DB::transaction(function () use ($actor, $webDomain, $source): void {

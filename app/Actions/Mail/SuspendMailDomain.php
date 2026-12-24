@@ -2,6 +2,7 @@
 
 namespace App\Actions\Mail;
 
+use App\Actions\Accounts\RaisesSuspension;
 use App\Actions\Accounts\ResolvesSuspensionAuthority;
 use App\Actions\Provisioning\RecordsProvisioningOperation;
 use App\Actions\Provisioning\ResolvesMailCapableNode;
@@ -24,7 +25,9 @@ class SuspendMailDomain
         $source ??= app(ResolvesSuspensionAuthority::class)->suspendingLevel($actor, $mailDomain->account);
 
         if ($mailDomain->isSuspended()) {
-            return; // duplicate submission: no second audit row
+            app(RaisesSuspension::class)->handle($actor, $mailDomain, $source, 'mail_domain.suspension_raised');
+
+            return;
         }
 
         DB::transaction(function () use ($actor, $mailDomain, $source): void {

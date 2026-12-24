@@ -33,6 +33,9 @@ test('a platform admin can create an account for an existing user, with an audit
 
 test('creating an account for an unknown email creates a new user with an unusable password and sends a reset link', function () {
     Notification::fake();
+    // The reset mail is sent after the response (User::sendPasswordResetNotification); the action
+    // is called here outside a request.
+    $this->withoutDefer();
 
     $admin = Membership::factory()->providerAdmin()->create()->user;
     $package = Package::factory()->create(['is_active' => true]);

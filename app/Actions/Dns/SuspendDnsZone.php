@@ -2,6 +2,7 @@
 
 namespace App\Actions\Dns;
 
+use App\Actions\Accounts\RaisesSuspension;
 use App\Actions\Accounts\ResolvesSuspensionAuthority;
 use App\Actions\Provisioning\RecordsProvisioningOperation;
 use App\Actions\Provisioning\ResolvesDnsCapableNode;
@@ -24,7 +25,9 @@ class SuspendDnsZone
         $source ??= app(ResolvesSuspensionAuthority::class)->suspendingLevel($actor, $dnsZone->account);
 
         if ($dnsZone->isSuspended()) {
-            return; // duplicate submission: no second audit row
+            app(RaisesSuspension::class)->handle($actor, $dnsZone, $source, 'dns_zone.suspension_raised');
+
+            return;
         }
 
         DB::transaction(function () use ($actor, $dnsZone, $source): void {

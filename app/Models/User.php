@@ -5,6 +5,7 @@ namespace App\Models;
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Closure;
 use Database\Factories\UserFactory;
+use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -67,6 +68,17 @@ class User extends Authenticatable implements PasskeyUser
             'last_login_at' => 'datetime',
             'previous_login_at' => 'datetime',
         ];
+    }
+
+    /**
+     * The reset mail goes out after the response, so sending it does not make the forgot-password
+     * form answer a known address later than an unknown one (UniformPasswordResetLinkController).
+     *
+     * @param  string  $token
+     */
+    public function sendPasswordResetNotification(#[\SensitiveParameter] $token): void
+    {
+        defer(fn () => $this->notify(new ResetPassword($token)));
     }
 
     /**

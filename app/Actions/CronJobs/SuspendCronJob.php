@@ -2,6 +2,7 @@
 
 namespace App\Actions\CronJobs;
 
+use App\Actions\Accounts\RaisesSuspension;
 use App\Actions\Accounts\ResolvesSuspensionAuthority;
 use App\Actions\Provisioning\RecordsProvisioningOperation;
 use App\Actions\Provisioning\ResolvesCronCapableNode;
@@ -23,7 +24,9 @@ class SuspendCronJob
         $source ??= app(ResolvesSuspensionAuthority::class)->suspendingLevel($actor, $cronJob->account);
 
         if ($cronJob->isSuspended()) {
-            return; // duplicate submission: no second audit row
+            app(RaisesSuspension::class)->handle($actor, $cronJob, $source, 'cron_job.suspension_raised');
+
+            return;
         }
 
         DB::transaction(function () use ($actor, $cronJob, $source): void {

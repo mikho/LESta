@@ -2,6 +2,7 @@
 
 namespace App\Actions\TenantDatabases;
 
+use App\Actions\Accounts\RaisesSuspension;
 use App\Actions\Accounts\ResolvesSuspensionAuthority;
 use App\Actions\Provisioning\RecordsProvisioningOperation;
 use App\Actions\Provisioning\ResolvesTenantDatabaseCapableNode;
@@ -23,7 +24,9 @@ class SuspendTenantDatabase
         $source ??= app(ResolvesSuspensionAuthority::class)->suspendingLevel($actor, $tenantDatabase->account);
 
         if ($tenantDatabase->isSuspended()) {
-            return; // duplicate submission: no second audit row
+            app(RaisesSuspension::class)->handle($actor, $tenantDatabase, $source, 'tenant_database.suspension_raised');
+
+            return;
         }
 
         DB::transaction(function () use ($actor, $tenantDatabase, $source): void {

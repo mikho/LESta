@@ -1,10 +1,13 @@
 <?php
 
+use App\Enums\RoleScope;
 use App\Http\Middleware\LimitsImpersonation;
 use App\Models\Account;
 use App\Models\AuditEvent;
 use App\Models\Membership;
 use App\Models\NodeAdminGrant;
+use App\Models\Permission;
+use App\Models\Role;
 use App\Models\User;
 use App\Models\WebDomain;
 use Illuminate\Support\Facades\Route;
@@ -127,6 +130,44 @@ test('stopping after the admin changed their password signs the session out', fu
 
     $this->assertGuest();
     expect(AuditEvent::where('action', 'impersonation.ended')->exists())->toBeTrue();
+});
+
+test('a password change of the admin ends the impersonation on the next request, signed in as nobody (scan F55)', function () {
+    [$admin] = impersonatingACustomer();
+    $admin->forceFill(['password' => 'a-new-password-1'])->save();
+
+    $this->get(route('dashboard'))->assertRedirect(route('accounts.index'));
+
+    $this->assertGuest();
+});
+
+test('signing out the admin\'s other sessions also ends a session parked in an impersonation (scan F37)', function () {
+    [$admin] = impersonatingACustomer();
+    // What SecurityController::destroyOtherSessions does, from the admin's other browser.
+    $admin->forceFill(['remember_token' => Str::random(60)])->save();
+
+    $this->delete(route('impersonation.destroy'));
+
+    $this->assertGuest();
+});
+
+test('losing memberships.impersonate ends the impersonation on the next request (scan F55)', function () {
+    $membership = Membership::factory()->for(Account::factory())->owner()->create();
+    $role = Role::factory()->create(['scope' => RoleScope::Platform]);
+    $permission = Permission::query()->firstOrCreate(['name' => 'memberships.impersonate']);
+    $role->permissions()->attach($permission->id);
+    $support = Membership::factory()->create(['account_id' => null, 'role_id' => $role->id])->user;
+
+    $this->actingAs($support)
+        ->post(route('impersonation.store', $membership), ['reason' => 'support ticket #123'])
+        ->assertRedirect(route('dashboard'));
+
+    $role->permissions()->detach($permission->id);
+
+    $this->get(route('dashboard'))->assertRedirect(route('accounts.index'));
+
+    expect(auth()->id())->toBe($support->id)
+        ->and(session()->has('impersonator_id'))->toBeFalse();
 });
 
 test('logging out while signed in as a customer ends the impersonation and keeps the customer\'s remembered devices', function () {

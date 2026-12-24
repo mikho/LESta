@@ -2,6 +2,7 @@
 
 namespace App\Actions\CronJobs;
 
+use App\Actions\Accounts\RefusesHeldBackChange;
 use App\Actions\Provisioning\RecordsProvisioningOperation;
 use App\Actions\Provisioning\ResolvesCronCapableNode;
 use App\Enums\ProvisioningVerb;
@@ -20,6 +21,7 @@ class UpdateCronJob
     public function handle(User $actor, CronJob $cronJob, array $data): CronJob
     {
         Gate::forUser($actor)->authorize('update', $cronJob);
+        app(RefusesHeldBackChange::class)->assertAllowed($actor, $cronJob, 'command');
 
         if (isset($data['command']) && $data['command'] !== $cronJob->command) {
             app(RefusesHeldBackCronCommand::class)->assertAllowed($actor, $cronJob->account, $data['command'], $cronJob);
