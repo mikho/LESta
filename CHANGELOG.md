@@ -2,6 +2,20 @@
 
 Notable changes for people who run LESta. The agent version is the one `lesta-agent version` prints. Older history is in the git log.
 
+## Unreleased (security scan of 2026-12-23)
+
+Fixes from the security scan of 2026-12-23 (findings `F1` to `F81`).
+
+### Upgrading
+
+1. On the panel host, run `sudo .install/scripts/install-panel-user.sh --apply --nginx-vhost <the panel's nginx server file>` again (F4). The panel's PHP pool now listens on `/run/lesta-panel/php.sock`; the script points the nginx file at it and restarts Apache without that folder. Without `--nginx-vhost`, change the file's `fastcgi_pass` by hand, as the script prints.
+2. A web domain renamed before this release kept the certificate record of its old name (F1). Review mail domains verified without a TXT record whose web domain was renamed, and delete those you do not trust.
+
+### Security
+
+- **A renamed web domain no longer proves control of its new name (scan F1, F2, F3, F44).** Renaming a web domain kept the record of the certificate issued for its old name. A tenant could rename a domain they own to one they do not (`gmail.com`), add it as a mail domain, have it verified without a TXT record, and receive the mail other sites on the node sent there; nginx would also have been pointed at whatever certificate files existed under the new name. A rename now clears the certificate, and a new order for the new name starts when the change is applied. An order under way for the old name ends instead of certifying the new one.
+- **Apache can no longer reach the panel's PHP pool (scan F4).** A rewrite rule in a tenant's `.htaccess` (`[P,NE]`) can make Apache proxy to any PHP socket the web server user opens, with a script name and FastCGI parameters of the tenant's choosing; in the panel's pool those parameters override `.env` (`APP_KEY`, the session driver), which is enough to forge an administrator's session. The pool's socket is now in a folder Apache runs without (a systemd drop-in, `InaccessiblePaths`); nginx, which serves the panel, still reaches it. Such a rule can still reach another site's pool, where that pool's `open_basedir` keeps it to that site's own files.
+
 ## Unreleased (agent 1.0.105 rebuilt, 2026-12-22)
 
 Fixes from the security audit of 2026-12-17.

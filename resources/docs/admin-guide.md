@@ -352,7 +352,7 @@ The panel's `.env` holds `APP_KEY` (which decrypts every stored secret: backup k
 
 ### The panel's own user
 
-The panel runs as the system user `lesta-panel`, not as the web server's `www-data`: its PHP pool, its queue worker and its scheduler. Only that user reads `.env` and `storage/`. The pool (`/etc/php/<version>/fpm/pool.d/lesta-panel.conf`, socket `/run/php/lesta-panel.sock`) runs only files inside the checkout and keeps its temp files in `storage/framework/tmp`. The web server still reads `public/` as `www-data` and connects to the pool's socket.
+The panel runs as the system user `lesta-panel`, not as the web server's `www-data`: its PHP pool, its queue worker and its scheduler. Only that user reads `.env` and `storage/`. The pool (`/etc/php/<version>/fpm/pool.d/lesta-panel.conf`, socket `/run/lesta-panel/php.sock`) runs only files inside the checkout and keeps its temp files in `storage/framework/tmp`. The web server still reads `public/` as `www-data` and connects to the pool's socket. Apache runs without the socket's folder (`/etc/systemd/system/apache2.service.d/lesta-panel-socket.conf`): a tenant's `.htaccess` can make Apache proxy to any socket `www-data` opens, with FastCGI parameters that would override the panel's `.env`, so only nginx, which serves the panel, reaches it.
 
 `.install/scripts/install-panel-user.sh --apply` sets this up and can be run again at any time. On an install that ran as `www-data`, run it once:
 

@@ -14,9 +14,12 @@
 # What it does, each step idempotent:
 #   - creates the system user and group lesta-panel (no shell, no home);
 #   - gives it the .env (mode 0600), storage/ and bootstrap/cache, and nobody else;
-#   - writes the pool lesta-panel for the chosen PHP version: its socket /run/php/lesta-panel.sock
+#   - writes the pool lesta-panel for the chosen PHP version: its socket /run/lesta-panel/php.sock
 #     is the web server's (www-data) to connect to, its open_basedir is the checkout and its temp
 #     folder is storage/framework/tmp;
+#   - hides /run/lesta-panel from apache2 (a systemd drop-in with InaccessiblePaths), since a
+#     tenant's .htaccess can make Apache proxy to any socket www-data opens, with FastCGI
+#     parameters that override the panel's .env; nginx, which serves the panel, keeps it;
 #   - with --nginx-vhost, points that file's one fastcgi_pass at the new socket and reloads nginx
 #     (without it, prints the line to change);
 #   - moves a lesta-queue*.service of this checkout and www-data's schedule:run crontab line to
@@ -26,7 +29,11 @@
 set -eu
 
 PANEL_USER="lesta-panel"
-POOL_SOCKET="/run/php/lesta-panel.sock"
+POOL_SOCKET_DIR="/run/lesta-panel"
+POOL_SOCKET="${POOL_SOCKET_DIR}/php.sock"
+TMPFILES_CONF="/etc/tmpfiles.d/lesta-panel.conf"
+APACHE_DROPIN_DIR="/etc/systemd/system/apache2.service.d"
+APACHE_DROPIN="${APACHE_DROPIN_DIR}/lesta-panel-socket.conf"
 WEB_GROUP="www-data"
 APPLY=0
 PHP_VERSION=""
@@ -106,6 +113,33 @@ getent group "${PANEL_USER}" >/dev/null 2>&1 || groupadd --system "${PANEL_USER}
 if ! id -u "${PANEL_USER}" >/dev/null 2>&1; then
     useradd --system --gid "${PANEL_USER}" --home-dir /nonexistent --no-create-home --shell /usr/sbin/nologin "${PANEL_USER}"
     printf 'install-panel-user.sh: created the system user %s\n' "${PANEL_USER}"
+fi
+
+# --- the socket's folder, out of Apache's reach --------------------------------------------------
+
+# A tenant's .htaccess can make Apache proxy ([P] or [H]) to any socket www-data may open, with a
+# script name and FastCGI parameters of its choosing; in the panel's pool those parameters would
+# override .env (APP_KEY, the session driver). The pool's socket is therefore in a folder of its
+# own, which apache2 runs without (its unit's InaccessiblePaths); nginx serves the panel and keeps
+# it. The folder is made at every boot, before either web server starts.
+printf 'd %s 0750 root %s -\n' "${POOL_SOCKET_DIR}" "${WEB_GROUP}" > "${TMPFILES_CONF}"
+systemd-tmpfiles --create "${TMPFILES_CONF}" || fail "systemd-tmpfiles could not create ${POOL_SOCKET_DIR}"
+
+mkdir -p "${APACHE_DROPIN_DIR}"
+cat > "${APACHE_DROPIN}.tmp" <<DROPIN
+# Written by .install/scripts/install-panel-user.sh: the panel's PHP pool socket is not Apache's to
+# reach, whatever a tenant's .htaccess proxies to.
+[Service]
+InaccessiblePaths=-${POOL_SOCKET_DIR}
+DROPIN
+chmod 0644 "${APACHE_DROPIN}.tmp"
+mv -f "${APACHE_DROPIN}.tmp" "${APACHE_DROPIN}"
+systemctl daemon-reload
+
+# A running Apache keeps the namespace it started with: only a restart takes the folder away.
+if systemctl is-active --quiet apache2.service; then
+    systemctl restart apache2.service || fail "apache2.service did not restart with ${APACHE_DROPIN}"
+    printf 'install-panel-user.sh: apache2 restarted without access to %s\n' "${POOL_SOCKET_DIR}"
 fi
 
 # --- the pool -----------------------------------------------------------------------------------

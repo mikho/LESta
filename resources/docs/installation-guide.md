@@ -17,7 +17,7 @@ This is a working manual for setting up a real infrastructure node — the actua
     sudo .install/scripts/install-panel-user.sh --apply
     ```
 
-    It creates the system user `lesta-panel`, gives it `.env` and `storage/`, and writes the PHP-FPM pool the web server passes to (`/run/php/lesta-panel.sock`). Nothing else on the host, the web server's own user included, reads the panel's secrets or runs code in its pool (Admin Guide, Chapter 9).
+    It creates the system user `lesta-panel`, gives it `.env` and `storage/`, and writes the PHP-FPM pool the web server passes to (`/run/lesta-panel/php.sock`, a folder Apache runs without). Nothing else on the host, the web server's own user included, reads the panel's secrets or runs code in its pool (Admin Guide, Chapter 9).
 
 - **The operation signer running on the control-plane host.** Every operation the panel sends a node is signed by `lesta-signer`, a small service that holds the only signing key; a node runs nothing that is not signed with a key it pinned when it enrolled. After `install-cp.sh`, run once, as root, from the panel's checkout:
 

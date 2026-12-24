@@ -303,9 +303,12 @@ func startTaggedPhpFpm(t *testing.T, tag, resourceID string) string {
 // TestHtaccessCannotReachAnotherPoolOrChangeAPoolsSettings proves, against a real apache2, what
 // keeps a tenant's .htaccess from running code in another PHP pool (audit 2026-12, C-02). The
 // directives that only exist to name a handler are refused. AddType and the rewrite flags H and P
-// can still send a request to another pool's socket (applications need both directives), so the
-// boundary is the pool's open_basedir: PHP_VALUE and PHP_ADMIN_VALUE, which could lift it, reach
-// no pool whatever .htaccess sets.
+// can still send a request to another pool's socket (applications need both directives; [P,NE]
+// even with a script name of its choosing, which no <Proxy> rule stops, since a rewrite in
+// .htaccess runs after access checks), so the boundary is the pool's open_basedir: PHP_VALUE and
+// PHP_ADMIN_VALUE, which could lift it, reach no pool whatever .htaccess sets. The panel's own pool
+// is out of Apache's reach altogether (install-panel-user.sh hides its socket's folder from
+// apache2's unit).
 func TestHtaccessCannotReachAnotherPoolOrChangeAPoolsSettings(t *testing.T) {
 	d := newDisposableApache(t)
 	resourceID := newTestUUID()
@@ -370,7 +373,7 @@ func TestHtaccessCannotReachAnotherPoolOrChangeAPoolsSettings(t *testing.T) {
 	for name, rule := range map[string]string{
 		"own pool":     "RewriteRule ^ - [E=PHP_ADMIN_VALUE:open_basedir=/,E=PHP_VALUE:auto_prepend_file=/tmp/x]\n",
 		"handler flag": "RewriteRule ^ - [E=PHP_ADMIN_VALUE:open_basedir=/,H=proxy:unix:" + other + "|fcgi://localhost]\n",
-		"proxy flag":   "RewriteRule ^(.*)$ \"unix:" + other + "|fcgi://localhost/tmp/x.php\" [P,E=PHP_ADMIN_VALUE:open_basedir=/]\n",
+		"proxy flag":   "RewriteRule ^(.*)$ \"unix:" + other + "|fcgi://localhost/tmp/x.php\" [P,NE,E=PHP_ADMIN_VALUE:open_basedir=/]\n",
 	} {
 		htaccess(inject + rule)
 

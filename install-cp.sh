@@ -546,7 +546,7 @@ add rather than an automatic change to files it does not own:
      sudo ${app_dir}/.install/scripts/install-panel-user.sh --apply
 
    It creates the user lesta-panel, gives it .env and storage/, and writes the
-   pool that listens on /run/php/lesta-panel.sock.
+   pool that listens on /run/lesta-panel/php.sock, a folder Apache cannot reach.
 
 1. Web server (nginx + php-fpm example; document root MUST be public/, never the repo root):
 
@@ -606,7 +606,7 @@ add rather than an automatic change to files it does not own:
              fastcgi_index index.php;
              include /etc/nginx/fastcgi_params;
              fastcgi_param SCRIPT_FILENAME \$document_root\$fastcgi_script_name;
-             fastcgi_pass unix:/run/php/lesta-panel.sock;
+             fastcgi_pass unix:/run/lesta-panel/php.sock;
              # The response headers (security policy, encrypted session cookies) can exceed
              # nginx's default FastCGI header buffer, which is a 502 for the visitor.
              fastcgi_buffer_size 16k;
