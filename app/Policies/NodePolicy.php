@@ -70,8 +70,10 @@ class NodePolicy
     }
 
     /**
-     * The hostname is where tenants' one-time Adminer and webmail tokens are posted. Never
-     * delegable with a grant.
+     * The hostname is where tenants' one-time Adminer and webmail tokens are posted, and both it
+     * and the mail host name are reserved for the platform on every node (AvailableWebHostname),
+     * so setting one to a customer's domain would lock that customer out of it. Never delegable
+     * with a grant.
      */
     public function changeHostname(User $user, Node $node): bool
     {
