@@ -57,3 +57,16 @@ test('a member of another account reaches no page or action of a foreign tenant 
         ->and($tenantDatabase->refresh()->suspended_at)->toBeNull()
         ->and(TenantDatabaseUser::count())->toBe(1);
 });
+
+test('a stranger adding a user to a foreign database is refused before any name is checked', function () {
+    $tenantDatabase = TenantDatabase::factory()->create(['label' => 'shop']);
+    TenantDatabaseUser::factory()->for($tenantDatabase)->create(['label' => 'reader']);
+    TenantDatabase::factory()->for($tenantDatabase->account)->create(['label' => 'shop_backup']);
+    $stranger = Membership::factory()->owner()->create()->user;
+
+    foreach (['reader', 'backup', 'free'] as $label) {
+        $this->actingAs($stranger)
+            ->post(route('tenant-databases.users.store', $tenantDatabase), ['label' => $label, 'access' => DatabaseUserAccess::cases()[0]->value, 'remote_hosts' => ['192.0.2.10']])
+            ->assertForbidden();
+    }
+});

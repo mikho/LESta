@@ -81,3 +81,13 @@ test('database and cron writes need their own write ability', function () {
     $this->postJson(accountApiPath($account, '/databases'), ['label' => 'shop'], $auth)->assertForbidden();
     $this->postJson(accountApiPath($account, '/cron-jobs'), ['command' => 'true'], $auth)->assertForbidden();
 });
+
+test('a database label of an account the token cannot write to is never checked, so its names stay hidden', function () {
+    [, , $auth] = apiWriteOwner(['databases:write'], ['database.tenant.v1'], ['tenant_databases' => 5]);
+    $victim = Account::factory()->create();
+    TenantDatabase::factory()->for($victim)->create(['label' => 'secret']);
+
+    $this->postJson(accountApiPath($victim, '/databases'), ['label' => 'secret'], $auth)->assertForbidden();
+    $this->postJson(accountApiPath($victim, '/databases'), ['label' => 'secret_ro'], $auth)->assertForbidden();
+    $this->postJson(accountApiPath($victim, '/databases'), ['label' => 'free'], $auth)->assertForbidden();
+});

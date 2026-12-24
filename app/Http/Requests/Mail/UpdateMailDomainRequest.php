@@ -16,6 +16,15 @@ use Illuminate\Foundation\Http\FormRequest;
 class UpdateMailDomainRequest extends FormRequest
 {
     /**
+     * Runs before the rules, whose catch-all check reads the domain's mailboxes, so a user who may
+     * not change this domain learns nothing about which mailboxes exist.
+     */
+    public function authorize(): bool
+    {
+        return (bool) $this->user()?->can('update', $this->route('mailDomain'));
+    }
+
+    /**
      * Get the validation rules that apply to the request.
      *
      * @return array<string, ValidationRule|array<mixed>|string>

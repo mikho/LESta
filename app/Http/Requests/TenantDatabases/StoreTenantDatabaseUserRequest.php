@@ -14,6 +14,15 @@ class StoreTenantDatabaseUserRequest extends FormRequest
 {
     use ValidatesRemoteHosts;
 
+    /**
+     * Runs before the rules, which read the database's users, the account's database names and
+     * the node's host name, so a user who may not change this database learns none of them.
+     */
+    public function authorize(): bool
+    {
+        return (bool) $this->user()?->can('update', $this->route('tenantDatabase'));
+    }
+
     protected function prepareForValidation(): void
     {
         $this->normalizeRemoteHosts();
