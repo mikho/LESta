@@ -313,3 +313,55 @@ func TestCleanKeepsLogValuesOnOneField(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// Scan F51: sixteen file manager frames of 9 MB were read and decoded at once under a 64 MB
+// MemoryMax. A large frame is read only when no other large frame is held.
+func TestServerHoldsOneLargeFrameAtATime(t *testing.T) {
+	server := &Server{
+		Signer:    testSigner(),
+		PanelUIDs: []uint32{panelUID},
+		PeerUID:   func(net.Conn) (uint32, error) { return panelUID, nil },
+	}
+
+	if !server.takeLargeSlot(time.Now().Add(time.Second)) {
+		t.Fatal("the first large slot was not free")
+	}
+
+	client, conn := net.Pipe()
+	done := make(chan struct{})
+
+	go func() {
+		server.serveConn(conn)
+		close(done)
+	}()
+
+	_ = client.SetDeadline(time.Now().Add(ConnectionTimeout + time.Second))
+
+	go func() { _, _ = client.Write(frame(strings.Repeat("x", LargeFrameBytes+1))) }()
+
+	answered := make(chan struct{})
+
+	go func() {
+		var header [4]byte
+		if _, err := io.ReadFull(client, header[:]); err == nil {
+			close(answered)
+		}
+	}()
+
+	select {
+	case <-answered:
+		t.Fatal("a large frame was read while another one held the slot")
+	case <-time.After(300 * time.Millisecond):
+	}
+
+	server.releaseLargeSlot()
+
+	select {
+	case <-answered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the large frame was not answered once the slot was free")
+	}
+
+	_ = client.Close()
+	<-done
+}

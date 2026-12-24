@@ -28,6 +28,7 @@ import (
 	"os/signal"
 	"os/user"
 	"path/filepath"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"syscall"
@@ -157,7 +158,15 @@ func (l *uidList) Set(value string) error {
 	return nil
 }
 
+// serveMemoryLimit is the Go heap's soft limit, below the unit's MemoryMax=64M, so the collector
+// works harder before the kernel kills the signer (scan F51). GOMEMLIMIT overrides it.
+const serveMemoryLimit = 48 << 20
+
 func serve(args []string) error {
+	if os.Getenv("GOMEMLIMIT") == "" {
+		debug.SetMemoryLimit(serveMemoryLimit)
+	}
+
 	flags := flag.NewFlagSet("serve", flag.ExitOnError)
 	keyDir := flags.String("key-dir", defaultKeyDir, "directory holding the keys")
 	socketPath := flags.String("socket", defaultSocket, "unix socket to listen on")
