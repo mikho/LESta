@@ -51,6 +51,39 @@ const (
 // the tests can lower it.
 var maxArchiveEntries = 1_000_000
 
+// maxEntryNameBytes and maxEntryDepth bound one entry's name: a restore creates every folder on
+// the way through an os.Root, which resolves each prefix from the top, so one entry costs the
+// square of its depth with no context check inside it, and a tree deeper than PATH_MAX breaks every
+// later whole-node walk (scan F49, F50). A name past either bound is never written, imported or
+// restored.
+const (
+	maxEntryNameBytes = 3072
+	maxEntryDepth     = 128
+)
+
+// maxTrailingBytes is the most decompressed data an archive may hold after the end of its tar:
+// tar's own record padding (GNU tar pads to 10 KiB). More is refused instead of decompressed with
+// no limit (scan F47, F117).
+const maxTrailingBytes = 1 << 20
+
+// errTrailingData is returned for an archive with more than maxTrailingBytes after its tar end.
+var errTrailingData = errors.New("the archive holds data after its end")
+
+// drainTrailer reads what follows the tar end, so a gzip checksum or the sealed stream's final
+// chunk is verified, and refuses more than maxTrailingBytes of it.
+func drainTrailer(r io.Reader) error {
+	n, err := io.Copy(io.Discard, io.LimitReader(r, maxTrailingBytes+1))
+	if err != nil {
+		return err
+	}
+
+	if n > maxTrailingBytes {
+		return errTrailingData
+	}
+
+	return nil
+}
+
 // errRestoreTooLarge is returned when an archive expands to more than a restore's byte budget.
 var errRestoreTooLarge = errors.New("the backup expands to more than the restore limit")
 
@@ -155,6 +188,10 @@ func writeAccountArchive(w io.Writer, hexKey string, src archiveSource) (archive
 			return report, fmt.Errorf("reading the dump of %s: %w", db.Name, err)
 		}
 
+		if err := count(partDatabases, info.Size()); err != nil {
+			return report, err
+		}
+
 		f, err := os.Open(db.Path)
 		if err != nil {
 			return report, fmt.Errorf("reading the dump of %s: %w", db.Name, err)
@@ -164,10 +201,6 @@ func writeAccountArchive(w io.Writer, hexKey string, src archiveSource) (archive
 		_ = f.Close()
 
 		if err != nil {
-			return report, err
-		}
-
-		if err := count(partDatabases, info.Size()); err != nil {
 			return report, err
 		}
 	}
@@ -280,6 +313,16 @@ func addTree(tw *tar.Writer, prefix, root string, skip func(name string) bool, c
 			return nil
 		}
 
+		if _, _, _, ok := splitEntryName(name); !ok {
+			report.Skipped = append(report.Skipped, name[:min(len(name), 200)]+"...: the path is too long or too deep to restore")
+
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+
+			return nil
+		}
+
 		info, err := d.Info()
 		if err != nil {
 			report.Skipped = append(report.Skipped, name+": "+err.Error())
@@ -327,7 +370,10 @@ func addTree(tw *tar.Writer, prefix, root string, skip func(name string) bool, c
 
 // addRegular copies one file. The size written is the size read from the open
 // file, a file that shrinks while being read is zero-filled to keep the archive
-// valid, and one that grows is cut at its recorded size.
+// valid, and one that grows is cut at its recorded size. The size is counted
+// against the limit before a byte is read: a sparse file costs the tenant no
+// quota, and copying terabytes of holes first held the backup for hours (scan
+// F33).
 func addRegular(tw *tar.Writer, name, path string, count func(int64) error, report *archiveReport) error {
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
@@ -352,6 +398,10 @@ func addRegular(tw *tar.Writer, name, path string, count func(int64) error, repo
 	header.Name = name
 	header.Uname, header.Gname = "", ""
 
+	if err := count(header.Size); err != nil {
+		return err
+	}
+
 	if err := tw.WriteHeader(header); err != nil {
 		return fmt.Errorf("writing %s: %w", name, err)
 	}
@@ -369,7 +419,7 @@ func addRegular(tw *tar.Writer, name, path string, count func(int64) error, repo
 		report.Skipped = append(report.Skipped, name+": the file changed while it was being backed up")
 	}
 
-	return count(header.Size)
+	return nil
 }
 
 type zeroReader struct{}
@@ -559,7 +609,7 @@ func restoreAccountArchive(ctx context.Context, r io.Reader, hexKey string, t re
 	}
 
 	// Drain to the end so the final chunk is authenticated.
-	if _, err := io.Copy(io.Discard, gz); err != nil {
+	if err := drainTrailer(gz); err != nil {
 		return report, fmt.Errorf("the backup is damaged: %w", err)
 	}
 
@@ -581,6 +631,10 @@ func splitEntryName(name string) (part, id, rel string, ok bool) {
 	}
 
 	if strings.HasPrefix(name, "/") || strings.ContainsRune(name, 0) || strings.Contains(name, `\`) {
+		return "", "", "", false
+	}
+
+	if len(name) > maxEntryNameBytes || strings.Count(strings.TrimSuffix(name, "/"), "/") >= maxEntryDepth {
 		return "", "", "", false
 	}
 

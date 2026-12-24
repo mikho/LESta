@@ -261,19 +261,19 @@ func (c *MailCapability) applyAndActivate(ctx context.Context, resourceID string
 	files := c.aggregateFiles(data)
 
 	if err := c.writeStaging(files); err != nil {
-		discardSieveScripts(sieveStaged)
+		c.discardSieveScripts(sieveStaged)
 		c.discardStaging(files)
 
 		return err
 	}
 
 	if err := c.activateLive(files); err != nil {
-		discardSieveScripts(sieveStaged)
+		c.discardSieveScripts(sieveStaged)
 
 		return err
 	}
 
-	if err := activateSieveScripts(sieveStaged); err != nil {
+	if err := c.activateSieveScripts(sieveStaged); err != nil {
 		return err
 	}
 
@@ -423,19 +423,19 @@ func (c *MailCapability) applyAndActivateAbsent(ctx context.Context, excludeReso
 	files := c.aggregateFiles(data)
 
 	if err := c.writeStaging(files); err != nil {
-		discardSieveScripts(sieveStaged)
+		c.discardSieveScripts(sieveStaged)
 		c.discardStaging(files)
 
 		return err
 	}
 
 	if err := c.activateLive(files); err != nil {
-		discardSieveScripts(sieveStaged)
+		c.discardSieveScripts(sieveStaged)
 
 		return err
 	}
 
-	if err := activateSieveScripts(sieveStaged); err != nil {
+	if err := c.activateSieveScripts(sieveStaged); err != nil {
 		return err
 	}
 

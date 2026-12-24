@@ -2,23 +2,17 @@ package mail
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
 )
-
-// sievePath is address's own rendered Sieve script location, one file per
-// account -- unlike the aggregated Exim/Dovecot lookup data (render.go),
-// this genuinely is a one-resource-per-file layout, since Dovecot's own
-// sieve plugin is configured (in the static DovecotConfPath) to look up
-// exactly one script per user by path expansion (sieve = SieveDir/%d/%n.sieve),
-// needing no aggregation at all.
-func (c *MailCapability) sievePath(domain, localPart string) string {
-	return filepath.Join(c.cfg.SieveDir, domain, localPart+".sieve")
-}
 
 // renderSieveScript builds a's own Sieve script text, in this order:
 //
@@ -171,11 +165,24 @@ func sieveList(entries []string) string {
 // (which should be unreachable given renderSieveScript's own fixed template
 // shape and validated inputs, but defense in depth costs little here) must
 // never leave some accounts' scripts updated and others not. Returns the
-// list of staged (finalPath, stagingPath) pairs for activate.go to
-// atomically rename, and removes stale scripts for accounts that no longer
-// exist or no longer need one.
+// list of staged (finalPath, stagingPath) pairs, relative to SieveDir, for
+// activateSieveScripts to rename, and removes stale scripts for accounts
+// that no longer exist or no longer need one.
+//
+// SieveDir and every domain folder in it are writable by vmail, so every
+// name below SieveDir is resolved through an os.Root opened on it: a link
+// vmail put in place of a domain folder never takes root outside SieveDir
+// (scan F30, F106).
 func (c *MailCapability) writeSieveScripts(ctx context.Context, domains []Payload) ([][2]string, error) {
 	var staged [][2]string
+
+	var root *os.Root
+
+	defer func() {
+		if root != nil {
+			_ = root.Close()
+		}
+	}()
 
 	for _, d := range domains {
 		if d.Suspended {
@@ -187,45 +194,77 @@ func (c *MailCapability) writeSieveScripts(ctx context.Context, domains []Payloa
 				continue
 			}
 
+			if root == nil {
+				var err error
+				if root, err = openSieveRoot(c.cfg.SieveDir); err != nil {
+					return nil, fmt.Errorf("opening the sieve directory: %w", err)
+				}
+			}
+
 			content := renderSieveScript(a, d.AntispamEnabled)
-			finalPath := c.sievePath(d.Domain, a.LocalPart)
+			finalRel := filepath.Join(d.Domain, a.LocalPart+".sieve")
 
 			if content == "" {
-				_ = os.Remove(finalPath)
+				_ = root.Remove(finalRel)
 
 				continue
 			}
 
-			if err := ensureSieveDomainDir(filepath.Dir(finalPath)); err != nil {
+			if err := ensureSieveDomainDir(root, d.Domain); err != nil {
 				return nil, fmt.Errorf("creating sieve directory for %s@%s: %w", a.LocalPart, d.Domain, err)
 			}
 
 			// The directory is writable by vmail, so the staged copy is a new file
 			// under a random name: a fixed name could be a link vmail left there,
 			// and root would write through it (RF-5).
-			stagingPath, err := writeNewFile(filepath.Dir(finalPath), filepath.Base(finalPath)+".staging-*", []byte(content), 0o644)
+			stagingRel, err := writeNewFile(root, finalRel+".staging-", []byte(content), 0o644)
 			if err != nil {
 				return nil, fmt.Errorf("writing staged sieve script for %s@%s: %w", a.LocalPart, d.Domain, err)
 			}
 
-			if err := c.validateSieveScript(ctx, stagingPath); err != nil {
-				_ = os.Remove(stagingPath)
+			err = c.validateSieveScript(ctx, filepath.Join(c.cfg.SieveDir, stagingRel))
+			// sievec saves its compiled output beside the staged script; only the
+			// verdict is wanted, and Dovecot compiles the activated script itself.
+			_ = root.Remove(stagingRel + ".svbin")
+			if err != nil {
+				_ = root.Remove(stagingRel)
 
 				return nil, err
 			}
 
-			staged = append(staged, [2]string{finalPath, stagingPath})
+			staged = append(staged, [2]string{finalRel, stagingRel})
 		}
 	}
 
 	return staged, nil
 }
 
-// writeNewFile writes content to a new file in dir, named from pattern as
-// os.CreateTemp does (created exclusively, so never through an existing entry),
-// and sets its mode on the descriptor. It returns the file's path.
-func writeNewFile(dir, pattern string, content []byte, mode os.FileMode) (string, error) {
-	f, err := os.CreateTemp(dir, pattern)
+// openSieveRoot opens dir as an os.Root, creating it (mode 0770) when it is missing.
+func openSieveRoot(dir string) (*os.Root, error) {
+	if dir == "" {
+		return nil, errors.New("no sieve directory is configured")
+	}
+
+	if err := os.MkdirAll(dir, 0o770); err != nil {
+		return nil, err
+	}
+
+	return os.OpenRoot(dir)
+}
+
+// writeNewFile writes content to a new file inside root, named prefix plus a
+// random suffix and created exclusively (so never through an existing entry),
+// and sets its mode on the descriptor. It returns the file's path relative to
+// root.
+func writeNewFile(root *os.Root, prefix string, content []byte, mode os.FileMode) (string, error) {
+	suffix := make([]byte, 8)
+	if _, err := rand.Read(suffix); err != nil {
+		return "", err
+	}
+
+	name := prefix + hex.EncodeToString(suffix)
+
+	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600)
 	if err != nil {
 		return "", err
 	}
@@ -240,38 +279,57 @@ func writeNewFile(dir, pattern string, content []byte, mode os.FileMode) (string
 	}
 
 	if err != nil {
-		_ = os.Remove(f.Name())
+		_ = root.Remove(name)
 
 		return "", err
 	}
 
-	return f.Name(), nil
+	return name, nil
 }
 
-// ensureSieveDomainDir creates (or puts right) a domain's Sieve directory,
-// mode 0770 with the group of the installer's SIEVE_DIR it sits in (vmail):
-// Dovecot delivers as vmail and saves each script's compiled .svbin next to
-// it, which a 0755 directory refused, so every delivery compiled the script
-// again and logged "Permission denied". The group is set explicitly rather
-// than through setgid, since the applier's RestrictSUIDSGID refuses any chmod
-// that sets it.
-func ensureSieveDomainDir(dir string) error {
-	if err := os.MkdirAll(dir, 0o770); err != nil {
+// ensureSieveDomainDir creates (or puts right) a domain's Sieve directory
+// inside root (SieveDir), mode 0770 with the group of SieveDir itself
+// (vmail): Dovecot delivers as vmail and saves each script's compiled .svbin
+// next to it, which a 0755 directory refused, so every delivery compiled the
+// script again and logged "Permission denied". The group is set explicitly
+// rather than through setgid, since the applier's RestrictSUIDSGID refuses
+// any chmod that sets it.
+//
+// vmail can replace the domain folder with a link, so the folder is opened
+// without following one and its group and mode are set on that descriptor:
+// a link is refused, never chowned or chmodded through (scan F30).
+func ensureSieveDomainDir(root *os.Root, domain string) error {
+	if err := root.Mkdir(domain, 0o770); err != nil && !errors.Is(err, fs.ErrExist) {
 		return err
 	}
 
-	parent, err := os.Stat(filepath.Dir(dir))
+	dir, err := root.OpenFile(domain, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_DIRECTORY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return fmt.Errorf("%s is not a real directory: %w", domain, err)
+	}
+	defer dir.Close()
+
+	info, err := dir.Stat()
+	if err != nil {
+		return err
+	}
+
+	if !info.IsDir() {
+		return fmt.Errorf("%s is not a directory", domain)
+	}
+
+	parent, err := root.Stat(".")
 	if err != nil {
 		return err
 	}
 
 	if stat, ok := parent.Sys().(*syscall.Stat_t); ok {
-		if err := os.Chown(dir, -1, int(stat.Gid)); err != nil {
+		if err := dir.Chown(-1, int(stat.Gid)); err != nil {
 			return err
 		}
 	}
 
-	return os.Chmod(dir, 0o770)
+	return dir.Chmod(0o770)
 }
 
 // validateSieveScript runs the real Pigeonhole `sievec` compiler against
@@ -293,9 +351,6 @@ func (c *MailCapability) validateSieveScript(ctx context.Context, path string) e
 	cmd := exec.CommandContext(ctx, c.cfg.sievecBinary(), args...)
 
 	out, err := cmd.CombinedOutput()
-	// sievec saves its compiled output beside the staged script; only the
-	// verdict is wanted, and Dovecot compiles the activated script itself.
-	_ = os.Remove(path + ".svbin")
 	if err != nil {
 		return &ValidationError{
 			Code:    "sieve_script_invalid",
@@ -307,11 +362,22 @@ func (c *MailCapability) validateSieveScript(ctx context.Context, path string) e
 }
 
 // activateSieveScripts atomically renames every staged sieve script into
-// place. Called only after every script in the batch has already validated
-// successfully (writeSieveScripts's own all-or-nothing discipline).
-func activateSieveScripts(staged [][2]string) error {
+// place, inside SieveDir (see writeSieveScripts). Called only after every
+// script in the batch has already validated successfully
+// (writeSieveScripts's own all-or-nothing discipline).
+func (c *MailCapability) activateSieveScripts(staged [][2]string) error {
+	if len(staged) == 0 {
+		return nil
+	}
+
+	root, err := os.OpenRoot(c.cfg.SieveDir)
+	if err != nil {
+		return fmt.Errorf("opening the sieve directory: %w", err)
+	}
+	defer root.Close()
+
 	for _, pair := range staged {
-		if err := os.Rename(pair[1], pair[0]); err != nil {
+		if err := root.Rename(pair[1], pair[0]); err != nil {
 			return fmt.Errorf("activating sieve script %s: %w", pair[0], err)
 		}
 	}
@@ -323,8 +389,18 @@ func activateSieveScripts(staged [][2]string) error {
 // after a validation failure elsewhere in the same apply (e.g. the Exim or
 // Dovecot data files themselves failed to validate): a partially-staged
 // batch must never leave stray .staging files behind.
-func discardSieveScripts(staged [][2]string) {
+func (c *MailCapability) discardSieveScripts(staged [][2]string) {
+	if len(staged) == 0 {
+		return
+	}
+
+	root, err := os.OpenRoot(c.cfg.SieveDir)
+	if err != nil {
+		return
+	}
+	defer root.Close()
+
 	for _, pair := range staged {
-		_ = os.Remove(pair[1])
+		_ = root.Remove(pair[1])
 	}
 }

@@ -42,14 +42,15 @@ func ArchiveMailState(cfg Config, w io.Writer) int {
 }
 
 // archiveDirectoryRelative writes every directory and regular file under root to
-// w as a gzip-compressed tar, named relative to root.
+// w as a gzip-compressed tar, named relative to root. A name the walk cannot read
+// is left out, not an error (see addDirToTar, scan F50).
 func archiveDirectoryRelative(root string, w io.Writer) error {
 	gz := gzip.NewWriter(w)
 	tw := tar.NewWriter(gz)
 
 	err := filepath.Walk(root, func(p string, info os.FileInfo, err error) error {
 		if err != nil {
-			return err
+			return skipUnreadable(root, p, err)
 		}
 
 		rel, err := filepath.Rel(root, p)
@@ -70,19 +71,7 @@ func archiveDirectoryRelative(root string, w io.Writer) error {
 
 			return tw.WriteHeader(hdr)
 		case info.Mode().IsRegular():
-			if err := tw.WriteHeader(hdr); err != nil {
-				return err
-			}
-
-			f, err := os.Open(p)
-			if err != nil {
-				return err
-			}
-			defer func() { _ = f.Close() }()
-
-			_, err = io.Copy(tw, f)
-
-			return err
+			return addWalkedRegular(tw, hdr.Name, p)
 		}
 
 		return nil

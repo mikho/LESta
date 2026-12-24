@@ -27,6 +27,12 @@ const (
 	ConnectionTimeout = 5 * time.Second
 	// MaxConnections is how many connections are served at once; more wait in the backlog.
 	MaxConnections = 16
+	// LargeFrameBytes is the size above which a frame is large: only a file manager upload is.
+	// One large frame is held at a time, read only once the one before it is answered, so the
+	// copies a multi-megabyte request makes stay well inside the unit's MemoryMax (scan F51).
+	LargeFrameBytes = 256 << 10
+	// MaxLargeFrames is how many large frames are held at once.
+	MaxLargeFrames = 1
 )
 
 // Server answers signing requests on a unix socket, one request per connection.
@@ -41,6 +47,29 @@ type Server struct {
 	Confirm *Confirmer
 	// Log receives one line per event.
 	Log func(line string)
+
+	largeOnce  sync.Once
+	largeSlots chan struct{}
+}
+
+// takeLargeSlot waits until a large frame may be read, or until deadline; it reports whether it
+// got the slot.
+func (s *Server) takeLargeSlot(deadline time.Time) bool {
+	s.largeOnce.Do(func() { s.largeSlots = make(chan struct{}, MaxLargeFrames) })
+
+	timer := time.NewTimer(time.Until(deadline))
+	defer timer.Stop()
+
+	select {
+	case s.largeSlots <- struct{}{}:
+		return true
+	case <-timer.C:
+		return false
+	}
+}
+
+func (s *Server) releaseLargeSlot() {
+	<-s.largeSlots
 }
 
 func (s *Server) log(line string) {
@@ -94,7 +123,8 @@ func (s *Server) Serve(ctx context.Context, l net.Listener) error {
 func (s *Server) serveConn(conn net.Conn) {
 	defer func() { _ = conn.Close() }()
 
-	_ = conn.SetDeadline(time.Now().Add(ConnectionTimeout))
+	deadline := time.Now().Add(ConnectionTimeout)
+	_ = conn.SetDeadline(deadline)
 
 	uid, err := s.PeerUID(conn)
 	if err != nil {
@@ -110,9 +140,31 @@ func (s *Server) serveConn(conn net.Conn) {
 		return
 	}
 
-	body, code := readFrame(conn)
+	release := func() {}
+	defer func() { release() }()
+
+	body, code := readFrame(conn, func(size uint32) bool {
+		if size <= LargeFrameBytes {
+			return true
+		}
+
+		if !s.takeLargeSlot(deadline) {
+			return false
+		}
+
+		release = s.releaseLargeSlot
+
+		return true
+	})
 	if code == "timeout" {
 		s.log(fmt.Sprintf("lesta-signer event=sign_refused reason=timeout why=the_request_did_not_arrive_in_time peer_uid=%d", uid))
+
+		return
+	}
+
+	// Closed unanswered, like a timeout: the panel takes the signer as unreachable and asks again.
+	if code == "busy" {
+		s.log(fmt.Sprintf("lesta-signer event=sign_refused reason=busy why=another_large_request_held_the_slot_until_the_timeout peer_uid=%d", uid))
 
 		return
 	}
@@ -248,6 +300,10 @@ func (s *Server) challenge(req Request, uid uint32) Response {
 			return s.refused(refusal, uid)
 		}
 
+		if refusal := s.Signer.CheckHeldKeys(*action); refusal != nil {
+			return s.refused(refusal, uid)
+		}
+
 		if !catalog.NeedsConfirmation(action.Capability, action.Operation, action.Payload) {
 			return s.refused(&Refusal{Code: "not_needed", Reason: "this operation needs no confirmation"}, uid)
 		}
@@ -377,8 +433,9 @@ func (s *Server) refused(refusal *Refusal, uid uint32) Response {
 
 // readFrame reads a u32 big-endian length and that many bytes. A length of zero or above
 // MaxFrameBytes is answered without reading the body; a request that does not arrive within the
-// connection's deadline is "timeout", closed without an answer.
-func readFrame(r io.Reader) ([]byte, string) {
+// connection's deadline is "timeout", closed without an answer. admit is asked before the body is
+// allocated; when it says no the frame is "busy".
+func readFrame(r io.Reader, admit func(size uint32) bool) ([]byte, string) {
 	var header [4]byte
 	if _, err := io.ReadFull(r, header[:]); err != nil {
 		return nil, readFailure(err)
@@ -391,6 +448,10 @@ func readFrame(r io.Reader) ([]byte, string) {
 
 	if size > MaxFrameBytes {
 		return nil, "too_large"
+	}
+
+	if !admit(size) {
+		return nil, "busy"
 	}
 
 	body := make([]byte, size)
@@ -470,7 +531,7 @@ func Call(socketPath string, req Request) (Response, error) {
 		return Response{}, err
 	}
 
-	answer, code := readFrame(conn)
+	answer, code := readFrame(conn, func(uint32) bool { return true })
 	if code != "" {
 		return Response{}, fmt.Errorf("the signer's answer is %s", strings.ReplaceAll(code, "_", " "))
 	}

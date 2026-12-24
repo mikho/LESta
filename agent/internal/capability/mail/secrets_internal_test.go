@@ -8,20 +8,18 @@ import (
 	"testing"
 )
 
-func TestOnlyTheCredentialFileIsKeptFromOthers(t *testing.T) {
+func TestNoLookupFileIsWorldReadable(t *testing.T) {
 	dir := t.TempDir()
 	c := &MailCapability{cfg: Config{}}
 
 	files := []aggregateFile{
-		{filepath.Join(dir, "domains.list"), "example.com\n", false},
-		{filepath.Join(dir, "passwd"), "alice@example.com:{BLF-CRYPT}x\n", true},
+		{filepath.Join(dir, "lists.list"), "list@example.com: a@example.org\n"},
+		{filepath.Join(dir, "passwd"), "alice@example.com:{BLF-CRYPT}x\n"},
 	}
 
 	if err := c.writeStaging(files); err != nil {
 		t.Fatal(err)
 	}
-
-	modes := map[string]os.FileMode{}
 
 	for _, f := range files {
 		info, err := os.Stat(f.finalPath + stagingSuffix)
@@ -29,15 +27,9 @@ func TestOnlyTheCredentialFileIsKeptFromOthers(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		modes[filepath.Base(f.finalPath)] = info.Mode().Perm()
-	}
-
-	if modes["domains.list"] != 0o644 {
-		t.Errorf("a lookup list must stay readable, got %v", modes["domains.list"])
-	}
-
-	if modes["passwd"] != 0o640 {
-		t.Errorf("the credential file must not be world-readable, got %v", modes["passwd"])
+		if info.Mode().Perm() != 0o640 {
+			t.Errorf("%s must be 0640, got %v", filepath.Base(f.finalPath), info.Mode().Perm())
+		}
 	}
 }
 
@@ -48,7 +40,7 @@ func TestAStagingFileLeftByAnEarlierRunIsBroughtToTheRightMode(t *testing.T) {
 	}
 
 	c := &MailCapability{cfg: Config{}}
-	if err := c.writeStaging([]aggregateFile{{path, "new", true}}); err != nil {
+	if err := c.writeStaging([]aggregateFile{{path, "new"}}); err != nil {
 		t.Fatal(err)
 	}
 

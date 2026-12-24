@@ -243,8 +243,10 @@ func (s *Server) run(ctx context.Context, op protocol.OperationEnvelope) (protoc
 // serveSigned verifies a signed operation, runs it and answers with its result signed by the
 // node's result key. A refusal made after the operation's signature verified is answered with a
 // signed rejection, so the panel learns why; a replay is not (a signed rejection would let a copy
-// of a running operation mark it rejected), and neither is anything whose signature did not
-// verify, because nothing in it can be trusted to address a result to.
+// of a running operation mark it rejected), nor an operation for a capability this instance does
+// not host (another instance, with its own replay record, may host and run it: scan F63), and
+// neither is anything whose signature did not verify, because nothing in it can be trusted to
+// address a result to.
 func (s *Server) serveSigned(ctx context.Context, conn net.Conn, signed protocol.SignedOperation) {
 	if s.Verifier == nil {
 		_ = writeFrame(conn, response{Error: "signed operation refused: unknown_key: this applier checks no signatures"})
@@ -280,7 +282,7 @@ func (s *Server) serveSigned(ctx context.Context, conn net.Conn, signed protocol
 	if verr != nil {
 		s.logf("applier: refused a signed operation: %v", verr)
 
-		if op.OperationID == "" || verr.Reason == "replayed" || strings.HasPrefix(verr.Reason, "replay_store") {
+		if op.OperationID == "" || verr.Reason == "replayed" || verr.Reason == ReasonNotHosted || strings.HasPrefix(verr.Reason, "replay_store") {
 			_ = writeFrame(conn, response{Error: "signed operation refused: " + verr.Error()})
 
 			return

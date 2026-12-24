@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"strings"
@@ -114,6 +116,48 @@ func TestSignNeverUsesAStagedKey(t *testing.T) {
 
 	if published := s.PublicKeys(); len(published) != 2 || published[1].KeyID != 3 {
 		t.Fatalf("published %+v, want the staged key too", published)
+	}
+}
+
+// Scan F28: a node pins every key a node.operation-keys.v1 operation lists, so the signer must not
+// sign a list holding a key it does not hold.
+func TestSignRefusesAnOperationKeysListWithAKeyItDoesNotHold(t *testing.T) {
+	staged := key(3)
+	staged.Staged = true
+
+	s := &Signer{Keys: []Key{key(1), key(2), staged}, Now: func() time.Time { return now }}
+
+	listOf := func(keys ...Key) json.RawMessage {
+		entries := make([]string, 0, len(keys))
+		for _, k := range keys {
+			entries = append(entries, fmt.Sprintf(`{"key_id":%d,"public_key":"%s"}`, k.ID, hex.EncodeToString(k.Private.Public().(ed25519.PublicKey))))
+		}
+
+		return json.RawMessage(`{"keys":[` + strings.Join(entries, ",") + `]}`)
+	}
+
+	req := request()
+	req.Capability = "node.operation-keys.v1"
+
+	req.Payload = listOf(key(2), staged)
+	if _, _, refusal := s.Sign(req); refusal != nil {
+		t.Fatalf("a list of the signer's own keys was refused: %v", refusal)
+	}
+
+	stranger := key(9)
+	foreign := key(7)
+	foreign.ID = 2
+
+	for name, list := range map[string]json.RawMessage{
+		"a key it does not hold":      listOf(key(2), stranger),
+		"another key under a held ID": listOf(key(1), foreign),
+	} {
+		t.Run(name, func(t *testing.T) {
+			req.Payload = list
+			if _, _, refusal := s.Sign(req); refusal == nil || refusal.Code != "invalid_payload" {
+				t.Fatalf("got %v, want invalid_payload", refusal)
+			}
+		})
 	}
 }
 
@@ -312,4 +356,56 @@ func TestCleanKeepsLogValuesOnOneField(t *testing.T) {
 	if got := clean(""); got != "-" {
 		t.Fatalf("got %q", got)
 	}
+}
+
+// Scan F51: sixteen file manager frames of 9 MB were read and decoded at once under a 64 MB
+// MemoryMax. A large frame is read only when no other large frame is held.
+func TestServerHoldsOneLargeFrameAtATime(t *testing.T) {
+	server := &Server{
+		Signer:    testSigner(),
+		PanelUIDs: []uint32{panelUID},
+		PeerUID:   func(net.Conn) (uint32, error) { return panelUID, nil },
+	}
+
+	if !server.takeLargeSlot(time.Now().Add(time.Second)) {
+		t.Fatal("the first large slot was not free")
+	}
+
+	client, conn := net.Pipe()
+	done := make(chan struct{})
+
+	go func() {
+		server.serveConn(conn)
+		close(done)
+	}()
+
+	_ = client.SetDeadline(time.Now().Add(ConnectionTimeout + time.Second))
+
+	go func() { _, _ = client.Write(frame(strings.Repeat("x", LargeFrameBytes+1))) }()
+
+	answered := make(chan struct{})
+
+	go func() {
+		var header [4]byte
+		if _, err := io.ReadFull(client, header[:]); err == nil {
+			close(answered)
+		}
+	}()
+
+	select {
+	case <-answered:
+		t.Fatal("a large frame was read while another one held the slot")
+	case <-time.After(300 * time.Millisecond):
+	}
+
+	server.releaseLargeSlot()
+
+	select {
+	case <-answered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the large frame was not answered once the slot was free")
+	}
+
+	_ = client.Close()
+	<-done
 }

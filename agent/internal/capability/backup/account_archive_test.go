@@ -465,6 +465,37 @@ func TestArchiveIsRefusedWhenTheAccountIsTooLarge(t *testing.T) {
 	}
 }
 
+func TestASparseFileOverTheLimitIsRefusedBeforeItIsRead(t *testing.T) {
+	key := testKey(t)
+	docroot := t.TempDir()
+
+	f, err := os.Create(filepath.Join(docroot, "big"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := f.Truncate(256 << 20); err != nil {
+		t.Fatal(err)
+	}
+
+	_ = f.Close()
+
+	var sealed bytes.Buffer
+
+	_, err = writeAccountArchive(&sealed, key, archiveSource{
+		Username: "u",
+		DocRoots: map[string]string{"11111111-1111-1111-1111-111111111111": docroot},
+		MaxBytes: 1 << 20,
+	})
+	if !errors.Is(err, ErrBackupTooLarge) {
+		t.Fatalf("expected ErrBackupTooLarge, got %v", err)
+	}
+
+	if sealed.Len() > 64<<10 {
+		t.Errorf("%d bytes were written for a file over the limit", sealed.Len())
+	}
+}
+
 func TestRestoreFailsOnATruncatedOrModifiedArchive(t *testing.T) {
 	key := testKey(t)
 	docroot := t.TempDir()

@@ -101,7 +101,13 @@ func TestEnsureSieveDomainDir_IsGroupWritableWithTheParentsGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := ensureSieveDomainDir(dir); err != nil {
+	root, err := os.OpenRoot(parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+
+	if err := ensureSieveDomainDir(root, "example.com"); err != nil {
 		t.Fatalf("ensureSieveDomainDir: %v", err)
 	}
 
@@ -118,5 +124,72 @@ func TestEnsureSieveDomainDir_IsGroupWritableWithTheParentsGroup(t *testing.T) {
 	}
 	if info.Sys().(*syscall.Stat_t).Gid != parentInfo.Sys().(*syscall.Stat_t).Gid {
 		t.Fatal("want the parent directory's group")
+	}
+}
+
+func TestEnsureSieveDomainDir_RefusesALinkInsteadOfChangingWhatItPointsAt(t *testing.T) {
+	sieveDir := t.TempDir()
+	target := t.TempDir()
+	if err := os.Chmod(target, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(sieveDir, "example.com")); err != nil {
+		t.Fatal(err)
+	}
+
+	root, err := os.OpenRoot(sieveDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+
+	if err := ensureSieveDomainDir(root, "example.com"); err == nil {
+		t.Fatal("a link in place of the domain folder must be refused")
+	}
+
+	info, err := os.Stat(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o755 {
+		t.Fatalf("the link's target was changed to %v", info.Mode().Perm())
+	}
+}
+
+func TestRemovingAMailboxNeverFollowsALinkedDomainFolder(t *testing.T) {
+	for _, field := range []string{"vmail", "sieve"} {
+		t.Run(field, func(t *testing.T) {
+			dataRoot := t.TempDir()
+			outside := t.TempDir()
+			victim := filepath.Join(outside, "bob")
+			if err := os.MkdirAll(filepath.Join(victim, "keep"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(outside, "bob.sieve"), []byte("x"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(outside, filepath.Join(dataRoot, "example.com")); err != nil {
+				t.Fatal(err)
+			}
+
+			c := &MailCapability{cfg: Config{VmailRoot: dataRoot, SieveDir: dataRoot}}
+			remove := c.removeMaildir
+			if field == "sieve" {
+				remove = c.removeSieveData
+			}
+
+			if err := remove("example.com", "bob"); err == nil {
+				t.Fatal("a linked domain folder must be refused")
+			}
+			if err := remove("example.com", ""); err == nil {
+				t.Fatal("a linked domain folder must be refused")
+			}
+
+			for _, path := range []string{filepath.Join(victim, "keep"), filepath.Join(outside, "bob.sieve")} {
+				if _, err := os.Lstat(path); err != nil {
+					t.Fatalf("%s outside the data root was removed: %v", path, err)
+				}
+			}
+		})
 	}
 }

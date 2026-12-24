@@ -31,10 +31,27 @@ func (c *MailCapability) removeSieveData(domain, localPart string) error {
 		return fmt.Errorf("refusing to remove the Sieve script of %q@%q: not a valid address", localPart, domain)
 	}
 
+	root, err := os.OpenRoot(c.cfg.SieveDir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("opening %s: %w", c.cfg.SieveDir, err)
+	}
+	defer root.Close()
+
+	if err := refuseLinkedDomain(root, domain); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+
+		return err
+	}
+
 	for _, name := range []string{localPart + ".sieve", localPart + ".svbin"} {
-		path := filepath.Join(c.cfg.SieveDir, domain, name)
-		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("removing %s: %w", path, err)
+		rel := filepath.Join(domain, name)
+		if err := root.Remove(rel); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("removing %s: %w", rel, err)
 		}
 	}
 
@@ -43,9 +60,11 @@ func (c *MailCapability) removeSieveData(domain, localPart string) error {
 
 // removeDomainData deletes root/<domain>/<localPart>, or with an empty
 // localPart root/<domain>. Both are re-validated against the payload
-// patterns, the target must be a directory (never a symlink), and
-// os.RemoveAll never follows symlinks inside it. Missing is not an error;
-// with an empty root nothing is removed.
+// patterns, and everything is resolved through an os.Root on root: vmail owns
+// VmailRoot and can put a link in place of <domain>, so neither the domain
+// folder nor the mailbox may be a link (scan F73), and nothing is ever
+// removed outside root. Missing is not an error; with an empty root nothing
+// is removed.
 func removeDomainData(root, domain, localPart string) error {
 	if root == "" {
 		return nil
@@ -55,24 +74,56 @@ func removeDomainData(root, domain, localPart string) error {
 		return fmt.Errorf("refusing to remove the data of %q@%q: not a valid address", localPart, domain)
 	}
 
-	dir := filepath.Join(root, domain)
-	if localPart != "" {
-		dir = filepath.Join(dir, localPart)
-	}
-
-	info, err := os.Lstat(dir)
+	dataRoot, err := os.OpenRoot(root)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("checking %s: %w", dir, err)
+		return fmt.Errorf("opening %s: %w", root, err)
 	}
-	if !info.IsDir() {
-		return fmt.Errorf("refusing to remove %s: not a directory", dir)
+	defer dataRoot.Close()
+
+	if err := refuseLinkedDomain(dataRoot, domain); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+
+		return err
 	}
 
-	if err := os.RemoveAll(dir); err != nil {
-		return fmt.Errorf("removing %s: %w", dir, err)
+	rel := domain
+	if localPart != "" {
+		rel = filepath.Join(domain, localPart)
+	}
+
+	info, err := dataRoot.Lstat(rel)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("checking %s: %w", rel, err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("refusing to remove %s: not a directory", rel)
+	}
+
+	if err := dataRoot.RemoveAll(rel); err != nil {
+		return fmt.Errorf("removing %s: %w", rel, err)
+	}
+
+	return nil
+}
+
+// refuseLinkedDomain returns an error unless root's <domain> is a real
+// directory, not a link; a missing one gives an fs.ErrNotExist error.
+func refuseLinkedDomain(root *os.Root, domain string) error {
+	info, err := root.Lstat(domain)
+	if err != nil {
+		return err
+	}
+
+	if !info.IsDir() {
+		return fmt.Errorf("refusing to touch %s: not a directory", domain)
 	}
 
 	return nil
