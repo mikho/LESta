@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Agent\AgentCronExecutionController;
 use App\Models\AccountNodeIdentity;
 use App\Models\CronJob;
 use App\Models\CronJobExecution;
@@ -141,4 +142,23 @@ test('an execution from another account\'s folder is skipped', function () {
         ->assertJson(['accepted' => 1]);
 
     expect(CronJobExecution::query()->where('cron_job_id', $cronJob->id)->pluck('output')->all())->toBe(['hello world']);
+});
+
+test('a job keeps only its newest runs, and a run said to start in the future is skipped', function () {
+    $node = Node::factory()->create();
+    $credential = $node->completeEnrollment('1', '1.0.0');
+    $cronJob = CronJob::factory()->for($node)->create();
+
+    $entries = collect(range(1, AgentCronExecutionController::MAX_STORED_EXECUTIONS_PER_JOB + 50))
+        ->map(fn (int $minutesAgo) => executionEntry($cronJob, ['started_at' => now()->subMinutes($minutesAgo)->toIso8601String()]))
+        ->push(executionEntry($cronJob, ['started_at' => now()->addYears(70)->toIso8601String()]))
+        ->all();
+
+    $this->withToken($credential)->postJson('/agent/v1/cron-executions', cronExecutionsPayload($entries))->assertOk();
+
+    $stored = CronJobExecution::query()->where('cron_job_id', $cronJob->id);
+
+    expect($stored->count())->toBe(AgentCronExecutionController::MAX_STORED_EXECUTIONS_PER_JOB)
+        ->and($stored->max('started_at'))->toBeLessThan(now()->toDateTimeString())
+        ->and(CronJobExecution::query()->where('cron_job_id', $cronJob->id)->min('started_at'))->toBeGreaterThan(now()->subMinutes(AgentCronExecutionController::MAX_STORED_EXECUTIONS_PER_JOB + 1)->toDateTimeString());
 });
