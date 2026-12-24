@@ -215,10 +215,10 @@ class CustomerResourceController extends Controller
         $executions = $job->executions()->latest('started_at')->limit(20)->get();
 
         return [
-            'title' => $this->maskedCommand($job->command),
+            'title' => $job->maskedCommand(),
             'facts' => [
                 $this->fact('Schedule', implode(' ', [$job->minute, $job->hour, $job->day_of_month, $job->month, $job->day_of_week]), 'code'),
-                $this->fact('Command', $this->maskedCommand($job->command), 'code'),
+                $this->fact('Command', $job->maskedCommand(), 'code'),
             ],
             'tables' => [[
                 'title' => 'Recent runs (output is not shown)',
@@ -255,22 +255,6 @@ class CustomerResourceController extends Controller
             ])
             ->values()
             ->all();
-    }
-
-    /**
-     * A cron command as its program alone: its arguments, or a leading VAR=value, can hold a
-     * customer's tokens and passwords.
-     */
-    private function maskedCommand(string $command): string
-    {
-        $command = trim($command);
-        $program = (string) preg_replace('/\s.*/s', '', $command);
-
-        if (str_contains($program, '=')) {
-            return '(hidden)';
-        }
-
-        return $program === $command ? $program : $program.' … (arguments hidden)';
     }
 
     /**

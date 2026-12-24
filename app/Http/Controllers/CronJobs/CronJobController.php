@@ -42,9 +42,10 @@ class CronJobController extends Controller
                 'customers' => $this->customerListing(
                     $request,
                     CronJob::query()->with(['latestProvisioningOperation']),
-                    fn (CronJob $item): array => $this->presentForIndex($item),
+                    // Every customer's cron jobs, so the command as its program alone, as on the
+                    // detail page this list links to; not sortable by the hidden arguments either.
+                    fn (CronJob $item): array => [...$this->presentForIndex($item), 'command' => $item->maskedCommand()],
                     'id',
-                    ['command' => 'cron_jobs.command'],
                 ),
             ]);
         }

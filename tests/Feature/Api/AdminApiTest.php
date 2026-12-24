@@ -5,6 +5,7 @@ use App\Models\Account;
 use App\Models\ApiToken;
 use App\Models\AuditEvent;
 use App\Models\Backup;
+use App\Models\CronJob;
 use App\Models\Membership;
 use App\Models\Node;
 use App\Models\NodeCapability;
@@ -168,6 +169,17 @@ test('cross-account lists show every customer resource with its account, filtere
     foreach (['dns-zones', 'mail-domains', 'databases', 'cron-jobs'] as $list) {
         $this->getJson('/api/v1/admin/'.$list, $auth)->assertOk();
     }
+});
+
+test('the cross-account cron job list gives each command as its program alone (scan F13)', function () {
+    [, $auth] = adminToken();
+    CronJob::factory()->create(['command' => 'DB_PASSWORD=s3cret php artisan backup']);
+    CronJob::factory()->create(['command' => 'curl -s https://api.example.com/hook?token=s3cret-token']);
+
+    $response = $this->getJson('/api/v1/admin/cron-jobs', $auth)->assertOk();
+
+    expect($response->getContent())->not->toContain('s3cret')
+        ->and(collect($response->json('data'))->pluck('command')->sort()->values()->all())->toBe(['(hidden)', 'curl … (arguments hidden)']);
 });
 
 test('each admin route needs its own panel permission', function () {

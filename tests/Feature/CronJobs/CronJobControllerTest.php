@@ -171,3 +171,15 @@ test('tenant text cannot open an HTML comment inside the page data', function ()
         ->assertDontSee('<!--<script>', false)
         ->assertInertia(fn (Assert $page) => $page->where('cronJobs.data.0.command', 'echo "<!--<script>" && true'));
 });
+
+test('staff who see every customer\'s cron jobs see each command as its program alone (scan F13)', function () {
+    CronJob::factory()->create(['command' => 'curl -s https://api.example.com/hook?token=s3cret-token']);
+    $staff = Membership::factory()->providerAdmin()->create()->user;
+
+    $response = $this->actingAs($staff)->get(route('cron-jobs.index'))->assertOk();
+
+    expect($response->getContent())->not->toContain('s3cret-token');
+    $response->assertInertia(fn (Assert $page) => $page
+        ->where('customers.groups.0.rows.0.item.command', 'curl … (arguments hidden)')
+        ->etc());
+});

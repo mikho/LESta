@@ -45,7 +45,6 @@ export default function Index({
                     },
                     {
                         header: 'Command',
-                        sortKey: 'command',
                         cell: (item) => (
                             <Link
                                 href={customerResources.show({

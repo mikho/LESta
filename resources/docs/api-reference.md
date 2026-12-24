@@ -2114,7 +2114,7 @@ Needs the admin:read ability and the tenant_databases.view_any permission. Read 
 
 Every customer's cron jobs.
 
-Needs the admin:read ability and the cron_jobs.view_any permission. Read only; each entry carries account_id.
+Needs the admin:read ability and the cron_jobs.view_any permission. Read only; each entry carries account_id, and its command as the program alone (the arguments can hold the customer's tokens and passwords).
 
 | Parameter | In | Required | Description |
 | --- | --- | --- | --- |

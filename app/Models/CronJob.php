@@ -52,6 +52,22 @@ class CronJob extends Model
     }
 
     /**
+     * The command as its program alone, for staff who see every customer's cron jobs: its
+     * arguments, or a leading VAR=value, can hold a customer's tokens and passwords (audit A-41).
+     */
+    public function maskedCommand(): string
+    {
+        $command = trim($this->command);
+        $program = (string) preg_replace('/\s.*/s', '', $command);
+
+        if (str_contains($program, '=')) {
+            return '(hidden)';
+        }
+
+        return $program === $command ? $program : $program.' … (arguments hidden)';
+    }
+
+    /**
      * Route model binding resolves by uuid, not the internal auto-increment id.
      */
     public function getRouteKeyName(): string
