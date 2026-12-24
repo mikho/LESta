@@ -4,6 +4,7 @@ use App\Actions\Domains\CreateWebDomain;
 use App\Actions\Provisioning\CompletesProvisioningOperation;
 use App\Enums\ProvisioningStatus;
 use App\Enums\ProvisioningVerb;
+use App\Enums\SuspensionSource;
 use App\Jobs\DeliverWebhook;
 use App\Models\Account;
 use App\Models\AccountBackup;
@@ -74,6 +75,19 @@ test('an owner adds a webhook for their account and sees the secret once', funct
 
     $this->actingAs($membership->user)->withSession(confirmedPassword())->get(route('webhooks.index'))->assertOk()
         ->assertInertia(fn (Assert $page) => $page->component('settings/webhooks')->has('webhooks', 1)->missing('webhooks.0.secret'));
+});
+
+test('an owner of a suspended account cannot add a webhook to it (scan F75)', function () {
+    $membership = Membership::factory()->owner()->create();
+    $membership->account->suspend(SuspensionSource::Provider);
+
+    $this->actingAs($membership->user)->withSession(confirmedPassword())->post(route('webhooks.store'), [
+        'url' => 'https://hooks.example.com/lesta',
+        'account' => $membership->account->public_id,
+        'events' => ['operation.finished'],
+    ])->assertForbidden();
+
+    expect(Webhook::query()->count())->toBe(0);
 });
 
 test('only public HTTPS addresses are accepted', function () {

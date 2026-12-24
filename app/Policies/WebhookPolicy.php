@@ -17,13 +17,27 @@ class WebhookPolicy
         return $user->ownsAnyAccount() || $user->hasPermission('webhooks.manage');
     }
 
+    /**
+     * A suspended account is read, not changed (BlocksSuspendedAccountWrites), and the route that
+     * adds a webhook names its account in the body, out of that middleware's sight: the rule is
+     * kept here. The provider, which acts on suspended accounts, is not held to it.
+     */
     public function create(User $user, ?Account $account = null): bool
     {
-        return $account === null ? $user->hasPermission('webhooks.manage') : $user->hasAccountRole($account, 'owner');
+        if ($account?->isSuspended() && ! $user->hasPermission('accounts.update')) {
+            return false;
+        }
+
+        return $this->manages($user, $account);
     }
 
     public function manage(User $user, Webhook $webhook): bool
     {
-        return $this->create($user, $webhook->account);
+        return $this->manages($user, $webhook->account);
+    }
+
+    private function manages(User $user, ?Account $account): bool
+    {
+        return $account === null ? $user->hasPermission('webhooks.manage') : $user->hasAccountRole($account, 'owner');
     }
 }
