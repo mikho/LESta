@@ -10,6 +10,14 @@ import (
 	"testing"
 )
 
+// job1 is a job resource_id, as the runner names its log.
+const job1 = "11111111-1111-4111-8111-111111111111"
+
+// testBudget is a whole cycle's budget, limited to limit entries.
+func testBudget(limit int) *cycleBudget {
+	return &cycleBudget{entries: limit, encodedBytes: maxBatchBytes, readBytes: maxCycleReadBytes}
+}
+
 func writeExecutionLog(t *testing.T, dir, resourceID string, entries ...executionLogEntry) string {
 	t.Helper()
 
@@ -42,7 +50,7 @@ func writeExecutionLog(t *testing.T, dir, resourceID string, entries ...executio
 
 func TestReportCronExecutionsSendsNewEntriesAndAdvancesWatermark(t *testing.T) {
 	dir := t.TempDir()
-	writeExecutionLog(t, dir, "job-1", executionLogEntry{
+	writeExecutionLog(t, dir, job1, executionLogEntry{
 		StartedAt: "2026-01-01T00:00:00Z", FinishedAt: "2026-01-01T00:00:01Z", ExitCode: 0, Output: "ok",
 	})
 
@@ -60,8 +68,8 @@ func TestReportCronExecutionsSendsNewEntriesAndAdvancesWatermark(t *testing.T) {
 			t.Fatalf("got %d executions, want 1", len(req.Executions))
 		}
 
-		if req.Executions[0].ResourceID != "job-1" {
-			t.Errorf("ResourceID = %q, want job-1", req.Executions[0].ResourceID)
+		if req.Executions[0].ResourceID != job1 {
+			t.Errorf("ResourceID = %q, want %s", req.Executions[0].ResourceID, job1)
 		}
 
 		w.WriteHeader(http.StatusOK)
@@ -120,7 +128,7 @@ func TestReportCronExecutionsSkipsEmptyBatch(t *testing.T) {
 
 func TestReportCronExecutionsLeavesWatermarkUntouchedOnFailure(t *testing.T) {
 	dir := t.TempDir()
-	writeExecutionLog(t, dir, "job-1", executionLogEntry{
+	writeExecutionLog(t, dir, job1, executionLogEntry{
 		StartedAt: "2026-01-01T00:00:00Z", FinishedAt: "2026-01-01T00:00:01Z", ExitCode: 0, Output: "ok",
 	})
 
@@ -147,7 +155,7 @@ func TestReportCronExecutionsLeavesWatermarkUntouchedOnFailure(t *testing.T) {
 
 func TestReadNewEntriesHandlesTruncationReset(t *testing.T) {
 	dir := t.TempDir()
-	path := writeExecutionLog(t, dir, "job-1", executionLogEntry{
+	path := writeExecutionLog(t, dir, job1, executionLogEntry{
 		StartedAt: "2026-01-01T00:00:00Z", FinishedAt: "2026-01-01T00:00:01Z", ExitCode: 0, Output: "first",
 	})
 
@@ -177,7 +185,7 @@ func TestReadNewEntriesHandlesTruncationReset(t *testing.T) {
 	}
 	f.Close()
 
-	entries, offset, err := readNewEntries(path, priorOffset, maxExecutionsPerCycle)
+	entries, offset, err := readNewEntries(path, priorOffset, "lesta-t1", job1, testBudget(maxExecutionsPerCycle))
 	if err != nil {
 		t.Fatalf("readNewEntries returned error: %v", err)
 	}
@@ -202,7 +210,7 @@ func TestReadNewEntriesHandlesTruncationReset(t *testing.T) {
 
 func TestReadNewEntriesLeavesIncompleteTrailingLineUnparsed(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "job-1.log")
+	path := filepath.Join(dir, job1+".log")
 
 	complete := executionLogEntry{StartedAt: "2026-01-01T00:00:00Z", FinishedAt: "2026-01-01T00:00:01Z", ExitCode: 0, Output: "ok"}
 	completeLine, _ := json.Marshal(complete)
@@ -215,7 +223,7 @@ func TestReadNewEntriesLeavesIncompleteTrailingLineUnparsed(t *testing.T) {
 		t.Fatalf("WriteFile: %v", err)
 	}
 
-	entries, offset, err := readNewEntries(path, 0, maxExecutionsPerCycle)
+	entries, offset, err := readNewEntries(path, 0, "lesta-t1", job1, testBudget(maxExecutionsPerCycle))
 	if err != nil {
 		t.Fatalf("readNewEntries returned error: %v", err)
 	}
@@ -232,13 +240,13 @@ func TestReadNewEntriesLeavesIncompleteTrailingLineUnparsed(t *testing.T) {
 
 func TestReadNewEntriesRespectsLimit(t *testing.T) {
 	dir := t.TempDir()
-	path := writeExecutionLog(t, dir, "job-1",
-		executionLogEntry{StartedAt: "1", FinishedAt: "1", ExitCode: 0, Output: "a"},
-		executionLogEntry{StartedAt: "2", FinishedAt: "2", ExitCode: 0, Output: "b"},
-		executionLogEntry{StartedAt: "3", FinishedAt: "3", ExitCode: 0, Output: "c"},
+	path := writeExecutionLog(t, dir, job1,
+		executionLogEntry{StartedAt: "2026-01-01T00:01:00Z", FinishedAt: "2026-01-01T00:01:00Z", ExitCode: 0, Output: "a"},
+		executionLogEntry{StartedAt: "2026-01-01T00:02:00Z", FinishedAt: "2026-01-01T00:02:00Z", ExitCode: 0, Output: "b"},
+		executionLogEntry{StartedAt: "2026-01-01T00:03:00Z", FinishedAt: "2026-01-01T00:03:00Z", ExitCode: 0, Output: "c"},
 	)
 
-	entries, offset, err := readNewEntries(path, 0, 2)
+	entries, offset, err := readNewEntries(path, 0, "lesta-t1", job1, testBudget(2))
 	if err != nil {
 		t.Fatalf("readNewEntries returned error: %v", err)
 	}
@@ -248,7 +256,7 @@ func TestReadNewEntriesRespectsLimit(t *testing.T) {
 	}
 
 	// A subsequent read from offset must pick up the third entry.
-	rest, _, err := readNewEntries(path, offset, maxExecutionsPerCycle)
+	rest, _, err := readNewEntries(path, offset, "lesta-t1", job1, testBudget(maxExecutionsPerCycle))
 	if err != nil {
 		t.Fatalf("readNewEntries (second call) returned error: %v", err)
 	}
@@ -303,11 +311,11 @@ func TestReportCronExecutionsNeverFollowsASymlinkAndStillReportsTheOthers(t *tes
 	if err := os.MkdirAll(accountDir, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(secret, filepath.Join(accountDir, "planted.log")); err != nil {
+	if err := os.Symlink(secret, filepath.Join(accountDir, "22222222-2222-4222-8222-222222222222.log")); err != nil {
 		t.Fatal(err)
 	}
 
-	writeExecutionLog(t, dir, "job-1", executionLogEntry{StartedAt: "2026-01-01T00:00:00Z", FinishedAt: "2026-01-01T00:00:01Z", ExitCode: 0, Output: "ok"})
+	writeExecutionLog(t, dir, job1, executionLogEntry{StartedAt: "2026-01-01T00:00:00Z", FinishedAt: "2026-01-01T00:00:01Z", ExitCode: 0, Output: "ok"})
 
 	var reported []reportedExecution
 
@@ -328,7 +336,7 @@ func TestReportCronExecutionsNeverFollowsASymlinkAndStillReportsTheOthers(t *tes
 		t.Fatalf("reportCronExecutions: %v", err)
 	}
 
-	if len(reported) != 1 || reported[0].ResourceID != "job-1" {
+	if len(reported) != 1 || reported[0].ResourceID != job1 {
 		t.Fatalf("reported %+v, want only job-1 (the symlinked log must be skipped)", reported)
 	}
 }
@@ -338,7 +346,7 @@ func TestReportCronExecutionsNeverFollowsASymlinkAndStillReportsTheOthers(t *tes
 // job. An older watermark keyed by the job alone is picked up and replaced.
 func TestReportCronExecutionsNamesTheFolderOwnerAndKeysTheWatermarkByIt(t *testing.T) {
 	dir := t.TempDir()
-	path := writeExecutionLog(t, dir, "job-1",
+	path := writeExecutionLog(t, dir, job1,
 		executionLogEntry{StartedAt: "2026-01-01T00:00:00Z", FinishedAt: "2026-01-01T00:00:01Z", Output: "old"},
 		executionLogEntry{StartedAt: "2026-01-01T00:01:00Z", FinishedAt: "2026-01-01T00:01:01Z", Output: "new"},
 	)
@@ -360,7 +368,7 @@ func TestReportCronExecutionsNamesTheFolderOwnerAndKeysTheWatermarkByIt(t *testi
 	defer server.Close()
 
 	cfg := Config{ControlPlaneURL: server.URL, NodeUUID: "node-1", CronStateRoot: dir, WatermarkPath: filepath.Join(dir, "watermark.json")}
-	if err := writeWatermark(cfg.WatermarkPath, watermarkFile{Offsets: map[string]int64{"job-1": reported}}); err != nil {
+	if err := writeWatermark(cfg.WatermarkPath, watermarkFile{Offsets: map[string]int64{job1: reported}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -376,7 +384,7 @@ func TestReportCronExecutionsNamesTheFolderOwnerAndKeysTheWatermarkByIt(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, old := watermark.Offsets["job-1"]; old || watermark.Offsets["lesta-t1/job-1"] == 0 {
-		t.Fatalf("want the watermark keyed by lesta-t1/job-1 only, got %v", watermark.Offsets)
+	if _, old := watermark.Offsets[job1]; old || watermark.Offsets["lesta-t1/"+job1] == 0 {
+		t.Fatalf("want the watermark keyed by lesta-t1/<job> only, got %v", watermark.Offsets)
 	}
 }
