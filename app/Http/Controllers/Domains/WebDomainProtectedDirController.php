@@ -49,17 +49,22 @@ class WebDomainProtectedDirController extends Controller
             'password' => ['required', 'string', 'min:'.self::MIN_PASSWORD_LENGTH, 'max:128'],
         ], $this->messages());
 
-        if ($webDomain->protectedDirs()->count() >= WebDomainProtectedDir::MAX_PER_DOMAIN) {
-            throw ValidationException::withMessages(['path' => __('A domain can have at most :limit protected directories.', ['limit' => WebDomainProtectedDir::MAX_PER_DOMAIN])]);
-        }
+        $hash = WebDomainProtectedDirUser::hashPassword($data['password']);
 
-        if ($webDomain->protectedDirs()->where('path', $data['path'])->exists()) {
-            throw ValidationException::withMessages(['path' => __('That directory is already protected.')]);
-        }
+        // The domain's row is locked so two requests cannot both pass the limit.
+        $directory = DB::transaction(function () use ($webDomain, $data, $hash): WebDomainProtectedDir {
+            WebDomain::query()->whereKey($webDomain->id)->lockForUpdate()->first();
 
-        $directory = DB::transaction(function () use ($webDomain, $data): WebDomainProtectedDir {
+            if ($webDomain->protectedDirs()->count() >= WebDomainProtectedDir::MAX_PER_DOMAIN) {
+                throw ValidationException::withMessages(['path' => __('A domain can have at most :limit protected directories.', ['limit' => WebDomainProtectedDir::MAX_PER_DOMAIN])]);
+            }
+
+            if ($webDomain->protectedDirs()->where('path', $data['path'])->exists()) {
+                throw ValidationException::withMessages(['path' => __('That directory is already protected.')]);
+            }
+
             $directory = $webDomain->protectedDirs()->create(['path' => $data['path'], 'realm' => $data['realm']]);
-            $directory->users()->create(['username' => $data['username'], 'password_hash' => WebDomainProtectedDirUser::hashPassword($data['password'])]);
+            $directory->users()->create(['username' => $data['username'], 'password_hash' => $hash]);
 
             return $directory;
         });
@@ -101,25 +106,34 @@ class WebDomainProtectedDirController extends Controller
             'password' => ['required', 'string', 'min:'.self::MIN_PASSWORD_LENGTH, 'max:128'],
         ], $this->messages());
 
-        $existing = $directory->users()->where('username', $data['username'])->first();
-
-        if ($existing === null && $directory->users()->count() >= WebDomainProtectedDir::MAX_USERS) {
-            throw ValidationException::withMessages(['username' => __('A directory can have at most :limit logins.', ['limit' => WebDomainProtectedDir::MAX_USERS])]);
-        }
-
         $hash = WebDomainProtectedDirUser::hashPassword($data['password']);
 
-        if ($existing !== null) {
-            $existing->update(['password_hash' => $hash]);
-            $this->audit($request, $existing, 'web_domain.protected_dir_user_password_changed');
-        } else {
+        // The directory's row is locked so two requests cannot both pass the limit.
+        $passwordChanged = DB::transaction(function () use ($request, $directory, $data, $hash): bool {
+            WebDomainProtectedDir::query()->whereKey($directory->id)->lockForUpdate()->first();
+
+            $existing = $directory->users()->where('username', $data['username'])->first();
+
+            if ($existing !== null) {
+                $existing->update(['password_hash' => $hash]);
+                $this->audit($request, $existing, 'web_domain.protected_dir_user_password_changed');
+
+                return true;
+            }
+
+            if ($directory->users()->count() >= WebDomainProtectedDir::MAX_USERS) {
+                throw ValidationException::withMessages(['username' => __('A directory can have at most :limit logins.', ['limit' => WebDomainProtectedDir::MAX_USERS])]);
+            }
+
             $user = $directory->users()->create(['username' => $data['username'], 'password_hash' => $hash]);
             $this->audit($request, $user, 'web_domain.protected_dir_user_created');
-        }
+
+            return false;
+        });
 
         app(RerenderWebDomain::class)->handle($webDomain);
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => $existing !== null ? __('Password changed.') : __('Login added.')]);
+        Inertia::flash('toast', ['type' => 'success', 'message' => $passwordChanged ? __('Password changed.') : __('Login added.')]);
 
         return to_route('domains.edit', $webDomain);
     }
@@ -130,12 +144,18 @@ class WebDomainProtectedDirController extends Controller
 
         abort_unless($directory->web_domain_id === $webDomain->id && $user->protected_dir_id === $directory->id, 404);
 
-        if ($directory->users()->count() <= 1) {
-            throw ValidationException::withMessages(['username' => __('A protected directory needs at least one login. Remove the protection instead.')]);
-        }
+        // The directory's row is locked so two requests cannot both remove one of the last two logins.
+        DB::transaction(function () use ($request, $directory, $user): void {
+            WebDomainProtectedDir::query()->whereKey($directory->id)->lockForUpdate()->first();
 
-        $this->audit($request, $user, 'web_domain.protected_dir_user_deleted');
-        $user->delete();
+            if ($directory->users()->count() <= 1) {
+                throw ValidationException::withMessages(['username' => __('A protected directory needs at least one login. Remove the protection instead.')]);
+            }
+
+            $this->audit($request, $user, 'web_domain.protected_dir_user_deleted');
+            $user->delete();
+        });
+
         app(RerenderWebDomain::class)->handle($webDomain);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Login removed.')]);
