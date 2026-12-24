@@ -45,7 +45,13 @@
  * - That simulated submission has no real CSRF token, so Adminer's own
  *   verifyLoginToken() hook (explicitly documented: "a form on another
  *   website doesn't have it") is overridden to skip the check, only for
- *   this one synthetic submission.
+ *   this one synthetic submission (LestaAutoLogin::$tokenLogin; scan F66).
+ * - Adminer's own login form is not offered, and a native auth[] submission
+ *   without a lesta_token is refused: this endpoint is public, and a login
+ *   form that takes any server made the node connect wherever a visitor
+ *   asked (scan F22). credentials() also refuses every server but the
+ *   tenant MariaDB (LESTA_ADMINER_DATABASE_SERVER), whatever the session or
+ *   an adminer_permanent cookie says.
  * - Only present when $_POST["lesta_token"] is actually set: every subsequent
  *   request within an already-established Adminer session (including the
  *   redirect target right after the first request) carries no token at
@@ -57,6 +63,20 @@
  *   me" cookie: these are one-time-minted credentials for a single
  *   session, not something that should survive as a reusable cookie.
  */
+
+/**
+ * The one database server this Adminer serves: the node's tenant MariaDB
+ * (App\Http\Controllers\Internal\AdminerCredentialController's
+ * TENANT_DATABASE_HOST and TENANT_DATABASE_PORT).
+ */
+const LESTA_ADMINER_DATABASE_SERVER = '127.0.0.1:3307';
+
+/** Ends the request with a plain refusal. */
+function lesta_adminer_refuse(string $message): never
+{
+    http_response_code(403);
+    die('LESta Adminer: ' . $message);
+}
 
 /**
  * Reads the control plane's own base URL, written once by
@@ -155,11 +175,14 @@ function adminer_object()
     if (!class_exists('LestaAutoLogin', false)) {
         class LestaAutoLogin extends \Adminer\Adminer
         {
-            /** Never require Adminer's own CSRF token for the one synthetic,
+            /** True only while the synthetic $_POST["auth"] built from a redeemed lesta_token is
+             * processed. */
+            public static $tokenLogin = false;
+
+            /** Skip Adminer's own CSRF token only for the one synthetic,
              * externally-initiated $_POST["auth"] submission this bootstrap
-             * makes. Every other request (real Adminer-rendered forms, real
-             * navigation) still goes through Adminer's own normal token
-             * handling untouched -- this hook only ever affects the
+             * makes from a redeemed token; any other auth[] submission keeps
+             * Adminer's check (scan F66). This hook only ever affects the
              * login-submission check itself.
              *
              * No type hints on either override below, matching the real
@@ -174,7 +197,24 @@ function adminer_object()
              */
             function verifyLoginToken()
             {
-                return false;
+                return !self::$tokenLogin;
+            }
+
+            /** Connects to the tenant MariaDB only, never to a server named in the address, a
+             * session or a cookie (scan F22). */
+            function credentials()
+            {
+                if (\Adminer\SERVER !== LESTA_ADMINER_DATABASE_SERVER) {
+                    lesta_adminer_refuse('only this node\'s tenant databases can be opened here.');
+                }
+
+                return parent::credentials();
+            }
+
+            /** No login form of Adminer's own: a session starts only from the LESta panel. */
+            function loginForm()
+            {
+                echo '<p>Open Adminer from the LESta panel: your database\'s page has an "Open in Adminer" button.</p>' . "\n";
             }
 
             /** Never offer Adminer's own persistent "remember me" login
@@ -190,6 +230,14 @@ function adminer_object()
     // The token is only read from the body of a POST. The field is not called "token":
     // Adminer's own CSRF field has that name and would be checked against the session.
     $token = $_SERVER['REQUEST_METHOD'] === 'POST' && is_string($_POST['lesta_token'] ?? null) ? $_POST['lesta_token'] : '';
+
+    // Only a redeemed token signs in: a login form posted by anyone else, or a "remember me"
+    // cookie naming a server of its own, never reaches Adminer (scan F22, F66).
+    unset($_COOKIE['adminer_permanent']);
+
+    if (isset($_POST['auth']) && $token === '') {
+        lesta_adminer_refuse('sign in from the LESta panel.');
+    }
 
     if ($token !== '' && preg_match('/^[A-Za-z0-9]{1,128}$/', $token) === 1) {
         $credentials = lesta_adminer_redeem_token($token);
@@ -219,6 +267,10 @@ function adminer_object()
 
         $server = $credentials['host'] . ':' . $credentials['port'];
 
+        if ($server !== LESTA_ADMINER_DATABASE_SERVER) {
+            lesta_adminer_refuse('only this node\'s tenant databases can be opened here.');
+        }
+
         // Mirrors auth.inc.php's own real native-form-submission shape
         // exactly (the $_POST["auth"] branch), so Adminer's own existing,
         // already-tested code performs the real set_password()/session
@@ -233,6 +285,9 @@ function adminer_object()
             'password' => $credentials['password'],
             'db' => $credentials['database'],
         ];
+        LestaAutoLogin::$tokenLogin = true;
+    } elseif ($token !== '') {
+        lesta_adminer_refuse('this link is invalid, expired, or already used.');
     }
 
     return new LestaAutoLogin();
