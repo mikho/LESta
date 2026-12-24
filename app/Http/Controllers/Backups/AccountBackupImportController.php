@@ -102,29 +102,35 @@ class AccountBackupImportController extends Controller
         }
 
         // One uploaded file waits for its node at a time per account, and only while the disk
-        // could hold it: any owner can start an upload, and each can be 4 GB.
-        $uploadInProgress = AccountBackupImport::query()
-            ->where('account_id', $account->id)
-            ->whereIn('status', ['uploading', 'ready'])
-            ->where('expires_at', '>', now())
-            ->exists();
+        // could hold it next to every other upload and download already started: any owner can
+        // start an upload, and each can be 4 GB. Starts run one at a time, so two sent at once
+        // cannot both pass these checks (scan F45, F69).
+        $staging = app(ChecksStagingSpace::class);
 
-        if ($uploadInProgress) {
-            throw ValidationException::withMessages(['backup' => __('An upload for this account is already in progress. Wait for it to finish.')]);
-        }
+        $import = $staging->exclusively(function () use ($account, $node, $data, $staging): AccountBackupImport {
+            $uploadInProgress = AccountBackupImport::query()
+                ->where('account_id', $account->id)
+                ->whereIn('status', ['uploading', 'ready'])
+                ->where('expires_at', '>', now())
+                ->exists();
 
-        if (! app(ChecksStagingSpace::class)->hasRoomFor(AccountBackupImport::MAX_BYTES)) {
-            throw ValidationException::withMessages(['backup' => __('The server has no room for an upload right now. Try again later.')]);
-        }
+            if ($uploadInProgress) {
+                throw ValidationException::withMessages(['backup' => __('An upload for this account is already in progress. Wait for it to finish.')]);
+            }
 
-        $import = AccountBackupImport::query()->create([
-            'account_id' => $account->id,
-            'node_id' => $node->id,
-            'label' => $data['label'] ?? null,
-            'status' => 'uploading',
-            'size_bytes' => 0,
-            'expires_at' => now()->addHours(AccountBackupImport::KEEP_HOURS),
-        ]);
+            if (! $staging->hasRoomFor(AccountBackupImport::MAX_BYTES)) {
+                throw ValidationException::withMessages(['backup' => __('The server has no room for an upload right now. Try again later.')]);
+            }
+
+            return AccountBackupImport::query()->create([
+                'account_id' => $account->id,
+                'node_id' => $node->id,
+                'label' => $data['label'] ?? null,
+                'status' => 'uploading',
+                'size_bytes' => 0,
+                'expires_at' => now()->addHours(AccountBackupImport::KEEP_HOURS),
+            ]);
+        });
 
         return response()->json([
             'chunk_url' => route('account-backups.import.chunk', $import),
@@ -175,6 +181,10 @@ class AccountBackupImportController extends Controller
 
             if ($received + strlen($chunk) > AccountBackupImport::MAX_BYTES) {
                 return $this->failUpload($import, __('That file is larger than the 4 GB import limit.'));
+            }
+
+            if (! app(ChecksStagingSpace::class)->hasRoomToWrite(strlen($chunk))) {
+                return $this->failUpload($import, __('The server has run out of room for the upload. Try again later.'));
             }
 
             if ($chunk !== '') {

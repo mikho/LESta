@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Models\WebDomain;
 use Carbon\CarbonImmutable;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Foundation\Events\DiagnosingHealth;
@@ -186,6 +187,34 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(240)->by('panel-writes:'.$request->user()->id);
         });
 
+        // A node's operation results, counted apart from its heartbeat ('agent' above). The fast
+        // lane hands out at most ten operations every two seconds and posts each result on its own,
+        // so this is above what it can send (scan F42).
+        RateLimiter::for('agent-results', function (Request $request) {
+            return Limit::perMinute(600)->by($request->bearerToken() ?? $request->ip());
+        });
+
+        // What one account's file manager and log viewer may ask of its node: each request becomes a
+        // fast-lane operation whose result (up to a 4 MB file) the node posts and the panel keeps
+        // for a while. Counted per account, whoever of its members asks, and per user across their
+        // accounts (scan F14, F41, F42). The domain is still a uuid here: route bindings run after
+        // the throttle.
+        RateLimiter::for('file-manager', function (Request $request) {
+            if ($request->user() === null || $request->isMethodSafe()) {
+                return Limit::none();
+            }
+
+            $webDomain = $request->route('webDomain');
+            $accountId = $webDomain instanceof WebDomain
+                ? $webDomain->account_id
+                : WebDomain::query()->where('uuid', (string) $webDomain)->value('account_id');
+
+            return [
+                Limit::perMinute(60)->by('file-manager:account:'.$accountId),
+                Limit::perMinute(240)->by('file-manager:user:'.$request->user()->id),
+            ];
+        });
+
         RateLimiter::for('agent-enroll', function (Request $request) {
             return Limit::perMinute(5)->by($request->ip());
         });
@@ -203,19 +232,23 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(3)->by($request->ip());
         });
 
-        // tools.adminer.v1's own token-redemption endpoint: a public-shaped URL
-        // (.install/services/adminer/vendor/adminer-lesta-login.php calls it with no credential
-        // of its own beyond the single-use token itself), so this is keyed by IP, not a bearer
-        // token like 'agent'/'agent-files' above.
+        // The one-time token redemptions of tools.adminer.v1 and mail.webmail.v1: called by a node's
+        // Adminer (.install/services/adminer/vendor/adminer-lesta-login.php) and Roundcube
+        // (.install/services/webmail/vendor/lesta_autologin/lesta_autologin.php) with nothing but
+        // the token. Every redemption from a node comes from the node's own address, so the limit
+        // is per token, not per address: keyed by address, anyone who could reach a node's Adminer
+        // or webmail used up the budget every tenant on it shared (scan F5, F6). Tokens that match
+        // nothing are limited per address in AuthenticateAdminerToken and AuthenticateWebmailToken.
         RateLimiter::for('adminer-credentials', function (Request $request) {
-            return Limit::perMinute(30)->by($request->ip());
+            $token = $request->bearerToken();
+
+            return $token === null ? Limit::none() : Limit::perMinute(10)->by('adminer-credentials:'.hash('sha256', $token));
         });
 
-        // mail.webmail.v1's own token-redemption endpoint, keyed by IP for the same reason as
-        // 'adminer-credentials' above (called by .install/services/webmail/vendor/lesta_autologin/
-        // lesta_autologin.php with nothing but the single-use token itself).
         RateLimiter::for('webmail-credentials', function (Request $request) {
-            return Limit::perMinute(30)->by($request->ip());
+            $token = $request->bearerToken();
+
+            return $token === null ? Limit::none() : Limit::perMinute(10)->by('webmail-credentials:'.hash('sha256', $token));
         });
     }
 

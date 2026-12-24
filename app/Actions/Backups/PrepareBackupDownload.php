@@ -48,40 +48,45 @@ class PrepareBackupDownload
             ]);
         }
 
-        if (! app(ChecksStagingSpace::class)->hasRoomFor((int) ($backup->size_bytes ?? 0) * 2)) {
-            throw ValidationException::withMessages([
-                'backup' => 'The server has no room to prepare a download right now. Try again later.',
-            ]);
-        }
+        // Starts run one at a time, so two cannot both be given the same free space (scan F69).
+        $staging = app(ChecksStagingSpace::class);
 
-        DB::transaction(function () use ($actor, $backup): void {
-            $capability = app(ResolvesBackupCapableNode::class)->resolveFor($backup->node);
-            $correlationId = (string) Str::uuid();
-
-            // A copy left from an earlier request goes; the node sends a fresh one to a new one-time address.
-            if ($backup->download_path !== null) {
-                Storage::disk(config('filesystems.panel'))->delete($backup->download_path);
+        $staging->exclusively(function () use ($actor, $backup, $staging): void {
+            if (! $staging->hasRoomFor((int) ($backup->size_bytes ?? 0) * 2)) {
+                throw ValidationException::withMessages([
+                    'backup' => 'The server has no room to prepare a download right now. Try again later.',
+                ]);
             }
 
-            $token = bin2hex(random_bytes(32));
+            DB::transaction(function () use ($actor, $backup): void {
+                $capability = app(ResolvesBackupCapableNode::class)->resolveFor($backup->node);
+                $correlationId = (string) Str::uuid();
 
-            $backup->forceFill([
-                'download_path' => null,
-                'download_ready_at' => null,
-                'download_expires_at' => now()->addMinutes(Backup::UPLOAD_MINUTES),
-                'download_token_hash' => Backup::hashDownloadToken($token),
-            ])->save();
+                // A copy left from an earlier request goes; the node sends a fresh one to a new one-time address.
+                if ($backup->download_path !== null) {
+                    Storage::disk(config('filesystems.panel'))->delete($backup->download_path);
+                }
 
-            AuditEvent::record($backup, 'backup.download_prepared', $actor, $correlationId);
+                $token = bin2hex(random_bytes(32));
 
-            app(RecordsProvisioningOperation::class)->record(
-                $backup,
-                $capability,
-                ProvisioningVerb::Observe,
-                $backup->toDownloadPayload(route('agent.backup-uploads'), $token),
-                $correlationId,
-                $backup->desired_state_version,
-            );
+                $backup->forceFill([
+                    'download_path' => null,
+                    'download_ready_at' => null,
+                    'download_expires_at' => now()->addMinutes(Backup::UPLOAD_MINUTES),
+                    'download_token_hash' => Backup::hashDownloadToken($token),
+                ])->save();
+
+                AuditEvent::record($backup, 'backup.download_prepared', $actor, $correlationId);
+
+                app(RecordsProvisioningOperation::class)->record(
+                    $backup,
+                    $capability,
+                    ProvisioningVerb::Observe,
+                    $backup->toDownloadPayload(route('agent.backup-uploads'), $token),
+                    $correlationId,
+                    $backup->desired_state_version,
+                );
+            });
         });
     }
 

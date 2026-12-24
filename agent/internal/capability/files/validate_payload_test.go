@@ -1,6 +1,7 @@
 package files_test
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -20,6 +21,10 @@ func TestValidatePayload(t *testing.T) {
 	overwrite["content_base64"] = "aGVsbG8="
 	withExtra := valid("a.txt")
 	withExtra["unexpected"] = true
+	atLimit := valid("a.txt")
+	atLimit["content_base64"] = base64.StdEncoding.EncodeToString(make([]byte, 4<<20))
+	overLimit := valid("a.txt")
+	overLimit["content_base64"] = base64.StdEncoding.EncodeToString(make([]byte, 4<<20+1))
 	logs := map[string]any{"account_username": "lesta-t1", "log_kind": "access", "log_mode": "tail", "log_lines": 100}
 
 	runValidatePayloadCases(t, []validatePayloadCase{
@@ -27,6 +32,8 @@ func TestValidatePayload(t *testing.T) {
 		{"create", protocol.OperationCreate, valid("a.txt"), ""},
 		{"rename", protocol.OperationUpdate, rename, ""},
 		{"overwrite", protocol.OperationUpdate, overwrite, ""},
+		{"content at the 4 MiB limit", protocol.OperationUpdate, atLimit, ""},
+		{"content over the 4 MiB limit", protocol.OperationUpdate, overLimit, "content_too_large"},
 		{"delete", protocol.OperationDelete, valid("a.txt"), ""},
 		{"observe logs", protocol.OperationObserve, logs, ""},
 		{"logs only observed", protocol.OperationDelete, logs, "unsupported_operation"},

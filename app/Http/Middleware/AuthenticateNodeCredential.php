@@ -32,31 +32,27 @@ class AuthenticateNodeCredential
     {
         $token = $request->bearerToken();
 
-        // Failed attempts are counted per address before anything is looked up: the 'agent'
-        // limiter that follows this middleware is keyed by the presented token, so a caller
-        // sending a new random token each time would never reach it.
-        $failureKey = 'agent-auth-failures:'.$request->ip();
-
-        if (RateLimiter::tooManyAttempts($failureKey, self::MAX_FAILURES_PER_MINUTE)) {
-            abort(429, 'Too many failed attempts.');
-        }
-
-        if ($token === null) {
-            RateLimiter::hit($failureKey, 60);
-
-            abort(401, 'Missing bearer token.');
-        }
-
-        $node = Node::query()
+        $node = $token === null ? null : Node::query()
             ->where('node_credential_hash', hash('sha256', $token))
             ->where('enrollment_status', NodeEnrollmentStatus::Enrolled->value)
             ->whereNull('suspended_at')
             ->first();
 
         if ($node === null) {
+            // Failed attempts are counted per address: the 'agent' limiter that follows this
+            // middleware is keyed by the presented token, so a caller sending a new random token
+            // each time would never reach it. Only a failure is refused, never a valid credential:
+            // a tenant on a node shares the node's address and could otherwise lock its daemon out
+            // (scan F7).
+            $failureKey = 'agent-auth-failures:'.$request->ip();
+
+            if (RateLimiter::tooManyAttempts($failureKey, self::MAX_FAILURES_PER_MINUTE)) {
+                abort(429, 'Too many failed attempts.');
+            }
+
             RateLimiter::hit($failureKey, 60);
 
-            abort(401, 'Invalid, unenrolled, or suspended node credential.');
+            abort(401, $token === null ? 'Missing bearer token.' : 'Invalid, unenrolled, or suspended node credential.');
         }
 
         $request->attributes->set('node', $node);

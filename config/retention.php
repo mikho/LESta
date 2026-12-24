@@ -20,6 +20,10 @@ return [
 
     'operation_data_hours' => (int) env('RETENTION_OPERATION_DATA_HOURS', 24),
 
+    // The file manager's and log viewer's read-back (a file's content, log lines) goes much
+    // sooner: the page reads it within seconds, and a file can be several MB.
+    'file_data_minutes' => (int) env('RETENTION_FILE_DATA_MINUTES', 15),
+
     'cron_executions_days' => (int) env('RETENTION_CRON_EXECUTIONS_DAYS', 30),
 
     'audit_events_days' => (int) env('RETENTION_AUDIT_EVENTS_DAYS', 730),

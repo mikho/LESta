@@ -87,3 +87,15 @@ test('a token in the address or the body is not a credential', function () {
     // None of those spent it.
     $this->withToken($token)->postJson('/internal/webmail-credentials')->assertOk();
 });
+
+test('wrong tokens relayed from a node do not block a valid token relayed from the same node', function () {
+    $mailAccount = MailAccount::factory()->create();
+
+    for ($i = 0; $i < 30; $i++) {
+        $this->withToken('wrong'.$i)->postJson('/internal/webmail-credentials')->assertNotFound();
+    }
+
+    $this->withToken('wrong')->postJson('/internal/webmail-credentials')->assertTooManyRequests();
+
+    $this->withToken(mintWebmailToken($mailAccount))->postJson('/internal/webmail-credentials')->assertOk();
+});

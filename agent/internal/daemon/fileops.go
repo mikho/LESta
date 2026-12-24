@@ -48,18 +48,29 @@ type fileOpsPollResponse struct {
 	PendingOperations []protocol.SignedOperation `json:"pending_operations"`
 }
 
-// pollAndDispatchFileOps polls once, then dispatches and reports each
-// returned operation concurrently (one goroutine per operation, so a slow
-// one -- a large file read, say -- never delays another's own completion
-// or the next poll tick). Each goroutine reports its own single-element
-// results batch immediately via the exact same postOperationResults
-// (operations.go) the general heartbeat loop already uses: the control
-// plane's own result-ingestion endpoint is entirely capability-agnostic,
-// so no separate results endpoint or handler is needed for this lane.
+// maxConcurrentFileOps bounds how many fast-lane operations run at once. The panel hands out up
+// to ten every poll whatever is still running, and a file read holds several copies of the file
+// in the daemon and the tenant applier, so a tenant asking for many reads at once could run a
+// shared node out of memory (scan F40). The rest wait for a slot; one that waits past its
+// deadline is answered as expired by the applier.
+const maxConcurrentFileOps = 4
+
+// fileOpsSlots holds one token per fast-lane operation running.
+var fileOpsSlots = make(chan struct{}, maxConcurrentFileOps)
+
 // inFlight holds the idempotency keys of fast-lane operations still running. The panel hands each
 // one out once, but an operation is never started twice here either, whatever a poll returns.
 var inFlight sync.Map
 
+// pollAndDispatchFileOps polls once, then dispatches and reports each
+// returned operation concurrently (one goroutine per operation, so a slow
+// one -- a large file read, say -- never delays another's own completion
+// or the next poll tick; at most maxConcurrentFileOps of them run at
+// once). Each goroutine reports its own single-element
+// results batch immediately via the exact same postOperationResults
+// (operations.go) the general heartbeat loop already uses: the control
+// plane's own result-ingestion endpoint is entirely capability-agnostic,
+// so no separate results endpoint or handler is needed for this lane.
 func pollAndDispatchFileOps(client *http.Client, cfg Config, credential string) error {
 	pending, err := pollFileOps(client, cfg, credential)
 	if err != nil {
@@ -82,6 +93,9 @@ func pollAndDispatchFileOps(client *http.Client, cfg Config, credential string) 
 			if addressable {
 				defer inFlight.Delete(key)
 			}
+
+			fileOpsSlots <- struct{}{}
+			defer func() { <-fileOpsSlots }()
 
 			// The panel hands a fast-lane operation out once, so a late one is answered (the applier
 			// rejects it as expired) rather than left waiting for a second hand-out that never comes.

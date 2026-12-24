@@ -6,6 +6,7 @@ use App\Models\WebmailAccessToken;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\RateLimiter;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -20,24 +21,23 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class AuthenticateWebmailToken
 {
+    /** Tokens that match nothing one address may present per minute before it is refused outright. */
+    private const int MAX_FAILURES_PER_MINUTE = 30;
+
     public function handle(Request $request, Closure $next): Response
     {
         $token = (string) $request->bearerToken();
 
-        if ($token === '') {
-            abort(404);
-        }
-
         $tokenHash = hash('sha256', $token);
 
-        $record = WebmailAccessToken::query()
+        $record = $token === '' ? null : WebmailAccessToken::query()
             ->where('token_hash', $tokenHash)
             ->whereNull('used_at')
             ->where('expires_at', '>', now())
             ->first();
 
         if ($record === null) {
-            abort(404);
+            $this->refuse($request);
         }
 
         $affected = DB::table('webmail_access_tokens')
@@ -59,5 +59,24 @@ class AuthenticateWebmailToken
         $request->attributes->set('mailAccount', $mailAccount);
 
         return $next($request);
+    }
+
+    /**
+     * Counts a token that matches nothing against the calling address and answers 404, or 429 once
+     * the address has failed too often. Only failures are counted: every redemption from a node
+     * comes from the node's own address, so a limit on all of them let anyone who reached the node
+     * use up the budget its tenants' valid tokens share (scan F6).
+     */
+    private function refuse(Request $request): never
+    {
+        $failureKey = 'webmail-token-failures:'.$request->ip();
+
+        if (RateLimiter::tooManyAttempts($failureKey, self::MAX_FAILURES_PER_MINUTE)) {
+            abort(429);
+        }
+
+        RateLimiter::hit($failureKey, 60);
+
+        abort(404);
     }
 }

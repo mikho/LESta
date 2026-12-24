@@ -37,6 +37,7 @@ class CompletesProvisioningOperation
         RecordsNodeSshAccess::class,
         RecordsNodeServiceRemoval::class,
         RecordsAgentUpgradeConfirmation::class,
+        ClearsFileManagerUpload::class,
         // Last, so the events see every record above as already updated.
         QueuesFinishedWebhookEvents::class,
     ];

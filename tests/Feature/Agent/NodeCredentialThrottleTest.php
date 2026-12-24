@@ -8,7 +8,7 @@ beforeEach(function () {
     RateLimiter::clear('agent-auth-failures:127.0.0.1');
 });
 
-test('an address presenting many wrong node credentials is refused before any lookup', function () {
+test('an address presenting many wrong node credentials is refused', function () {
     for ($i = 0; $i < 30; $i++) {
         $this->withToken(bin2hex(random_bytes(40)))->postJson('/agent/v1/heartbeat', [])->assertUnauthorized();
     }
@@ -36,6 +36,17 @@ test('a node with a valid credential is not counted as a failure', function () {
     }
 
     expect(RateLimiter::attempts('agent-auth-failures:127.0.0.1'))->toBe(0);
+});
+
+test('wrong credentials from a node\'s address do not lock out the node\'s own valid credential', function () {
+    $credential = Node::factory()->create()->completeEnrollment('1', '1.0.0');
+
+    for ($i = 0; $i < 31; $i++) {
+        $this->withToken(bin2hex(random_bytes(40)))->postJson('/agent/v1/heartbeat', []);
+    }
+
+    $this->withToken(bin2hex(random_bytes(40)))->postJson('/agent/v1/heartbeat', [])->assertStatus(429);
+    $this->withToken($credential)->postJson('/agent/v1/heartbeat', [])->assertStatus(422);
 });
 
 test('forwarded client addresses are believed only from the proxies named for it', function () {

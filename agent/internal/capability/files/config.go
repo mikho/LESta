@@ -79,12 +79,12 @@ func (c Config) command(ctx context.Context) *exec.Cmd {
 }
 
 // maxContentBytes bounds a single create/update's own decoded file content
-// -- the whole request already has to fit in one OperationEnvelope's own
-// JSON payload (base64-encoded, ~33% larger than the raw bytes), so this
-// caps both the wire payload size and the real on-disk write in one place.
-// Matches this project's own existing ADR-level "no unbounded transfer
-// sizes" requirement (LESta-rewrite-plan.md).
-const maxContentBytes = 25 * 1024 * 1024
+// and a single read of a file. It matches the panel's own file manager
+// upload limit (StoreFileRequest::MAX_FILE_BYTES) and maxDownloadBytes: a
+// read result travels base64-encoded inside the signed result, and the
+// panel's request body limit refuses one much larger, so a 25 MiB read only
+// cost the node several hundred MB of copies per operation (scan F40).
+const maxContentBytes = 4 << 20
 
 // errPathEscapesDocroot is returned by resolveSafePath/resolveExistingSafePath
 // when a tenant-supplied relative path would resolve outside its own

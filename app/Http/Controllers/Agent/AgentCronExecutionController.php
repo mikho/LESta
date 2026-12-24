@@ -23,6 +23,16 @@ class AgentCronExecutionController extends Controller
     private const TRUNCATION_NOTE = "\n... [truncated]";
 
     /**
+     * The most runs kept for one job, the newest by start time. The log the daemon reads them from
+     * is the tenant's to write, so a tenant could otherwise add any number of runs, each with up to
+     * 64 KB of output, to the panel database (scan F26). The panel shows the newest 20.
+     */
+    public const MAX_STORED_EXECUTIONS_PER_JOB = 200;
+
+    /** How far past the panel's clock a run may say it started, for clock drift between hosts. */
+    private const FUTURE_TOLERANCE_MINUTES = 5;
+
+    /**
      * Ingest a batch of cron execution-history entries reported by a node's daemon. Each entry is
      * validated on its own (StoreCronExecutionsRequest::entryRules) and skipped when it fails: the
      * logs are written by the accounts, and the batch mixes all of them (scan F60, F64). An entry
@@ -35,7 +45,8 @@ class AgentCronExecutionController extends Controller
      * normalised to whole seconds in the application timezone first: the agent sends RFC 3339 in
      * the node's own timezone, and comparing that raw string only matched stored rows where the
      * database happened to coerce it (MariaDB); sqlite compares text and never matched, and a
-     * node outside UTC risked storing a time shifted by its offset.
+     * node outside UTC risked storing a time shifted by its offset. A run that says it started in
+     * the future is skipped, and each job keeps only its newest MAX_STORED_EXECUTIONS_PER_JOB runs.
      */
     public function store(StoreCronExecutionsRequest $request): JsonResponse
     {
@@ -48,6 +59,11 @@ class AgentCronExecutionController extends Controller
 
         /** @var array<int, string|null> $runAsByAccount */
         $runAsByAccount = [];
+
+        /** @var array<int, true> $reportedJobIds */
+        $reportedJobIds = [];
+
+        $latestAcceptedStart = now()->addMinutes(self::FUTURE_TOLERANCE_MINUTES);
 
         foreach ($validated['executions'] as $candidate) {
             $entry = $this->validEntry($candidate);
@@ -80,10 +96,21 @@ class AgentCronExecutionController extends Controller
                 continue;
             }
 
+            $startedAt = $this->normalise($entry['started_at']);
+
+            if ($startedAt->greaterThan($latestAcceptedStart)) {
+                Log::warning('Skipping cron execution report that starts in the future.', [
+                    'node_id' => $node->id,
+                    'resource_id' => $entry['resource_id'],
+                ]);
+
+                continue;
+            }
+
             CronJobExecution::query()->firstOrCreate(
                 [
                     'cron_job_id' => $cronJob->id,
-                    'started_at' => $this->normalise($entry['started_at']),
+                    'started_at' => $startedAt,
                 ],
                 [
                     'finished_at' => $this->normalise($entry['finished_at']),
@@ -92,7 +119,12 @@ class AgentCronExecutionController extends Controller
                 ],
             );
 
+            $reportedJobIds[$cronJob->id] = true;
             $accepted++;
+        }
+
+        foreach (array_keys($reportedJobIds) as $cronJobId) {
+            $this->keepNewestRuns($cronJobId);
         }
 
         return response()->json(['accepted' => $accepted]);
@@ -115,6 +147,24 @@ class AgentCronExecutionController extends Controller
 
         /** @var array{resource_id: string, run_as?: string, started_at: string, finished_at: string, exit_code: int, output: string|null} */
         return $validator->validated();
+    }
+
+    private function keepNewestRuns(int $cronJobId): void
+    {
+        $oldestKept = CronJobExecution::query()
+            ->where('cron_job_id', $cronJobId)
+            ->orderByDesc('started_at')
+            ->skip(self::MAX_STORED_EXECUTIONS_PER_JOB - 1)
+            ->value('started_at');
+
+        if ($oldestKept === null) {
+            return;
+        }
+
+        CronJobExecution::query()
+            ->where('cron_job_id', $cronJobId)
+            ->where('started_at', '<', $oldestKept)
+            ->delete();
     }
 
     private function bounded(string $output): string
