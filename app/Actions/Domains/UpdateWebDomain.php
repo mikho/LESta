@@ -17,6 +17,22 @@ use Illuminate\Support\Str;
 class UpdateWebDomain
 {
     /**
+     * A certificate belongs to the name it was issued for. A renamed domain has none until a new
+     * order for its new name completes (the update's completion starts it): the old record would
+     * otherwise prove control of the new name for mail (MailDomain::accountProvesControl) and
+     * point the web server at whatever certificate files exist under the new name.
+     *
+     * @var array<string, null>
+     */
+    private const CERTIFICATE_CLEARED = [
+        'certificate_authority' => null,
+        'certificate_issued_at' => null,
+        'certificate_expires_at' => null,
+        'last_certificate_error' => null,
+        'certificate_retry_at' => null,
+    ];
+
+    /**
      * @param  array<string, mixed>  $data  Expected shape: array{domain: string, web_template?: string, web_server?: string, php_version?: string|null, ssl_mode?: string, waf_mode?: string, waf_preset?: string, hotlink_protection?: bool, hotlink_allowed_hosts?: array<int, string>, waf_excluded_rules?: array<int, int>, aliases?: array<int, string>}
      */
     public function handle(User $actor, WebDomain $webDomain, array $data): WebDomain
@@ -27,9 +43,14 @@ class UpdateWebDomain
 
         return DB::transaction(function () use ($actor, $webDomain, $data): WebDomain {
             $previousPhpVersion = $webDomain->php_version;
+            $domain = WebDomain::normalizeDomain($data['domain']);
+
+            if ($domain !== $webDomain->domain) {
+                $webDomain->forceFill(self::CERTIFICATE_CLEARED);
+            }
 
             $webDomain->forceFill([
-                'domain' => WebDomain::normalizeDomain($data['domain']),
+                'domain' => $domain,
                 'web_template' => $data['web_template'] ?? 'default',
                 'web_server' => $data['web_server'] ?? 'nginx',
                 'php_version' => $data['php_version'] ?? null,

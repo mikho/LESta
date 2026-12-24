@@ -178,6 +178,15 @@ class IssueAcmeCertificate implements ShouldBeUnique, ShouldQueue
 
         $state = $webDomain->acme_order_state;
 
+        // Renamed while an order was under way: that order and its certificate are for the old
+        // name, so they end here and the new name gets an order of its own below. Orders placed
+        // before the name was kept in the state are taken to be for the current name.
+        if ($state !== null && ($state['domain'] ?? $webDomain->domain) !== $webDomain->domain) {
+            $this->endOrder($webDomain, $state);
+            $webDomain->refresh();
+            $state = null;
+        }
+
         if ($webDomain->ssl_mode !== SslMode::LetsEncrypt) {
             // Switched away from Let's Encrypt while an order was under way: the order is dropped.
             if ($state !== null) {
@@ -285,6 +294,7 @@ class IssueAcmeCertificate implements ShouldBeUnique, ShouldQueue
                 // names, and that nothing removes. Removing one that never landed is harmless.
                 $state = [
                     'phase' => self::PHASE_STAGE,
+                    'domain' => $webDomain->domain,
                     'order' => $order->getOrderEndpoint(),
                     'challenge' => $challenge->toArray(),
                     'dns_zone_id' => $dnsZone?->getKey(),

@@ -3,10 +3,13 @@
 use App\Actions\Domains\UpdateWebDomain;
 use App\Enums\ProvisioningStatus;
 use App\Enums\ProvisioningVerb;
+use App\Enums\SslMode;
 use App\Enums\WebServer;
 use App\Exceptions\NoPhpCapableNodeAvailableException;
+use App\Jobs\IssueAcmeCertificate;
 use App\Models\AccountNodeIdentity;
 use App\Models\AuditEvent;
+use App\Models\MailDomain;
 use App\Models\Membership;
 use App\Models\Node;
 use App\Models\NodeCapability;
@@ -14,6 +17,7 @@ use App\Models\ProvisioningOperation;
 use App\Models\WebDomain;
 use App\Models\WebDomainAlias;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Validation\ValidationException;
 
 test('an owner can update a web domain, bumping the desired state version and replacing aliases', function () {
@@ -293,4 +297,43 @@ test('a PHP version the node did not report installed is refused, and any versio
 
     $node->forceFill(['php_versions' => null])->save();
     expect($node->fresh()->availablePhpVersions())->toBe(['8.1', '8.2', '8.3', '8.4', '8.5']);
+});
+
+test('a renamed domain loses its certificate, so the old one proves nothing for the new name and a new order starts', function () {
+    Queue::fake([IssueAcmeCertificate::class]);
+    $node = Node::factory()->create();
+    NodeCapability::factory()->for($node)->create(['capability' => 'web.nginx.v1']);
+    $webDomain = WebDomain::factory()->for($node)->create([
+        'domain' => 'mine.example',
+        'ssl_mode' => SslMode::LetsEncrypt,
+        'certificate_authority' => 'acme-v02.api.letsencrypt.org',
+        'certificate_issued_at' => now(),
+        'certificate_expires_at' => now()->addDays(80),
+    ]);
+    AccountNodeIdentity::factory()->for($webDomain->account)->for($node)->create(['system_username' => 'lesta-t'.$webDomain->account_id]);
+    $owner = Membership::factory()->for($webDomain->account)->owner()->create()->user;
+
+    expect(MailDomain::accountProvesControl($webDomain->account, 'mine.example'))->toBeTrue();
+
+    $renamed = app(UpdateWebDomain::class)->handle($owner, $webDomain, ['domain' => 'theirs.example', 'ssl_mode' => 'lets_encrypt']);
+
+    expect($renamed->certificate_issued_at)->toBeNull()
+        ->and($renamed->certificate_expires_at)->toBeNull()
+        ->and($renamed->certificate_authority)->toBeNull()
+        ->and($renamed->toProvisioningPayload('web.nginx.v1')['ssl'])->toBe(['mode' => 'lets_encrypt'])
+        ->and(MailDomain::accountProvesControl($renamed->account, 'theirs.example'))->toBeFalse();
+
+    Queue::assertPushed(IssueAcmeCertificate::class);
+});
+
+test('an update that keeps the name keeps the certificate', function () {
+    $node = Node::factory()->create();
+    NodeCapability::factory()->for($node)->create(['capability' => 'web.nginx.v1']);
+    $webDomain = WebDomain::factory()->for($node)->create(['domain' => 'mine.example', 'ssl_mode' => SslMode::LetsEncrypt, 'certificate_issued_at' => now()]);
+    AccountNodeIdentity::factory()->for($webDomain->account)->for($node)->create(['system_username' => 'lesta-t'.$webDomain->account_id]);
+    $owner = Membership::factory()->for($webDomain->account)->owner()->create()->user;
+
+    $updated = app(UpdateWebDomain::class)->handle($owner, $webDomain, ['domain' => 'Mine.Example', 'ssl_mode' => 'lets_encrypt', 'waf_mode' => 'detect']);
+
+    expect($updated->certificate_issued_at)->not->toBeNull();
 });
