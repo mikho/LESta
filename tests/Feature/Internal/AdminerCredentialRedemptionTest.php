@@ -89,3 +89,17 @@ test('a token in the address or the body is not a credential', function () {
     // None of those spent it.
     $this->withToken($token)->postJson('/internal/adminer-credentials')->assertOk();
 });
+
+test('wrong tokens relayed from a node do not block a valid token relayed from the same node', function () {
+    $tenantDatabase = TenantDatabase::factory()->for(Node::factory())->create();
+
+    for ($i = 0; $i < 30; $i++) {
+        $this->withToken('wrong'.$i)->postJson('/internal/adminer-credentials')->assertNotFound();
+    }
+
+    $this->withToken('wrong')->postJson('/internal/adminer-credentials')->assertTooManyRequests();
+
+    [$token] = mintAdminerToken($tenantDatabase);
+
+    $this->withToken($token)->postJson('/internal/adminer-credentials')->assertOk();
+});

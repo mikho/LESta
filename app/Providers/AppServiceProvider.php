@@ -203,19 +203,23 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(3)->by($request->ip());
         });
 
-        // tools.adminer.v1's own token-redemption endpoint: a public-shaped URL
-        // (.install/services/adminer/vendor/adminer-lesta-login.php calls it with no credential
-        // of its own beyond the single-use token itself), so this is keyed by IP, not a bearer
-        // token like 'agent'/'agent-files' above.
+        // The one-time token redemptions of tools.adminer.v1 and mail.webmail.v1: called by a node's
+        // Adminer (.install/services/adminer/vendor/adminer-lesta-login.php) and Roundcube
+        // (.install/services/webmail/vendor/lesta_autologin/lesta_autologin.php) with nothing but
+        // the token. Every redemption from a node comes from the node's own address, so the limit
+        // is per token, not per address: keyed by address, anyone who could reach a node's Adminer
+        // or webmail used up the budget every tenant on it shared (scan F5, F6). Tokens that match
+        // nothing are limited per address in AuthenticateAdminerToken and AuthenticateWebmailToken.
         RateLimiter::for('adminer-credentials', function (Request $request) {
-            return Limit::perMinute(30)->by($request->ip());
+            $token = $request->bearerToken();
+
+            return $token === null ? Limit::none() : Limit::perMinute(10)->by('adminer-credentials:'.hash('sha256', $token));
         });
 
-        // mail.webmail.v1's own token-redemption endpoint, keyed by IP for the same reason as
-        // 'adminer-credentials' above (called by .install/services/webmail/vendor/lesta_autologin/
-        // lesta_autologin.php with nothing but the single-use token itself).
         RateLimiter::for('webmail-credentials', function (Request $request) {
-            return Limit::perMinute(30)->by($request->ip());
+            $token = $request->bearerToken();
+
+            return $token === null ? Limit::none() : Limit::perMinute(10)->by('webmail-credentials:'.hash('sha256', $token));
         });
     }
 
