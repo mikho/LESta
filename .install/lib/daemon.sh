@@ -53,6 +53,10 @@ Group=lesta
 ExecStart=/var/lib/lesta/agent/bin/lesta-agent daemon
 Restart=on-failure
 RestartSec=5
+# A ceiling, not a reservation: the daemon uses a few tens of MB. Each cycle's cron report is bounded
+# (scan F27), and this keeps any other growth from taking the node's memory; past it the kernel ends
+# the daemon and Restart= brings it back.
+MemoryMax=512M
 
 # The daemon only talks to the control plane, hands operations to the root applier over a unix socket
 # and reports. It holds no sudo rule and may change nothing on the machine except its own small state.
