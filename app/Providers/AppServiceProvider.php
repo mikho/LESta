@@ -7,6 +7,7 @@ use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Foundation\Events\DiagnosingHealth;
 use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
+use Illuminate\Mail\Markdown;
 use Illuminate\Routing\Events\RouteMatched;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
@@ -128,6 +129,11 @@ class AppServiceProvider extends ServiceProvider
                 ->uncompromised()
             : null,
         );
+
+        // Names users choose (their own, an account's) go into mail sent to any address. Without
+        // this, "[text](https://…)" or "![](https://…)" in a name became a link or a remote
+        // image in mail from the panel.
+        Markdown::withSecuredEncoding();
 
         if (app()->isProduction()) {
             // Enrollment tokens, the long-lived node credential, and the session cookie all
