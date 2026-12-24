@@ -18,6 +18,7 @@ use App\Models\ProvisioningOperation;
 use App\Models\User;
 use App\Models\WebDomain;
 use App\Services\Provisioning\ProvisioningResult;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 
@@ -243,7 +244,7 @@ test('an upload or a download is refused when the disk has no room', function ()
     [$account, $node, $owner] = accountForImport();
     $backup = AccountBackup::factory()->completed()->for($account)->for($node)->create(['size_bytes' => 1000]);
 
-    $this->mock(ChecksStagingSpace::class, fn ($mock) => $mock->shouldReceive('hasRoomFor')->andReturnFalse());
+    $this->partialMock(ChecksStagingSpace::class, fn ($mock) => $mock->shouldReceive('hasRoomFor')->andReturnFalse());
 
     $this->actingAs($owner)->postJson(route('account-backups.import.begin'), ['node' => $node->uuid])
         ->assertStatus(422)
@@ -267,4 +268,44 @@ test('only one download per account is prepared at a time', function () {
     $this->post(route('account-backups.prepare-download', $first))->assertSessionHasNoErrors();
 
     expect(AccountBackupDownload::count())->toBe(1);
+});
+
+test('an upload another account has started keeps its room, so a second start is refused', function () {
+    [, $node, $owner] = accountForImport();
+    [, $otherNode, $otherOwner] = accountForImport();
+
+    // Room for one 4 GB upload and the margin, not two.
+    $this->partialMock(ChecksStagingSpace::class, fn ($mock) => $mock->shouldAllowMockingProtectedMethods()->shouldReceive('freeBytes')->andReturn((float) 7 * 1024 ** 3));
+
+    $this->actingAs($owner)->postJson(route('account-backups.import.begin'), ['node' => $node->uuid])->assertOk();
+
+    $this->actingAs($otherOwner)->postJson(route('account-backups.import.begin'), ['node' => $otherNode->uuid])
+        ->assertStatus(422)
+        ->assertJsonValidationErrors('backup');
+
+    expect(AccountBackupImport::count())->toBe(1);
+});
+
+test('an upload start checks for room while no other start can', function () {
+    [, $node, $owner] = accountForImport();
+
+    $this->partialMock(ChecksStagingSpace::class, fn ($mock) => $mock->shouldReceive('hasRoomFor')->andReturnUsing(function (): bool {
+        expect(Cache::lock('backup-staging-space', 1)->get())->toBeFalse();
+
+        return true;
+    }));
+
+    $this->actingAs($owner)->postJson(route('account-backups.import.begin'), ['node' => $node->uuid])->assertOk();
+});
+
+test('an upload stops when the disk runs out of room while it is sent', function () {
+    [, $node, $owner] = accountForImport();
+
+    $chunkUrl = $this->actingAs($owner)->postJson(route('account-backups.import.begin'), ['node' => $node->uuid])->assertOk()->json('chunk_url');
+
+    $this->partialMock(ChecksStagingSpace::class, fn ($mock) => $mock->shouldReceive('hasRoomToWrite')->andReturnFalse());
+
+    importChunk($chunkUrl, 0, "\x1f\x8b".'rest')->assertStatus(422);
+
+    expect(AccountBackupImport::count())->toBe(0);
 });

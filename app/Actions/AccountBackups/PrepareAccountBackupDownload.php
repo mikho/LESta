@@ -39,46 +39,51 @@ class PrepareAccountBackupDownload
             return $existing;
         }
 
-        $otherInProgress = AccountBackupDownload::query()
-            ->whereIn('status', ['pending', 'ready'])
-            ->where('expires_at', '>', now())
-            ->whereHas('backup', fn ($query) => $query->where('account_id', $backup->account_id)->where('id', '!=', $backup->id))
-            ->exists();
+        // Starts run one at a time, so two cannot both be given the same free space (scan F69).
+        $staging = app(ChecksStagingSpace::class);
 
-        if ($otherInProgress) {
-            throw ValidationException::withMessages(['backup' => __('Another download is being prepared or is waiting to be fetched. Download or wait for it to expire first.')]);
-        }
+        return $staging->exclusively(function () use ($actor, $backup, $staging): AccountBackupDownload {
+            $otherInProgress = AccountBackupDownload::query()
+                ->whereIn('status', ['pending', 'ready'])
+                ->where('expires_at', '>', now())
+                ->whereHas('backup', fn ($query) => $query->where('account_id', $backup->account_id)->where('id', '!=', $backup->id))
+                ->exists();
 
-        if (! app(ChecksStagingSpace::class)->hasRoomFor((int) ($backup->size_bytes ?? 0) * 2)) {
-            throw ValidationException::withMessages(['backup' => __('The server has no room to prepare a download right now. Try again later.')]);
-        }
+            if ($otherInProgress) {
+                throw ValidationException::withMessages(['backup' => __('Another download is being prepared or is waiting to be fetched. Download or wait for it to expire first.')]);
+            }
 
-        return DB::transaction(function () use ($actor, $backup): AccountBackupDownload {
-            $token = bin2hex(random_bytes(32));
+            if (! $staging->hasRoomFor((int) ($backup->size_bytes ?? 0) * 2)) {
+                throw ValidationException::withMessages(['backup' => __('The server has no room to prepare a download right now. Try again later.')]);
+            }
 
-            $download = $backup->downloads()->create([
-                'token_hash' => AccountBackupDownload::hashToken($token),
-                'status' => 'pending',
-                'size_bytes' => 0,
-                'expires_at' => now()->addMinutes(AccountBackupDownload::PREPARE_MINUTES),
-            ]);
+            return DB::transaction(function () use ($actor, $backup): AccountBackupDownload {
+                $token = bin2hex(random_bytes(32));
 
-            $correlationId = (string) Str::uuid();
+                $download = $backup->downloads()->create([
+                    'token_hash' => AccountBackupDownload::hashToken($token),
+                    'status' => 'pending',
+                    'size_bytes' => 0,
+                    'expires_at' => now()->addMinutes(AccountBackupDownload::PREPARE_MINUTES),
+                ]);
 
-            AuditEvent::record($backup, 'account_backup.download_prepared', $actor, $correlationId);
+                $correlationId = (string) Str::uuid();
 
-            $scope = app(ResolvesAccountBackupScope::class)->for($backup->account, $backup->node);
+                AuditEvent::record($backup, 'account_backup.download_prepared', $actor, $correlationId);
 
-            app(RecordsProvisioningOperation::class)->record(
-                $backup,
-                app(ResolvesBackupCapableNode::class)->resolveFor($backup->node),
-                ProvisioningVerb::Observe,
-                $backup->toDownloadPayload($scope, route('agent.account-backup-uploads'), $token),
-                $correlationId,
-                $backup->desired_state_version,
-            );
+                $scope = app(ResolvesAccountBackupScope::class)->for($backup->account, $backup->node);
 
-            return $download;
+                app(RecordsProvisioningOperation::class)->record(
+                    $backup,
+                    app(ResolvesBackupCapableNode::class)->resolveFor($backup->node),
+                    ProvisioningVerb::Observe,
+                    $backup->toDownloadPayload($scope, route('agent.account-backup-uploads'), $token),
+                    $correlationId,
+                    $backup->desired_state_version,
+                );
+
+                return $download;
+            });
         });
     }
 }
