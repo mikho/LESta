@@ -27,7 +27,7 @@ func TestRunOneCycleSkipsExecutionReportWhenHeartbeatFails(t *testing.T) {
 	defer server.Close()
 
 	dir := t.TempDir()
-	writeExecutionLog(t, dir, "job-1", executionLogEntry{
+	writeExecutionLog(t, dir, job1, executionLogEntry{
 		StartedAt: "2026-01-01T00:00:00Z", FinishedAt: "2026-01-01T00:00:01Z", ExitCode: 0, Output: "ok",
 	})
 
@@ -62,7 +62,7 @@ func TestRunOneCycleReportsExecutionsAfterSuccessfulHeartbeat(t *testing.T) {
 	defer server.Close()
 
 	dir := t.TempDir()
-	writeExecutionLog(t, dir, "job-1", executionLogEntry{
+	writeExecutionLog(t, dir, job1, executionLogEntry{
 		StartedAt: "2026-01-01T00:00:00Z", FinishedAt: "2026-01-01T00:00:01Z", ExitCode: 0, Output: "ok",
 	})
 
@@ -251,7 +251,7 @@ func TestRunOneCycleStillReportsOperationsWhenTheCronReportFails(t *testing.T) {
 	defer server.Close()
 
 	dir := t.TempDir()
-	writeExecutionLog(t, dir, "job-1", executionLogEntry{
+	writeExecutionLog(t, dir, job1, executionLogEntry{
 		StartedAt: "2026-01-01T00:00:00Z", FinishedAt: "2026-01-01T00:00:01Z", ExitCode: 0, Output: "ok",
 	})
 

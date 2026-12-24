@@ -10,6 +10,7 @@ use App\Models\Node;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Validator;
 
 class AgentCronExecutionController extends Controller
 {
@@ -22,7 +23,9 @@ class AgentCronExecutionController extends Controller
     private const TRUNCATION_NOTE = "\n... [truncated]";
 
     /**
-     * Ingest a batch of cron execution-history entries reported by a node's daemon. An entry
+     * Ingest a batch of cron execution-history entries reported by a node's daemon. Each entry is
+     * validated on its own (StoreCronExecutionsRequest::entryRules) and skipped when it fails: the
+     * logs are written by the accounts, and the batch mixes all of them (scan F60, F64). An entry
      * whose resource_id does not resolve to a CronJob actually owned by the authenticated node
      * is silently skipped (logged, not errored), so one bad entry never fails the whole batch. So
      * is one whose run_as is not the job's account user on the node: the log's file name is the
@@ -46,7 +49,15 @@ class AgentCronExecutionController extends Controller
         /** @var array<int, string|null> $runAsByAccount */
         $runAsByAccount = [];
 
-        foreach ($validated['executions'] as $entry) {
+        foreach ($validated['executions'] as $candidate) {
+            $entry = $this->validEntry($candidate);
+
+            if ($entry === null) {
+                Log::warning('Skipping an invalid cron execution report.', ['node_id' => $node->id]);
+
+                continue;
+            }
+
             $cronJob = CronJob::query()
                 ->where('uuid', $entry['resource_id'])
                 ->where('node_id', $node->id)
@@ -85,6 +96,25 @@ class AgentCronExecutionController extends Controller
         }
 
         return response()->json(['accepted' => $accepted]);
+    }
+
+    /**
+     * @return array{resource_id: string, run_as?: string, started_at: string, finished_at: string, exit_code: int, output: string|null}|null
+     */
+    private function validEntry(mixed $candidate): ?array
+    {
+        if (! is_array($candidate)) {
+            return null;
+        }
+
+        $validator = Validator::make($candidate, StoreCronExecutionsRequest::entryRules());
+
+        if ($validator->fails()) {
+            return null;
+        }
+
+        /** @var array{resource_id: string, run_as?: string, started_at: string, finished_at: string, exit_code: int, output: string|null} */
+        return $validator->validated();
     }
 
     private function bounded(string $output): string

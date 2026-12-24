@@ -7,30 +7,64 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"syscall"
+	"time"
+	"unicode/utf8"
 )
 
-// maxExecutionsPerCycle caps the total number of execution-log entries read
-// and reported across all resource log files in a single cycle. Any
-// leftover is naturally retried next cycle, since the watermark for a file
-// hit by the cap is only advanced past the lines actually parsed.
-const maxExecutionsPerCycle = 500
+// The execution logs live in folders the accounts own, so every file name and
+// line in them is the tenant's: one account must not be able to make this
+// daemon read, hold or send without bound, take the whole cycle, or keep the
+// watermark growing (scan F20, F27, F53, F60). Each cycle is bounded in files,
+// bytes read, entries and encoded bytes, both per account and in total.
+const (
+	// maxExecutionsPerCycle caps the entries sent in one cycle.
+	maxExecutionsPerCycle = 500
+	// maxExecutionsPerAccount caps one account's share of them.
+	maxExecutionsPerAccount = 100
+	// maxBatchBytes caps the encoded entries of one POST, well under the
+	// panel's 8 MB body limit.
+	maxBatchBytes = 4 << 20
+	// maxAccountBatchBytes caps one account's share of them. It is larger than
+	// the longest entry (output cut to maxReportedOutput, escaped at most six
+	// times), so an account's first entry always fits.
+	maxAccountBatchBytes = 1 << 20
+	// maxAccountReadBytes caps the bytes read from one account's logs in a
+	// cycle, malformed and skipped lines included, and maxCycleReadBytes the
+	// bytes read from all of them.
+	maxAccountReadBytes = 4 << 20
+	maxCycleReadBytes   = 64 << 20
+	// maxExecutionLine is the longest line parsed; a longer one is skipped
+	// without being held. The runner's longest line is under 400 KiB.
+	maxExecutionLine = 512 << 10
+	// maxLogsPerAccount caps the logs considered in one account's folder, and
+	// maxNamesPerAccount the folder entries looked at to find them.
+	maxLogsPerAccount  = 256
+	maxNamesPerAccount = 4096
+	// maxReportedOutput is the runner's and the panel's output cap.
+	maxReportedOutput = 65536
+)
 
-// maxExecutionLogRead bounds what one cycle reads from one log: four times the
-// runner's own 1 MiB cap.
-const maxExecutionLogRead = 4 << 20
+// executionLogName is the name the runner gives a log: the job's resource_id,
+// a lower-case UUID. Any other file in the folder is the tenant's own.
+var executionLogName = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.log$`)
 
 // watermarkFile is the on-disk record of, per log (run_as/resource_id), the
-// byte offset already successfully reported to the control plane. Agents
-// before 2026-12-22 keyed it by resource_id alone; such a key is read once as
-// the starting offset and then replaced.
+// byte offset already successfully reported to the control plane, and the
+// account the next cycle starts with. It holds keys only for the logs present
+// in the last cycle, so it stays bounded. Agents before 2026-12-22 keyed it by
+// resource_id alone; such a key is read once as the starting offset and then
+// dropped.
 type watermarkFile struct {
 	Offsets map[string]int64 `json:"offsets"`
+	Next    string           `json:"next,omitempty"`
 }
 
 // executionLogEntry mirrors internal/capability/cron/runner.go's own
@@ -61,97 +95,208 @@ type cronExecutionsRequest struct {
 	Executions []reportedExecution `json:"executions"`
 }
 
-// reportCronExecutions scans CronStateRoot/executions/*/*.log for entries
-// beyond each file's own recorded watermark offset, POSTs any new entries
-// (capped at maxExecutionsPerCycle total) to the control plane, and, only
-// on a 2xx response, advances the watermark to the position actually
-// reached. On any failure the watermark file is left untouched, so the
-// same entries are naturally resent next cycle.
+// cycleBudget is what one cycle, or one account within it, may still use.
+type cycleBudget struct {
+	entries      int
+	encodedBytes int
+	readBytes    int64
+}
+
+func (b cycleBudget) exhausted() bool {
+	return b.entries <= 0 || b.encodedBytes <= 0 || b.readBytes <= 0
+}
+
+// accountLogs is one account's folder and the logs considered in it, sorted.
+type accountLogs struct {
+	runAs string
+	names []string
+}
+
+// reportCronExecutions scans CronStateRoot/executions/<run_as>/<uuid>.log for
+// entries beyond each file's recorded watermark offset, POSTs the new ones
+// within this cycle's budget, and, only on a 2xx response, advances the
+// watermark to the position actually reached. Accounts are served in turn,
+// starting with the one the last cycle could not finish, and none takes more
+// than its share. On any failure the watermark file is left untouched, so the
+// same entries are resent next cycle.
 func reportCronExecutions(client *http.Client, cfg Config, credential string) error {
 	watermark, err := readWatermark(cfg.WatermarkPath)
 	if err != nil {
 		return fmt.Errorf("reading watermark file: %w", err)
 	}
 
-	pattern := filepath.Join(cfg.CronStateRoot, "executions", "*", "*.log")
-
-	matches, err := filepath.Glob(pattern)
+	accounts, err := listExecutionLogs(filepath.Join(cfg.CronStateRoot, "executions"))
 	if err != nil {
-		return fmt.Errorf("globbing execution logs: %w", err)
+		return fmt.Errorf("listing execution logs: %w", err)
 	}
 
-	// Deterministic ordering, so a repeated run with the same set of files
-	// behaves identically and tests are stable.
-	sort.Strings(matches)
+	// Start with the account the last cycle stopped at, so an account whose
+	// name sorts first cannot take every cycle.
+	first := sort.Search(len(accounts), func(i int) bool { return accounts[i].runAs >= watermark.Next })
+	if first == len(accounts) {
+		first = 0
+	}
+
+	accounts = append(accounts[first:len(accounts):len(accounts)], accounts[:first]...)
+
+	next := watermarkFile{Offsets: map[string]int64{}}
+	total := cycleBudget{entries: maxExecutionsPerCycle, encodedBytes: maxBatchBytes, readBytes: maxCycleReadBytes}
 
 	var batch []reportedExecution
 
-	newOffsets := make(map[string]int64, len(matches))
+	for _, account := range accounts {
+		share := cycleBudget{
+			entries:      min(maxExecutionsPerAccount, total.entries),
+			encodedBytes: min(maxAccountBatchBytes, total.encodedBytes),
+			readBytes:    min(maxAccountReadBytes, total.readBytes),
+		}
+		before := share
 
-	for _, path := range matches {
-		if len(batch) >= maxExecutionsPerCycle {
-			break
+		for _, name := range account.names {
+			resourceID := strings.TrimSuffix(name, ".log")
+			key := account.runAs + "/" + resourceID
+
+			start, seen := watermark.Offsets[key]
+			if !seen {
+				start = watermark.Offsets[resourceID]
+			}
+
+			next.Offsets[key] = start
+
+			if share.exhausted() || total.exhausted() {
+				continue
+			}
+
+			entries, offset, err := readNewEntries(filepath.Join(cfg.CronStateRoot, "executions", account.runAs, name), start, account.runAs, resourceID, &share)
+			if err != nil {
+				// Only this file is skipped: the directories belong to the
+				// accounts, and one account's bad file must not stop every
+				// other account's history.
+				log.Printf("skipping execution log %s/%s: %v", account.runAs, name, err)
+
+				continue
+			}
+
+			batch = append(batch, entries...)
+			next.Offsets[key] = offset
 		}
 
-		resourceID := strings.TrimSuffix(filepath.Base(path), ".log")
-		runAs := filepath.Base(filepath.Dir(path))
-		key := runAs + "/" + resourceID
+		total.entries -= before.entries - share.entries
+		total.encodedBytes -= before.encodedBytes - share.encodedBytes
+		total.readBytes -= before.readBytes - share.readBytes
 
-		start, seen := watermark.Offsets[key]
-		if !seen {
-			start = watermark.Offsets[resourceID]
+		if total.exhausted() && next.Next == "" {
+			// This account may not have been served in full: the next cycle
+			// starts with it.
+			next.Next = account.runAs
+		}
+	}
+
+	if len(batch) > 0 {
+		if err := postCronExecutions(client, cfg, credential, batch); err != nil {
+			return err
+		}
+	} else if sameWatermark(watermark, next) {
+		return nil
+	}
+
+	return writeWatermark(cfg.WatermarkPath, next)
+}
+
+// listExecutionLogs returns, sorted by account, each account folder under
+// root and up to maxLogsPerAccount log names in it. The account folders are
+// created by root (root itself is root-owned), but what is inside each is
+// the tenant's: names that are not the runner's are left out, and no more
+// than maxNamesPerAccount entries are looked at.
+func listExecutionLogs(root string) ([]accountLogs, error) {
+	dirs, err := os.ReadDir(root)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
 		}
 
-		entries, offset, err := readNewEntries(path, start, maxExecutionsPerCycle-len(batch))
+		return nil, err
+	}
+
+	var accounts []accountLogs
+
+	for _, dir := range dirs {
+		if !dir.IsDir() {
+			continue
+		}
+
+		names, err := listAccountLogs(filepath.Join(root, dir.Name()))
 		if err != nil {
-			// Only this file is skipped: the directories belong to the
-			// accounts, and one account's bad file must not stop every
-			// other account's history.
-			log.Printf("skipping execution log %s: %v", path, err)
+			log.Printf("skipping execution log folder %s: %v", dir.Name(), err)
 
 			continue
 		}
 
+		if len(names) > 0 {
+			accounts = append(accounts, accountLogs{runAs: dir.Name(), names: names})
+		}
+	}
+
+	return accounts, nil
+}
+
+func listAccountLogs(dir string) ([]string, error) {
+	f, err := os.OpenFile(dir, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_DIRECTORY, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+
+	var names []string
+
+	for looked := 0; looked < maxNamesPerAccount && len(names) < maxLogsPerAccount; {
+		entries, err := f.ReadDir(min(256, maxNamesPerAccount-looked))
+		looked += len(entries)
+
 		for _, entry := range entries {
-			batch = append(batch, reportedExecution{
-				ResourceID: resourceID,
-				RunAs:      runAs,
-				StartedAt:  entry.StartedAt,
-				FinishedAt: entry.FinishedAt,
-				ExitCode:   entry.ExitCode,
-				Output:     entry.Output,
-			})
+			if len(names) < maxLogsPerAccount && entry.Type().IsRegular() && executionLogName.MatchString(entry.Name()) {
+				names = append(names, entry.Name())
+			}
 		}
 
-		newOffsets[key] = offset
+		if err != nil {
+			if err == io.EOF {
+				break
+			}
+
+			return nil, err
+		}
 	}
 
-	if len(batch) == 0 {
-		return nil
+	sort.Strings(names)
+
+	return names, nil
+}
+
+// sameWatermark reports whether writing b would change nothing.
+func sameWatermark(a, b watermarkFile) bool {
+	if a.Next != b.Next || len(a.Offsets) != len(b.Offsets) {
+		return false
 	}
 
-	if err := postCronExecutions(client, cfg, credential, batch); err != nil {
-		return err
+	for key, offset := range b.Offsets {
+		if old, ok := a.Offsets[key]; !ok || old != offset {
+			return false
+		}
 	}
 
-	for key, offset := range newOffsets {
-		watermark.Offsets[key] = offset
-		_, resourceID, _ := strings.Cut(key, "/")
-		delete(watermark.Offsets, resourceID)
-	}
-
-	return writeWatermark(cfg.WatermarkPath, watermark)
+	return true
 }
 
 // readNewEntries reads complete JSON-lines entries from path starting at
-// offset, stopping after at most limit entries. If path's current size is
-// smaller than offset, this is a post-truncation reset (runner.go's own
-// 1 MiB reset behavior), so reading restarts from 0. An incomplete trailing
-// line (the file was read mid-write) is left unparsed and the returned
-// offset does not advance past it. Returns the entries read and the byte
-// offset actually reached (the position immediately after the last fully
-// parsed line).
-func readNewEntries(path string, offset int64, limit int) ([]executionLogEntry, int64, error) {
+// offset, within budget, which it reduces by what it reads and returns. If
+// path's current size is smaller than offset, this is a post-truncation reset
+// (runner.go's own 1 MiB reset behavior), so reading restarts from 0. An
+// incomplete trailing line (the file was read mid-write) is left unparsed and
+// the returned offset does not advance past it, nor past an entry the budget
+// had no room for. A malformed, invalid or overlong line is skipped and
+// passed. Returns the entries read and the byte offset actually reached.
+func readNewEntries(path string, offset int64, runAs, resourceID string, budget *cycleBudget) ([]reportedExecution, int64, error) {
 	// The log's directory belongs to the job's own account, so whatever is
 	// named *.log there is the tenant's: never follow a symlink (it could point
 	// at a file only this daemon can read, which would then be reported as job
@@ -171,6 +316,13 @@ func readNewEntries(path string, offset int64, limit int) ([]executionLogEntry, 
 		return nil, offset, fmt.Errorf("%s is not a regular file", path)
 	}
 
+	// The runner creates each log afresh, so it has one link. More are the
+	// tenant's own hard links, which would have this daemon read one file
+	// many times over.
+	if stat, ok := info.Sys().(*syscall.Stat_t); ok && uint64(stat.Nlink) > 1 {
+		return nil, offset, fmt.Errorf("%s has %d links", path, stat.Nlink)
+	}
+
 	if info.Size() < offset {
 		offset = 0
 	}
@@ -179,37 +331,129 @@ func readNewEntries(path string, offset int64, limit int) ([]executionLogEntry, 
 		return nil, offset, err
 	}
 
-	// The runner keeps a log under its cap; a tenant can write a bigger file
-	// themselves, so no more than maxExecutionLogRead is read in one cycle.
-	reader := bufio.NewReader(io.LimitReader(f, maxExecutionLogRead))
+	reader := bufio.NewReaderSize(io.LimitReader(f, budget.readBytes), maxExecutionLine)
 
-	var entries []executionLogEntry
+	var entries []reportedExecution
 
 	position := offset
 
-	for len(entries) < limit {
-		line, err := reader.ReadString('\n')
-		if err != nil {
-			// Either EOF or a real read error; either way, an incomplete
-			// trailing line (no terminating newline) is never parsed, and
-			// position is left at the last confirmed line boundary.
+	for budget.entries > 0 && budget.encodedBytes > 0 {
+		line, length, complete := readLine(reader)
+		if !complete {
+			// EOF, a read error or the read budget: an incomplete trailing
+			// line is never parsed, and position is left at the last
+			// confirmed line boundary.
 			break
 		}
 
-		var entry executionLogEntry
-		if unmarshalErr := json.Unmarshal([]byte(strings.TrimRight(line, "\n")), &entry); unmarshalErr != nil {
-			// A malformed line is skipped but still advances position, so a
-			// single corrupt entry can never permanently wedge this file.
-			position += int64(len(line))
+		entry, ok := parseExecutionLine(line, runAs, resourceID)
+		if ok {
+			encoded, err := json.Marshal(entry)
+			if err != nil {
+				return nil, offset, err
+			}
 
-			continue
+			if len(encoded) > budget.encodedBytes {
+				// No room left this cycle: the line is read again next time.
+				budget.encodedBytes = 0
+
+				break
+			}
+
+			budget.entries--
+			budget.encodedBytes -= len(encoded)
+			entries = append(entries, entry)
 		}
 
-		entries = append(entries, entry)
-		position += int64(len(line))
+		// A skipped line still advances position, so one bad entry can never
+		// wedge this file.
+		position += length
+		budget.readBytes -= length
 	}
 
 	return entries, position, nil
+}
+
+// readLine returns the next line (nil when it is longer than
+// maxExecutionLine, which is then passed without being held), its length
+// including the newline, and whether a whole line was read.
+func readLine(reader *bufio.Reader) ([]byte, int64, bool) {
+	line, err := reader.ReadSlice('\n')
+	if err == nil {
+		return line, int64(len(line)), true
+	}
+
+	if err != bufio.ErrBufferFull {
+		return nil, 0, false
+	}
+
+	length := int64(len(line))
+
+	for {
+		rest, err := reader.ReadSlice('\n')
+		length += int64(len(rest))
+
+		if err == nil {
+			return nil, length, true
+		}
+
+		if err != bufio.ErrBufferFull {
+			return nil, 0, false
+		}
+	}
+}
+
+// parseExecutionLine decodes one log line into the entry to report, or
+// reports false when it is not one the runner could have written: the panel
+// would refuse it.
+func parseExecutionLine(line []byte, runAs, resourceID string) (reportedExecution, bool) {
+	if line == nil {
+		return reportedExecution{}, false
+	}
+
+	var entry executionLogEntry
+	if err := json.Unmarshal(bytes.TrimRight(line, "\n"), &entry); err != nil {
+		return reportedExecution{}, false
+	}
+
+	if _, err := time.Parse(time.RFC3339, entry.StartedAt); err != nil {
+		return reportedExecution{}, false
+	}
+
+	if _, err := time.Parse(time.RFC3339, entry.FinishedAt); err != nil {
+		return reportedExecution{}, false
+	}
+
+	if entry.ExitCode < math.MinInt32 || entry.ExitCode > math.MaxInt32 {
+		return reportedExecution{}, false
+	}
+
+	return reportedExecution{
+		ResourceID: resourceID,
+		RunAs:      runAs,
+		StartedAt:  entry.StartedAt,
+		FinishedAt: entry.FinishedAt,
+		ExitCode:   entry.ExitCode,
+		Output:     boundReportedOutput(entry.Output),
+	}, true
+}
+
+// executionTruncationNote is the runner's own truncation note.
+const executionTruncationNote = "\n... [truncated]"
+
+// boundReportedOutput cuts output to maxReportedOutput, note included, on a
+// UTF-8 boundary, as the runner does; a longer one was written by the tenant.
+func boundReportedOutput(output string) string {
+	if len(output) <= maxReportedOutput {
+		return output
+	}
+
+	cut := maxReportedOutput - len(executionTruncationNote)
+	for cut > 0 && !utf8.RuneStart(output[cut]) {
+		cut--
+	}
+
+	return output[:cut] + executionTruncationNote
 }
 
 // postCronExecutions POSTs one batch to the control plane. A non-2xx
@@ -229,6 +473,9 @@ func postCronExecutions(client *http.Client, cfg Config, credential string, batc
 	}
 
 	httpReq.Header.Set("Content-Type", "application/json")
+	// A refused request then answers 422, never a redirect the client would
+	// follow to a 2xx page, which would advance the watermark unreported.
+	httpReq.Header.Set("Accept", "application/json")
 	httpReq.Header.Set("Authorization", "Bearer "+credential)
 
 	resp, err := client.Do(httpReq)
