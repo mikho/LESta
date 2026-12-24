@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\SuspensionSource;
 use App\Models\Account;
 use App\Models\AccountInvitation;
 use App\Models\Membership;
@@ -57,6 +58,24 @@ test('a member can leave an account, and only the invitation\'s own account can 
 
     expect(Membership::find($membership->id))->toBeNull()
         ->and(AccountInvitation::find($invitation->id))->not->toBeNull();
+});
+
+test('a member is removed only through their own account, so a suspended account is not reached through another (scan F56)', function () {
+    $suspended = Account::factory()->create();
+    $owner = Membership::factory()->for($suspended)->owner()->create()->user;
+    $member = Membership::factory()->for($suspended)->member()->create();
+    $other = Account::factory()->create();
+    Membership::factory()->for($other)->owner()->create(['user_id' => $owner->id]);
+    $suspended->suspend(SuspensionSource::Provider);
+
+    $this->actingAs($owner)
+        ->delete(route('accounts.memberships.destroy', [$other, $member]))
+        ->assertNotFound();
+    $this->actingAs($owner)
+        ->delete(route('accounts.memberships.destroy', [$suspended, $member]))
+        ->assertForbidden();
+
+    expect(Membership::find($member->id))->not->toBeNull();
 });
 
 test('a plain member gets a 403 attempting to invite or remove a member', function () {

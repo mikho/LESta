@@ -12,6 +12,7 @@ use App\Models\Membership;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 class MembershipController extends Controller
 {
@@ -39,6 +40,12 @@ class MembershipController extends Controller
      */
     public function destroy(Request $request, Account $account, Membership $membership): RedirectResponse
     {
+        // The account in the address is the one BlocksSuspendedAccountWrites checks: it must be the
+        // membership's own, or a suspended account's members could be removed through another.
+        if ($membership->account_id !== $account->id) {
+            throw new NotFoundHttpException;
+        }
+
         app(RemoveMember::class)->handle($request->user(), $membership);
 
         // Someone who left has no way back into the account's page.
