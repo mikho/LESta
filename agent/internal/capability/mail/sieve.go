@@ -196,7 +196,7 @@ func (c *MailCapability) writeSieveScripts(ctx context.Context, domains []Payloa
 
 			if root == nil {
 				var err error
-				if root, err = os.OpenRoot(c.cfg.SieveDir); err != nil {
+				if root, err = openSieveRoot(c.cfg.SieveDir); err != nil {
 					return nil, fmt.Errorf("opening the sieve directory: %w", err)
 				}
 			}
@@ -237,6 +237,19 @@ func (c *MailCapability) writeSieveScripts(ctx context.Context, domains []Payloa
 	}
 
 	return staged, nil
+}
+
+// openSieveRoot opens dir as an os.Root, creating it (mode 0770) when it is missing.
+func openSieveRoot(dir string) (*os.Root, error) {
+	if dir == "" {
+		return nil, errors.New("no sieve directory is configured")
+	}
+
+	if err := os.MkdirAll(dir, 0o770); err != nil {
+		return nil, err
+	}
+
+	return os.OpenRoot(dir)
 }
 
 // writeNewFile writes content to a new file inside root, named prefix plus a
