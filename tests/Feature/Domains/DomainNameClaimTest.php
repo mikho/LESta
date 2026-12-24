@@ -10,6 +10,8 @@ use App\Models\NodeCapability;
 use App\Models\Package;
 use App\Models\User;
 use App\Models\WebDomain;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Sleep;
 
 /**
  * Two accounts on one node that serves web, mail and DNS. The first holds victim.example as a web
@@ -136,4 +138,19 @@ test('a parent claim by another account cannot lock the holder out of its own na
     $this->actingAs($holder)->put(route('domains.update', $webDomain), ['domain' => 'shop.parent.example', 'ssl_mode' => 'none'])->assertSessionHasNoErrors();
 
     expect(DnsZone::where('domain', 'parent.example')->exists())->toBeFalse();
+});
+
+test('a claim waits only for claims of related names, not for every claim on the platform', function () {
+    Sleep::fake(syncWithCarbon: true);
+    [, $newcomer] = holderAndNewcomer();
+    $inProgress = Cache::lock('domain-name-claims:busy.example', 30);
+    $inProgress->get();
+
+    $this->actingAs($newcomer)->post(route('dns.store'), ['domain' => 'shop.busy.example'])->assertStatus(503);
+    $this->actingAs($newcomer)->post(route('dns.store'), ['domain' => 'quiet.example'])->assertSessionHasNoErrors();
+
+    $inProgress->release();
+
+    expect(DnsZone::where('domain', 'shop.busy.example')->exists())->toBeFalse()
+        ->and(DnsZone::where('domain', 'quiet.example')->exists())->toBeTrue();
 });
