@@ -178,10 +178,13 @@ func mergeNestedStream(tw *tar.Writer, nested io.Reader, prefix string) error {
 	}
 }
 
+// addDirToTar adds everything under root, named prefix/<relative path>. A name below root the walk
+// cannot read (a tree a tenant made deeper than PATH_MAX, a name gone by now) is left out, not an
+// error: one such name failed every whole-node backup (scan F50). root itself must be readable.
 func addDirToTar(tw *tar.Writer, root, prefix string) error {
 	return filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
-			return err
+			return skipUnreadable(root, path, err)
 		}
 
 		rel, err := filepath.Rel(root, path)
@@ -215,6 +218,16 @@ func addDirToTar(tw *tar.Writer, root, prefix string) error {
 
 		return addWalkedRegular(tw, name, path)
 	})
+}
+
+// skipUnreadable is what a whole-node walk does with an error at path: below root the name is left
+// out (with its subtree), at root the walk fails.
+func skipUnreadable(root, path string, err error) error {
+	if path == root {
+		return err
+	}
+
+	return nil
 }
 
 // addWalkedRegular adds one file the walk found. A state root can hold folders a tenant owns (cron's

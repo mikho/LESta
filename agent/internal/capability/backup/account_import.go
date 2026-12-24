@@ -239,7 +239,7 @@ func validateImport(ctx context.Context, r io.Reader, username string) (archiveR
 	}
 
 	// Reading to the end verifies the gzip checksum.
-	if _, err := io.Copy(io.Discard, gz); err != nil {
+	if err := drainTrailer(gz); err != nil {
 		return report, fmt.Errorf("the archive is damaged: %w", err)
 	}
 

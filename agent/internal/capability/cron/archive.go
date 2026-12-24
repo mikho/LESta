@@ -46,8 +46,15 @@ func archiveDirectory(root string, w io.Writer) error {
 	tw := tar.NewWriter(gz)
 
 	walkErr := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		// A name below root the walk cannot read is left out, not an error: a tenant can make
+		// its executions folder deeper than PATH_MAX, which failed every whole-node backup
+		// (scan F50). root itself must be readable.
 		if err != nil {
-			return err
+			if path == root {
+				return err
+			}
+
+			return nil
 		}
 
 		rel, err := filepath.Rel(root, path)
