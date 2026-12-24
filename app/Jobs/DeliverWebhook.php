@@ -92,6 +92,7 @@ class DeliverWebhook implements ShouldQueue
 
         $host = (string) parse_url($url, PHP_URL_HOST);
         $port = (int) (parse_url($url, PHP_URL_PORT) ?? 443);
+        $pinned = str_contains($address, ':') ? '['.$address.']' : $address;
         $body = (string) json_encode($delivery->payload, JSON_UNESCAPED_SLASHES);
         $timestamp = time();
 
@@ -104,7 +105,12 @@ class DeliverWebhook implements ShouldQueue
             ])
                 ->withOptions([
                     'allow_redirects' => false,
-                    'curl' => [CURLOPT_RESOLVE => [trim($host, '[]').':'.$port.':'.(str_contains($address, ':') ? '['.$address.']' : $address)]],
+                    // CONNECT_TO sends the connection to the checked address whatever host name
+                    // libcurl ends up with; RESOLVE pins the name itself as well.
+                    'curl' => [
+                        CURLOPT_RESOLVE => [trim($host, '[]').':'.$port.':'.$pinned],
+                        CURLOPT_CONNECT_TO => ['::'.$pinned.':'.$port],
+                    ],
                 ])
                 ->connectTimeout(3)
                 ->timeout(self::TIMEOUT_SECONDS)
