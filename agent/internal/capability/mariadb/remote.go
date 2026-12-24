@@ -10,7 +10,6 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/mikho/LESta/agent/internal/atomicfile"
 	"github.com/mikho/LESta/agent/internal/capability/fragment"
@@ -326,12 +325,7 @@ func bindConf(remote bool) string {
 // syncBind rewrites Config.BindConfPath for remote and, when it changed,
 // restarts the tenant instance and waits until it answers again. The
 // restart drops every open tenant connection, so it only happens when the
-// first remote host arrives or the last one goes, and the last one going
-// closes the instance only Config.BindCloseAfter after the file last
-// changed: a tenant adding and removing a remote host in a loop restarted
-// the instance every other database on the node uses each time (scan F25).
-// Until then the instance listens on every address with an empty firewall
-// allow list; a later apply closes it.
+// first remote host arrives or the last one goes.
 func (c *MariaDBCapability) syncBind(ctx context.Context, remote bool) error {
 	if c.cfg.BindConfPath == "" {
 		return nil
@@ -340,10 +334,6 @@ func (c *MariaDBCapability) syncBind(ctx context.Context, remote bool) error {
 	content := []byte(bindConf(remote))
 	if current, err := os.ReadFile(c.cfg.BindConfPath); err == nil && bytes.Equal(current, content) {
 		return nil
-	} else if err == nil && !remote && bytes.Equal(current, []byte(bindConf(true))) {
-		if info, err := os.Stat(c.cfg.BindConfPath); err == nil && time.Since(info.ModTime()) < c.cfg.bindCloseAfter() {
-			return nil
-		}
 	}
 
 	// World-readable: every MariaDB client on the node reads it through

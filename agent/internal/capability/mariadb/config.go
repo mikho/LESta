@@ -4,7 +4,6 @@ import (
 	"context"
 	"os/exec"
 	"strconv"
-	"time"
 )
 
 // Config parameterizes MariaDBCapability by connection details and root
@@ -88,24 +87,6 @@ type Config struct {
 	// changed. Empty means systemctl restart mariadb@tenant.service; tests
 	// use a stand-in.
 	RestartCommand []string
-	// BindCloseAfter is how long the instance keeps listening on every
-	// address after BindConfPath last changed, once no account has a remote
-	// host any more (the firewall then lets nobody in). Zero means
-	// defaultBindCloseAfter; tests set it shorter.
-	BindCloseAfter time.Duration
-}
-
-// defaultBindCloseAfter bounds the restarts a tenant can cause by adding and
-// removing a remote host: the first one opens the instance at once, the next
-// removal closes it only an hour after the last change (scan F25).
-const defaultBindCloseAfter = time.Hour
-
-func (c Config) bindCloseAfter() time.Duration {
-	if c.BindCloseAfter > 0 {
-		return c.BindCloseAfter
-	}
-
-	return defaultBindCloseAfter
 }
 
 func (c Config) mariadbBinary() string {
