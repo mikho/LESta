@@ -557,7 +557,12 @@ ensure_des_key() {
         fail_step "${EXIT_MUTATION_FAILURE}" des_key_generation_failed "${DES_KEY_FILE}" "failed to generate a 24-character des_key from /dev/urandom"
     fi
 
-    (umask 077 && printf '%s\n' "${key}" > "${DES_KEY_FILE}.tmp") \
+    # The pool's group may add names to this folder: a des_key.tmp it left there, a link
+    # included, is removed and the new one created only if nothing took its name since (set -C,
+    # O_EXCL; scan F74). Once root's, the sticky bit keeps the pool from swapping it.
+    rm -f "${DES_KEY_FILE}.tmp" \
+        || fail_step "${EXIT_MUTATION_FAILURE}" cleanup_failed "${DES_KEY_FILE}.tmp" "failed to remove a stale ${DES_KEY_FILE}.tmp"
+    (umask 077 && set -C && printf '%s\n' "${key}" > "${DES_KEY_FILE}.tmp") \
         || fail_step "${EXIT_MUTATION_FAILURE}" write_failed "${DES_KEY_FILE}" "failed to write ${DES_KEY_FILE}.tmp"
     chown root:root "${DES_KEY_FILE}.tmp" \
         || fail_step "${EXIT_MUTATION_FAILURE}" chown_failed "${DES_KEY_FILE}" "failed to chown des_key to root:root"
@@ -628,7 +633,10 @@ extract_roundcube_if_needed() {
     rm -rf "${DEPLOY_PREVIOUS_DIR}" \
         || fail_step "${EXIT_MUTATION_FAILURE}" cleanup_failed "${DEPLOY_PREVIOUS_DIR}" "failed to remove the previous deployment"
 
-    printf '%s\n' "${wanted}" > "${DEPLOYED_VERSION_FILE}.tmp" \
+    # As for des_key.tmp: never written through a name the pool's group made (scan F74).
+    rm -f "${DEPLOYED_VERSION_FILE}.tmp" \
+        || fail_step "${EXIT_MUTATION_FAILURE}" cleanup_failed "${DEPLOYED_VERSION_FILE}.tmp" "failed to remove a stale ${DEPLOYED_VERSION_FILE}.tmp"
+    (set -C && printf '%s\n' "${wanted}" > "${DEPLOYED_VERSION_FILE}.tmp") \
         || fail_step "${EXIT_MUTATION_FAILURE}" write_failed "${DEPLOYED_VERSION_FILE}" "failed to write ${DEPLOYED_VERSION_FILE}.tmp"
     chmod 0644 "${DEPLOYED_VERSION_FILE}.tmp" \
         || fail_step "${EXIT_MUTATION_FAILURE}" chmod_failed "${DEPLOYED_VERSION_FILE}" "failed to chmod deployed-version"
@@ -787,6 +795,38 @@ apply_roundcube_permissions() {
     add_change "${WEBMAIL_CAPABILITY}" ensured "${DEPLOY_DIR}" "ownership root:lesta-webmail (dirs 0750, files 0640); ${DEPLOY_DIR} 0751 and public_html/ world-readable for nginx; temp/ and logs/ owned lesta-webmail 0750"
 }
 
+# ensure_pool_temp_dir: the pool's temp folder, root:lesta-webmail 1770. It once belonged to
+# lesta-webmail, which could then rename it in the sticky state folder and put a link to any
+# folder in its place, and install -d chowned and chmodded the link's target (scan F74). A temp
+# folder that is not root's own directory is moved aside (rename never follows a link) and a new
+# one made with mkdir, which fails rather than follow anything the pool made in between; once
+# root's, the pool cannot replace it.
+ensure_pool_temp_dir() {
+    local temp_dir="${WEBMAIL_STATE_ROOT}/tmp" stale_dir
+
+    if [ -L "${temp_dir}" ] || [ -e "${temp_dir}" ]; then
+        if [ -L "${temp_dir}" ] || [ ! -d "${temp_dir}" ] || [ "$(stat -c %u "${temp_dir}")" != "0" ]; then
+            stale_dir="${WEBMAIL_STATE_ROOT}/tmp.stale.$$"
+            mv -T "${temp_dir}" "${stale_dir}" \
+                || fail_step "${EXIT_MUTATION_FAILURE}" swap_failed "${temp_dir}" "failed to move the pool's old temp folder aside"
+            rm -rf "${stale_dir}" \
+                || fail_step "${EXIT_MUTATION_FAILURE}" cleanup_failed "${stale_dir}" "failed to remove the pool's old temp folder"
+        fi
+    fi
+
+    # Only when nothing is there, or the pool's own was moved aside: mkdir then fails if the pool
+    # made the name again in between, never following what it made.
+    if [ -n "${stale_dir:-}" ] || [ ! -e "${temp_dir}" ]; then
+        mkdir -m 0700 "${temp_dir}" \
+            || fail_step "${EXIT_MUTATION_FAILURE}" mkdir_failed "${temp_dir}" "failed to create ${temp_dir}"
+    fi
+
+    chown root:lesta-webmail "${temp_dir}" \
+        || fail_step "${EXIT_MUTATION_FAILURE}" chown_failed "${temp_dir}" "failed to chown ${temp_dir} to root:lesta-webmail"
+    chmod 1770 "${temp_dir}" \
+        || fail_step "${EXIT_MUTATION_FAILURE}" chmod_failed "${temp_dir}" "failed to chmod ${temp_dir} to 1770"
+}
+
 deploy_roundcube() {
     log_info "deploy_roundcube: deploying Roundcube ${ROUNDCUBE_VERSION} to ${DEPLOY_DIR}"
 
@@ -852,8 +892,7 @@ TMPFILES
     # The pool's own temp folder, never the shared /tmp: a pool runs any script inside its
     # open_basedir for whoever reaches its socket, and every tenant can write to /tmp (audit
     # 2026-12, C-02).
-    install -d -m 0700 -o lesta-webmail -g lesta-webmail "${WEBMAIL_STATE_ROOT}/tmp" \
-        || fail_step "${EXIT_MUTATION_FAILURE}" mkdir_failed "${WEBMAIL_STATE_ROOT}/tmp" "failed to create ${WEBMAIL_STATE_ROOT}/tmp"
+    ensure_pool_temp_dir
 
     cat > "${WEBMAIL_POOL_CONF}.tmp" <<POOLCONF
 ; Managed by LESta's own mail.webmail.v1 capability. Do not edit by hand --

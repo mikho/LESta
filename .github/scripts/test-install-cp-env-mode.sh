@@ -8,7 +8,7 @@ REPO=$(pwd)
 WORK=$(mktemp -d)
 trap 'rm -rf "${WORK}"' EXIT
 
-for fn in restrict_env_mode secure_env_file env_quote set_env_value; do
+for fn in restrict_env_mode secure_env_file env_quote set_env_value refuse_checkout_links; do
     awk -v fn="${fn}" '$0 ~ "^" fn "\\(\\) \\{" {p=1} p{print} p&&/^\}/{exit}' "${REPO}/install-cp.sh" >> "${WORK}/fn.sh"
     grep -q "^${fn}() {" "${WORK}/fn.sh" || { echo "FAIL: ${fn} not found in install-cp.sh" >&2; exit 1; }
 done
@@ -17,6 +17,14 @@ done
 # host it failed while APP_KEY was still empty. main must make the key before it builds.
 order=$(awk '/^main\(\) \{/{p=1} p && /^    (ensure_app_key|build_frontend)$/{printf "%s ", $1}' "${REPO}/install-cp.sh")
 [ "${order}" = "ensure_app_key build_frontend " ] || { echo "FAIL: install-cp.sh must run ensure_app_key before build_frontend (found: ${order})" >&2; exit 1; }
+
+# Run as root, everything root does to .env and storage/ happens while the checkout's top folder is
+# root's (lock_checkout), never while the build user can put a link there (scan F10).
+order=$(awk '/^main\(\) \{/{p=1} p && /^    (lock_checkout|unlock_checkout|configure_env_file|secure_env_file|give_checkout_to_build_user)$/{printf "%s ", $1} p && /^\}/{exit}' "${REPO}/install-cp.sh")
+[ "${order}" = "lock_checkout configure_env_file secure_env_file unlock_checkout give_checkout_to_build_user lock_checkout secure_env_file unlock_checkout " ] || { echo "FAIL: install-cp.sh must lock the checkout around every root step on .env and storage/ (found: ${order})" >&2; exit 1; }
+
+# Composer runs as root for the platform check: never with plugins or scripts from the checkout (scan F34).
+grep -q 'composer --no-plugins --no-scripts --no-interaction check-platform-reqs' "${REPO}/install-cp.sh" || { echo "FAIL: install-cp.sh must run check-platform-reqs with --no-plugins --no-scripts --no-interaction" >&2; exit 1; }
 
 cd "${WORK}"
 mkdir -p storage/logs
@@ -53,4 +61,44 @@ grep -qx 'DB_PASSWORD="it'"'"'s a #secret"' .env || { echo "FAIL: set_env_value 
 set_env_value DB_PASSWORD 'p@ss word$1'
 grep -qx "DB_PASSWORD='p@ss word\$1'" .env || { echo "FAIL: set_env_value did not single-quote the value: $(grep '^DB_PASSWORD=' .env)" >&2; exit 1; }
 
-echo "ok: .env is 0640 and storage/ has no access for others"
+# A .env.tmp link the build user planted is removed, never written through (scan F10).
+: > target
+ln -s "${WORK}/target" .env.tmp
+set_env_value APP_URL "http://example.test"
+[ ! -s target ] || { echo "FAIL: set_env_value wrote through a .env.tmp link" >&2; exit 1; }
+[ ! -e .env.tmp ] || { echo "FAIL: set_env_value left .env.tmp behind" >&2; exit 1; }
+grep -qx 'APP_URL=http://example.test' .env || { echo "FAIL: set_env_value did not write APP_URL" >&2; exit 1; }
+
+# refuse_checkout_links refuses a link at any name root works on, and a .env with a second hard link.
+(refuse_checkout_links) || { echo "FAIL: refuse_checkout_links refused a checkout without links" >&2; exit 1; }
+for planted in .env.tmp storage bootstrap/cache; do
+    mkdir -p bootstrap
+    if [ "${planted}" = "storage" ]; then
+        mv storage storage.real
+    fi
+    ln -s / "${planted}"
+    if (refuse_checkout_links) 2>/dev/null; then
+        echo "FAIL: refuse_checkout_links accepted a link at ${planted}" >&2
+        exit 1
+    fi
+    rm -f "${planted}"
+    if [ "${planted}" = "storage" ]; then
+        mv storage.real storage
+    fi
+done
+mv .env env.real
+ln -s "${WORK}/env.real" .env
+if (refuse_checkout_links) 2>/dev/null; then
+    echo "FAIL: refuse_checkout_links accepted a link at .env" >&2
+    exit 1
+fi
+rm -f .env
+mv env.real .env
+ln .env env.second
+if (refuse_checkout_links) 2>/dev/null; then
+    echo "FAIL: refuse_checkout_links accepted a .env with a second hard link" >&2
+    exit 1
+fi
+rm -f env.second
+
+echo "ok: .env is 0640, storage/ has no access for others, and no link in the checkout is followed"

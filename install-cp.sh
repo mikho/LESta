@@ -46,6 +46,8 @@ ENV_FILE=".env"
 BUILD_USER=""
 BUILD_HOME=""
 BUILD_CACHE_DIR=""
+CHECKOUT_LOCKED_OWNER=""
+CHECKOUT_LOCKED_MODE=""
 
 usage() {
     cat <<USAGE >&2
@@ -141,11 +143,13 @@ require_command() {
 # locked requirements (extensions included), and Composer deliberately
 # ignores config.platform for it, so a platform override can't mask a real
 # mismatch. Composer 2.x supports --lock; Composer 1.x does not, and fails this
-# check too, which is the right outcome.
+# check too, which is the right outcome. It runs before the build user is known, so as root on a
+# rerun: --no-plugins and --no-scripts, so no plugin that composer.json and vendor/ (both the build
+# user's) name is loaded, and --no-interaction, so Composer never asks to go on as root (scan F34).
 require_platform_reqs() {
     [ -f "composer.lock" ] || fail_invocation "composer.lock not found -- this checkout is incomplete"
 
-    if ! composer check-platform-reqs --lock --no-dev >&2; then
+    if ! composer --no-plugins --no-scripts --no-interaction check-platform-reqs --lock --no-dev >&2; then
         printf 'install-cp.sh: this machine does not meet the committed composer.lock requirements (see the failed lines above). Nothing was changed.\n' >&2
         exit "${EXIT_UNSUPPORTED_PLATFORM}"
     fi
@@ -231,7 +235,57 @@ give_checkout_to_build_user() {
 
     if [ -z "${BUILD_HOME}" ]; then
         BUILD_CACHE_DIR=$(runuser -u "${BUILD_USER}" -- mktemp -d) || fail_mutation "failed to make a cache folder for ${BUILD_USER}"
-        trap 'rm -rf "${BUILD_CACHE_DIR:?}"' EXIT
+    fi
+}
+
+# lock_checkout / unlock_checkout (scan F10): the build user owns the checkout, so between runs, or
+# from a process its package scripts left behind, it can put a symbolic link at .env, .env.tmp or
+# storage, and root would then write, chown or chmod the file the link points to. Run as root,
+# everything root does to those names happens between these two: the checkout's top folder belongs
+# to root and no one else may write it, so nobody can add, remove or replace a name in it, and
+# refuse_checkout_links then refuses a link already there. unlock_checkout gives the folder back
+# with its owner and mode; it also runs on exit, so a failed run does not leave it to root.
+lock_checkout() {
+    [ "$(id -u)" = "0" ] || return 0
+
+    CHECKOUT_LOCKED_OWNER=$(stat -c '%u:%g' .) || fail_mutation "failed to read the owner of $(pwd)"
+    CHECKOUT_LOCKED_MODE=$(stat -c '%a' .) || fail_mutation "failed to read the mode of $(pwd)"
+    if ! chown root:root . || ! chmod go-w .; then
+        unlock_checkout
+        fail_mutation "failed to take $(pwd) for root while it writes ${ENV_FILE}"
+    fi
+
+    refuse_checkout_links
+}
+
+unlock_checkout() {
+    [ -n "${CHECKOUT_LOCKED_OWNER}" ] || return 0
+
+    chown "${CHECKOUT_LOCKED_OWNER}" . && chmod "${CHECKOUT_LOCKED_MODE}" . \
+        || printf 'install-cp.sh: warning: could not give %s back to %s (mode %s)\n' "$(pwd)" "${CHECKOUT_LOCKED_OWNER}" "${CHECKOUT_LOCKED_MODE}" >&2
+    CHECKOUT_LOCKED_OWNER=""
+    CHECKOUT_LOCKED_MODE=""
+}
+
+# refuse_checkout_links: every name in the checkout root reads, writes, chowns or chmods must be the
+# file or folder itself, never a symbolic link, and the .env must have no second hard link.
+refuse_checkout_links() {
+    for checkout_path in "${ENV_FILE}" "${ENV_FILE}.tmp" .env.production.example .env.example storage bootstrap bootstrap/cache; do
+        if [ -L "${checkout_path}" ]; then
+            fail_mutation "${checkout_path} is a symbolic link; root does not write through a link in the checkout. Remove it (check who made it: only the build user can) and run again. Nothing more was changed."
+        fi
+    done
+
+    if [ -e "${ENV_FILE}" ]; then
+        [ -f "${ENV_FILE}" ] || fail_mutation "${ENV_FILE} is not a regular file"
+        [ "$(stat -c '%h' "${ENV_FILE}")" = "1" ] || fail_mutation "${ENV_FILE} has another hard link; root does not write a file shared with another name"
+    fi
+}
+
+cleanup() {
+    unlock_checkout
+    if [ -n "${BUILD_CACHE_DIR}" ]; then
+        rm -rf "${BUILD_CACHE_DIR:?}"
     fi
 }
 
@@ -369,7 +423,9 @@ set_env_value() {
     value=$(env_quote "$2") || fail_mutation "the value for ${key} has a line break, or both a single quote and \${, which ${ENV_FILE} cannot hold"
 
     # Written under umask 077 and given the final mode before it replaces the .env, so the secrets
-    # are never world-readable, not even while the script waits at a prompt.
+    # are never world-readable, not even while the script waits at a prompt. A .env.tmp already
+    # there is removed first, a link included, never written through.
+    rm -f "${ENV_FILE}.tmp" || fail_mutation "failed to remove ${ENV_FILE}.tmp"
     (umask 077 && env_key="${key}" env_value="${value}" awk '
         BEGIN { done = 0; k = ENVIRON["env_key"]; v = ENVIRON["env_value"] }
         index($0, k "=") == 1 { print k "=" v; done = 1; next }
@@ -695,14 +751,20 @@ NEXT
 main() {
     parse_args "$@"
     preflight
+    trap cleanup EXIT
+    trap 'exit 130' INT TERM
+    lock_checkout
     configure_env_file
     secure_env_file
+    unlock_checkout
     give_checkout_to_build_user
     install_dependencies
     ensure_app_key
     build_frontend
     run_migrations
+    lock_checkout
     secure_env_file
+    unlock_checkout
     print_next_steps
 }
 
