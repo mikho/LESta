@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use App\Actions\Fortify\ResetUserPassword;
 use App\Actions\Fortify\UniformSignInTime;
+use App\Http\Controllers\Auth\UniformPasswordResetLinkController;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Password as PasswordBroker;
@@ -17,10 +18,13 @@ use Laravel\Fortify\Actions\CanonicalizeUsername;
 use Laravel\Fortify\Actions\EnsureLoginIsNotThrottled;
 use Laravel\Fortify\Actions\PrepareAuthenticatedSession;
 use Laravel\Fortify\Contracts\FailedPasswordResetLinkRequestResponse;
+use Laravel\Fortify\Contracts\FailedPasswordResetResponse as FailedPasswordResetResponseContract;
 use Laravel\Fortify\Contracts\LogoutResponse as LogoutResponseContract;
 use Laravel\Fortify\Contracts\RedirectsIfTwoFactorAuthenticatable;
 use Laravel\Fortify\Features;
 use Laravel\Fortify\Fortify;
+use Laravel\Fortify\Http\Controllers\PasswordResetLinkController;
+use Laravel\Fortify\Http\Responses\FailedPasswordResetResponse;
 use Laravel\Fortify\Http\Responses\LogoutResponse;
 use Laravel\Fortify\Http\Responses\SuccessfulPasswordResetLinkRequestResponse;
 
@@ -36,6 +40,16 @@ class FortifyServiceProvider extends ServiceProvider
         $this->app->bind(
             FailedPasswordResetLinkRequestResponse::class,
             fn () => new SuccessfulPasswordResetLinkRequestResponse(PasswordBroker::RESET_LINK_SENT),
+        );
+        $this->app->bind(PasswordResetLinkController::class, UniformPasswordResetLinkController::class);
+
+        // Setting a new password with an unknown address fails as a wrong token does, not with
+        // "We can't find a user with that email address".
+        $this->app->bind(
+            FailedPasswordResetResponseContract::class,
+            fn ($app, array $parameters) => new FailedPasswordResetResponse(
+                $parameters['status'] === PasswordBroker::INVALID_USER ? PasswordBroker::INVALID_TOKEN : $parameters['status'],
+            ),
         );
 
         // Signing out clears the encrypted page history (config/inertia.php), so going back

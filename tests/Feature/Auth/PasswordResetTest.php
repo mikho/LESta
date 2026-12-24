@@ -1,6 +1,7 @@
 <?php
 
 use App\Actions\Fortify\ResetUserPassword;
+use App\Http\Controllers\Auth\UniformPasswordResetLinkController;
 use App\Models\ApiToken;
 use App\Models\User;
 use Illuminate\Auth\Notifications\ResetPassword;
@@ -88,6 +89,32 @@ test('password cannot be reset with invalid token', function () {
     ]);
 
     $response->assertSessionHasErrors('email');
+});
+
+test('a new password for an unknown address fails as a wrong token does (scan F12)', function () {
+    $user = User::factory()->create();
+    $attempt = fn (string $email) => $this->postJson(route('password.update'), [
+        'token' => 'invalid-token',
+        'email' => $email,
+        'password' => 'newpassword123',
+        'password_confirmation' => 'newpassword123',
+    ])->assertUnprocessable()->json('errors.email');
+
+    expect($attempt('nobody@example.com'))->toBe($attempt($user->email));
+});
+
+test('the forgot-password form answers no sooner for an unknown address than for a known one (scan F38)', function () {
+    Notification::fake();
+    $user = User::factory()->create();
+
+    $started = hrtime(true);
+    $this->post(route('password.email'), ['email' => 'nobody@example.com'])->assertRedirect();
+    $unknownMicroseconds = (hrtime(true) - $started) / 1000;
+
+    $this->post(route('password.email'), ['email' => $user->email])->assertRedirect();
+
+    expect($unknownMicroseconds)->toBeGreaterThanOrEqual(UniformPasswordResetLinkController::MINIMUM_MICROSECONDS);
+    Notification::assertSentTo($user, ResetPassword::class);
 });
 
 test('requesting a reset link is rate limited', function () {
