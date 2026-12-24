@@ -1,5 +1,9 @@
 <?php
 
+use App\Actions\Domains\DeleteWebDomain;
+use App\Actions\Domains\SuspendWebDomain;
+use App\Enums\ProvisioningVerb;
+use App\Models\AccountIpRule;
 use App\Models\AccountNodeIdentity;
 use App\Models\AuditEvent;
 use App\Models\Membership;
@@ -9,6 +13,8 @@ use App\Models\ProvisioningOperation;
 use App\Models\WebDomain;
 use App\Models\WebDomainProtectedDir;
 use App\Models\WebDomainProtectedDirUser;
+use App\Models\WebDomainRedirect;
+use Illuminate\Support\Facades\DB;
 
 function domainForProtectedDirs(): array
 {
@@ -144,4 +150,99 @@ test('the edit page lists directories and logins but never a hash', function () 
     $response->assertInertia(fn ($page) => $page->has('protectedDirs', 1)->where('protectedDirs.0.path', '/members')->where('protectedDirs.0.users.0.username', 'alice'));
 
     expect($response->getContent())->not->toContain($user->password_hash);
+});
+
+/**
+ * The SQL of every query the callback runs, in order.
+ *
+ * @return list<string>
+ */
+function queriesDuring(Closure $callback): array
+{
+    $queries = [];
+    DB::listen(function ($query) use (&$queries): void {
+        $queries[] = strtolower($query->sql);
+    });
+
+    $callback();
+
+    return $queries;
+}
+
+/**
+ * The position of the first query that contains every needle, or null.
+ *
+ * @param  list<string>  $queries
+ * @param  list<string>  $needles
+ */
+function firstQueryWith(array $queries, array $needles): ?int
+{
+    foreach ($queries as $index => $sql) {
+        if (array_all($needles, fn (string $needle): bool => str_contains($sql, $needle))) {
+            return $index;
+        }
+    }
+
+    return null;
+}
+
+test('the directory limit is counted under a lock on the domain, so parallel requests cannot pass it together', function () {
+    [$webDomain, $owner] = domainForProtectedDirs();
+
+    $queries = queriesDuring(fn () => $this->actingAs($owner)
+        ->post(route('domains.protected-dirs.store', $webDomain), ['path' => '/members', 'realm' => 'Members', 'username' => 'alice', 'password' => 'a-good-long-password'])
+        ->assertSessionHasNoErrors());
+
+    $lock = firstQueryWith($queries, ['from `web_domains`', 'for update']);
+    $count = firstQueryWith($queries, ['count(*)', 'from `web_domain_protected_dirs`']);
+
+    expect($lock)->not->toBeNull()
+        ->and($count)->not->toBeNull()
+        ->and($lock)->toBeLessThan($count);
+});
+
+test('the login limit and the last-login rule are checked under a lock on the directory', function () {
+    [$webDomain, $owner] = domainForProtectedDirs();
+    $directory = WebDomainProtectedDir::factory()->for($webDomain)->create();
+    $alice = WebDomainProtectedDirUser::factory()->for($directory, 'directory')->create(['username' => 'alice']);
+
+    $adding = queriesDuring(fn () => $this->actingAs($owner)
+        ->post(route('domains.protected-dirs.users.store', [$webDomain, $directory]), ['username' => 'bob', 'password' => 'another-long-password'])
+        ->assertSessionHasNoErrors());
+
+    $removing = queriesDuring(fn () => $this->actingAs($owner)
+        ->delete(route('domains.protected-dirs.users.destroy', [$webDomain, $directory, $alice]))
+        ->assertSessionHasNoErrors());
+
+    foreach ([$adding, $removing] as $queries) {
+        $lock = firstQueryWith($queries, ['from `web_domain_protected_dirs`', 'for update']);
+        $count = firstQueryWith($queries, ['count(*)', 'from `web_domain_protected_dir_users`']);
+
+        expect($lock)->not->toBeNull()
+            ->and($count)->not->toBeNull()
+            ->and($lock)->toBeLessThan($count);
+    }
+});
+
+test('suspending and deleting a domain send none of its tenant-built lists, so an invalid or oversized list cannot block them', function () {
+    [$webDomain, $owner] = domainForProtectedDirs();
+    $directory = WebDomainProtectedDir::factory()->for($webDomain)->create();
+    WebDomainProtectedDirUser::factory()->count(WebDomainProtectedDir::MAX_USERS + 1)->for($directory, 'directory')->create();
+    WebDomainRedirect::factory()->for($webDomain)->create();
+    AccountIpRule::factory()->for($webDomain->account)->create();
+    $webDomain->update(['hotlink_allowed_hosts' => ['cdn.example.com'], 'waf_excluded_rules' => [920350]]);
+
+    app(SuspendWebDomain::class)->handle($owner, $webDomain->fresh());
+    app(DeleteWebDomain::class)->handle($owner, $webDomain->fresh());
+
+    foreach ([ProvisioningVerb::Suspend, ProvisioningVerb::Delete] as $verb) {
+        $payload = ProvisioningOperation::where('capability', 'web.nginx.v1')->where('operation', $verb)->sole()->payload;
+
+        expect($payload['protected_dirs'])->toBe([])
+            ->and($payload['redirects'])->toBe([])
+            ->and($payload['ip_rules'])->toBe([])
+            ->and($payload['hotlink_allowed_hosts'])->toBe([])
+            ->and($payload['waf_excluded_rules'])->toBe([])
+            ->and($payload['domain'])->toBe($webDomain->domain);
+    }
 });

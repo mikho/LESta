@@ -33,7 +33,7 @@ class DeleteWebDomain
                     $webDomain,
                     $capability,
                     ProvisioningVerb::Delete,
-                    $webDomain->toProvisioningPayload($capability),
+                    $webDomain->toProvisioningPayload($capability, forDelete: true),
                     $correlationId,
                     $webDomain->desired_state_version,
                 );
