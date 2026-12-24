@@ -300,6 +300,10 @@ func (s *Server) challenge(req Request, uid uint32) Response {
 			return s.refused(refusal, uid)
 		}
 
+		if refusal := s.Signer.CheckHeldKeys(*action); refusal != nil {
+			return s.refused(refusal, uid)
+		}
+
 		if !catalog.NeedsConfirmation(action.Capability, action.Operation, action.Payload) {
 			return s.refused(&Refusal{Code: "not_needed", Reason: "this operation needs no confirmation"}, uid)
 		}

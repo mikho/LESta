@@ -197,12 +197,50 @@ func Check(req Request) *Refusal {
 	return nil
 }
 
+// operationKeysCapability is the capability that replaces the operation keys a node pins.
+const operationKeysCapability = "node.operation-keys.v1"
+
+// CheckHeldKeys refuses a node.operation-keys.v1 request that lists a key this signer does not hold
+// (staged ones count). A node pins every key such an operation lists, so a list with a key of the
+// panel's own would let a compromised panel sign for nodes without the signer after one passkey
+// confirmation (scan F28). Other requests pass.
+func (s *Signer) CheckHeldKeys(req Request) *Refusal {
+	if req.Capability != operationKeysCapability {
+		return nil
+	}
+
+	var listed struct {
+		Keys []PublicKey `json:"keys"`
+	}
+
+	if err := json.Unmarshal(req.Payload, &listed); err != nil {
+		return refuse("invalid_payload", "the keys do not decode: %v", err)
+	}
+
+	held := map[int]string{}
+	for _, key := range s.PublicKeys() {
+		held[key.KeyID] = key.PublicKey
+	}
+
+	for _, key := range listed.Keys {
+		if public, ok := held[key.KeyID]; !ok || public != key.PublicKey {
+			return refuse("invalid_payload", "key %d is not one this signer holds", key.KeyID)
+		}
+	}
+
+	return nil
+}
+
 // Sign checks req and signs the envelope it describes. Whether it needs a passkey's confirmation
 // is decided by the caller (Server).
 func (s *Signer) Sign(req Request) (protocol.SignedOperation, protocol.OperationEnvelope, *Refusal) {
 	var none protocol.OperationEnvelope
 
 	if refusal := Check(req); refusal != nil {
+		return protocol.SignedOperation{}, none, refusal
+	}
+
+	if refusal := s.CheckHeldKeys(req); refusal != nil {
 		return protocol.SignedOperation{}, none, refusal
 	}
 

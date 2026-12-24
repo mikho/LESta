@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"strings"
@@ -114,6 +116,48 @@ func TestSignNeverUsesAStagedKey(t *testing.T) {
 
 	if published := s.PublicKeys(); len(published) != 2 || published[1].KeyID != 3 {
 		t.Fatalf("published %+v, want the staged key too", published)
+	}
+}
+
+// Scan F28: a node pins every key a node.operation-keys.v1 operation lists, so the signer must not
+// sign a list holding a key it does not hold.
+func TestSignRefusesAnOperationKeysListWithAKeyItDoesNotHold(t *testing.T) {
+	staged := key(3)
+	staged.Staged = true
+
+	s := &Signer{Keys: []Key{key(1), key(2), staged}, Now: func() time.Time { return now }}
+
+	listOf := func(keys ...Key) json.RawMessage {
+		entries := make([]string, 0, len(keys))
+		for _, k := range keys {
+			entries = append(entries, fmt.Sprintf(`{"key_id":%d,"public_key":"%s"}`, k.ID, hex.EncodeToString(k.Private.Public().(ed25519.PublicKey))))
+		}
+
+		return json.RawMessage(`{"keys":[` + strings.Join(entries, ",") + `]}`)
+	}
+
+	req := request()
+	req.Capability = "node.operation-keys.v1"
+
+	req.Payload = listOf(key(2), staged)
+	if _, _, refusal := s.Sign(req); refusal != nil {
+		t.Fatalf("a list of the signer's own keys was refused: %v", refusal)
+	}
+
+	stranger := key(9)
+	foreign := key(7)
+	foreign.ID = 2
+
+	for name, list := range map[string]json.RawMessage{
+		"a key it does not hold":      listOf(key(2), stranger),
+		"another key under a held ID": listOf(key(1), foreign),
+	} {
+		t.Run(name, func(t *testing.T) {
+			req.Payload = list
+			if _, _, refusal := s.Sign(req); refusal == nil || refusal.Code != "invalid_payload" {
+				t.Fatalf("got %v, want invalid_payload", refusal)
+			}
+		})
 	}
 }
 

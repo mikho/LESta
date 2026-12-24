@@ -1,8 +1,10 @@
 // Package operationkeys implements node.operation-keys.v1: replacing the operation keys the node
 // pins (protocol.OperationKeysPath) with a complete new list, which is how the operation signing key
 // is rotated. The operation is itself signed, so only a key the node already trusts can change the
-// list, and the new list must keep that key: a rotation can never pin keys the signer does not hold.
-// A key ID keeps its key for good; a list that binds a pinned ID to another key is refused.
+// list, and the new list must keep that key. lesta-signer signs it only when every key listed is
+// one it holds (signer.CheckHeldKeys), so a rotation cannot pin a key of the panel's own; the node
+// cannot check that itself. A key ID keeps its key for good; a list that binds a pinned ID to
+// another key is refused.
 //
 // A node whose signing key was stolen is rekeyed over ssh instead (install.sh
 // --rekey-operation-keys), because the thief can sign this operation too. It runs in the
