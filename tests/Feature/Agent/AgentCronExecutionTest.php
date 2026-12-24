@@ -142,3 +142,37 @@ test('an execution from another account\'s folder is skipped', function () {
 
     expect(CronJobExecution::query()->where('cron_job_id', $cronJob->id)->pluck('output')->all())->toBe(['hello world']);
 });
+
+test('an invalid entry is skipped and the rest of the batch is stored', function (array $overrides) {
+    $node = Node::factory()->create();
+    $credential = $node->completeEnrollment('1', '1.0.0');
+    $cronJob = CronJob::factory()->for($node)->create();
+
+    $bad = array_merge(executionEntry($cronJob, ['output' => 'bad']), $overrides);
+    $genuine = executionEntry($cronJob, ['started_at' => now()->subMinutes(2)->toIso8601String()]);
+
+    $this->withHeader('Authorization', 'Bearer '.$credential)
+        ->postJson('/agent/v1/cron-executions', cronExecutionsPayload([$bad, $genuine]))
+        ->assertOk()
+        ->assertJson(['accepted' => 1]);
+
+    expect(CronJobExecution::query()->where('cron_job_id', $cronJob->id)->pluck('output')->all())->toBe(['hello world']);
+})->with([
+    'a file name that is not a uuid' => [['resource_id' => 'x']],
+    'no start time' => [['started_at' => '']],
+    'a start time that is no date' => [['started_at' => 'yesterday-ish']],
+    'a start time past the column range' => [['started_at' => '2100-01-01T00:00:00Z']],
+    'an exit code past the column range' => [['exit_code' => 2147483648]],
+    'an output that is no string' => [['output' => ['nested']]],
+]);
+
+test('an entry that is not an object is skipped', function () {
+    $node = Node::factory()->create();
+    $credential = $node->completeEnrollment('1', '1.0.0');
+    $cronJob = CronJob::factory()->for($node)->create();
+
+    $this->withHeader('Authorization', 'Bearer '.$credential)
+        ->postJson('/agent/v1/cron-executions', cronExecutionsPayload(['junk', executionEntry($cronJob)]))
+        ->assertOk()
+        ->assertJson(['accepted' => 1]);
+});
