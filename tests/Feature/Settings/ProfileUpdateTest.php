@@ -1,8 +1,10 @@
 <?php
 
+use App\Contracts\OperationSigner;
 use App\Models\Membership;
 use App\Models\User;
 use App\Notifications\ConfirmEmailChangeNotification;
+use App\Support\Base64Url;
 use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\URL;
@@ -177,6 +179,36 @@ test('the only owner of an account cannot delete their login', function () {
         ->assertSessionHasErrors('deletion');
 
     expect($owner->fresh())->not->toBeNull();
+});
+
+test('a login whose passkey the operation signer still accepts cannot be deleted (scan F36)', function () {
+    $user = User::factory()->create();
+    $passkey = $user->passkeys()->create([
+        'name' => 'Laptop',
+        'credential_id' => Base64Url::encode(random_bytes(16)),
+        'credential' => ['credentialPublicKey' => Base64Url::encode('key')],
+    ]);
+    $signer = app(OperationSigner::class);
+    $signer->listPasskey($passkey->credential_id);
+
+    $this->actingAs($user)
+        ->from(route('profile.edit'))
+        ->delete(route('profile.destroy'), ['password' => 'password'])
+        ->assertSessionHasErrors('deletion');
+    expect($user->fresh())->not->toBeNull();
+
+    $signer->unavailable = true;
+    $this->actingAs($user)
+        ->from(route('profile.edit'))
+        ->delete(route('profile.destroy'), ['password' => 'password'])
+        ->assertSessionHasErrors('deletion');
+
+    $signer->unavailable = false;
+    $signer->passkeys = [];
+    $this->actingAs($user)
+        ->delete(route('profile.destroy'), ['password' => 'password'])
+        ->assertSessionHasNoErrors();
+    expect($user->fresh())->toBeNull();
 });
 
 test('an owner can delete their login when the account has another owner', function () {
