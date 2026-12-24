@@ -184,7 +184,6 @@ func TestTheApplierSignsItsRefusalOfAnAuthenticOperation(t *testing.T) {
 		reason string
 	}{
 		"another node":    {signedFor(t, "5f2c0a8e-1b3d-4c5e-8f60-718293a4b5c6", "web.nginx.v1", `{"ok":true}`), "wrong_node"},
-		"not hosted":      {signedFor(t, thisNode, "dns.bind9.v1", `{"ok":true}`), "invalid_payload"},
 		"invalid payload": {signedFor(t, thisNode, "web.nginx.v1", `{"bad":true}`), "invalid_payload"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -202,6 +201,16 @@ func TestTheApplierSignsItsRefusalOfAnAuthenticOperation(t *testing.T) {
 				t.Fatalf("addressed to node %s operation %s", result.NodeID, result.OperationID)
 			}
 		})
+	}
+}
+
+// Scan F63: each instance keeps its own replay record, so a signed rejection from an instance that
+// does not host the capability could stand for an operation the hosting instance then ran.
+func TestAnOperationThisInstanceDoesNotHostGetsNoSignedRejection(t *testing.T) {
+	remote := verifyingServer(t, pinned)
+
+	if _, err := remote.ApplySigned(context.Background(), signedFor(t, thisNode, "dns.bind9.v1", `{"ok":true}`)); err == nil || !strings.Contains(err.Error(), applier.ReasonNotHosted) {
+		t.Fatalf("got %v, want an unsigned not_hosted refusal", err)
 	}
 }
 

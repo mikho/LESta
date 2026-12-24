@@ -9,6 +9,9 @@ import (
 	"github.com/mikho/LESta/agent/internal/replay"
 )
 
+// ReasonNotHosted is the refusal of an operation for a capability this instance does not host.
+const ReasonNotHosted = "not_hosted"
+
 // Verifier checks a signed operation before an applier instance runs it: the signature with the
 // node's pinned keys, the node, the time, that it was never run before, that this instance hosts
 // its capability and that its payload passes the capability's own check.
@@ -59,6 +62,12 @@ func (v *Verifier) Verify(signed protocol.SignedOperation, hosted map[string]boo
 		return op, &protocol.VerifyError{Reason: "malformed", Message: err.Error()}
 	}
 
+	// Checked before the replay record: another instance may host it and run it, so this refusal
+	// is answered unsigned (see Server.serveSigned, scan F63).
+	if !hosted[op.Capability] {
+		return op, &protocol.VerifyError{Reason: ReasonNotHosted, Message: "capability " + op.Capability + " is not applied by this applier"}
+	}
+
 	if err := v.Replay.Admit(op.OperationID, *op.ExpiresAt, now); err != nil {
 		reason := "replayed"
 		if errors.Is(err, replay.ErrFull) {
@@ -70,10 +79,6 @@ func (v *Verifier) Verify(signed protocol.SignedOperation, hosted map[string]boo
 		}
 
 		return op, &protocol.VerifyError{Reason: reason, Message: err.Error()}
-	}
-
-	if !hosted[op.Capability] {
-		return op, &protocol.VerifyError{Reason: "invalid_payload", Message: "capability " + op.Capability + " is not applied by this applier"}
 	}
 
 	if err := v.Validate(op.Capability, op.Operation, op.ResourceID, op.Payload); err != nil {
