@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Models\WebDomain;
 use Carbon\CarbonImmutable;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Foundation\Events\DiagnosingHealth;
@@ -184,6 +185,34 @@ class AppServiceProvider extends ServiceProvider
             }
 
             return Limit::perMinute(240)->by('panel-writes:'.$request->user()->id);
+        });
+
+        // A node's operation results, counted apart from its heartbeat ('agent' above). The fast
+        // lane hands out at most ten operations every two seconds and posts each result on its own,
+        // so this is above what it can send (scan F42).
+        RateLimiter::for('agent-results', function (Request $request) {
+            return Limit::perMinute(600)->by($request->bearerToken() ?? $request->ip());
+        });
+
+        // What one account's file manager and log viewer may ask of its node: each request becomes a
+        // fast-lane operation whose result (up to a 4 MB file) the node posts and the panel keeps
+        // for a while. Counted per account, whoever of its members asks, and per user across their
+        // accounts (scan F14, F41, F42). The domain is still a uuid here: route bindings run after
+        // the throttle.
+        RateLimiter::for('file-manager', function (Request $request) {
+            if ($request->user() === null || $request->isMethodSafe()) {
+                return Limit::none();
+            }
+
+            $webDomain = $request->route('webDomain');
+            $accountId = $webDomain instanceof WebDomain
+                ? $webDomain->account_id
+                : WebDomain::query()->where('uuid', (string) $webDomain)->value('account_id');
+
+            return [
+                Limit::perMinute(60)->by('file-manager:account:'.$accountId),
+                Limit::perMinute(240)->by('file-manager:user:'.$request->user()->id),
+            ];
         });
 
         RateLimiter::for('agent-enroll', function (Request $request) {

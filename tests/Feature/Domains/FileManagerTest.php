@@ -263,3 +263,23 @@ test('a path the node would refuse is refused on the form, and nothing is sent',
     'an absolute path' => '/etc/passwd',
     'a null byte' => "index.php\0.txt",
 ]);
+
+test('an account that used up its file manager requests is refused, and another account is not', function () {
+    $node = Node::factory()->create();
+    $webDomain = WebDomain::factory()->for($node)->create();
+    AccountNodeIdentity::factory()->for($webDomain->account)->for($node)->create(['system_username' => 'lesta-t'.$webDomain->account_id]);
+    $owner = Membership::factory()->for($webDomain->account)->owner()->create()->user;
+    $otherOwner = Membership::factory()->for($webDomain->account)->owner()->create()->user;
+    $otherDomain = WebDomain::factory()->for($node)->create();
+    AccountNodeIdentity::factory()->for($otherDomain->account)->for($node)->create(['system_username' => 'lesta-t'.$otherDomain->account_id]);
+    $outsideOwner = Membership::factory()->for($otherDomain->account)->owner()->create()->user;
+
+    foreach (range(1, 60) as $ignored) {
+        $this->actingAs($owner)->postJson(route('domains.files.observe', $webDomain), ['path' => ''])->assertStatus(202);
+    }
+
+    // The account's budget is spent, whichever of its owners asks.
+    $this->actingAs($otherOwner)->postJson(route('domains.files.observe', $webDomain), ['path' => ''])->assertTooManyRequests();
+    $this->actingAs($otherOwner)->postJson(route('domains.logs.observe', $webDomain), ['kind' => ObserveWebLog::KINDS[0], 'mode' => 'tail'])->assertTooManyRequests();
+    $this->actingAs($outsideOwner)->postJson(route('domains.files.observe', $otherDomain), ['path' => ''])->assertStatus(202);
+});

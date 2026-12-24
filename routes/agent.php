@@ -19,6 +19,12 @@ Route::prefix('agent/v1')->middleware('throttle:agent-enroll')->group(function (
 Route::prefix('agent/v1')->middleware([AuthenticateNodeCredential::class, 'throttle:agent'])->group(function () {
     Route::post('heartbeat', [AgentHeartbeatController::class, 'store']);
     Route::post('cron-executions', [AgentCronExecutionController::class, 'store']);
+});
+
+// Results have a bucket of their own: the fast lane posts each file-manager result on its own, as
+// many as a tenant asks for, and sharing the heartbeat's bucket let one tenant's file manager starve
+// the node's heartbeat (scan F42).
+Route::prefix('agent/v1')->middleware([AuthenticateNodeCredential::class, 'throttle:agent-results'])->group(function () {
     Route::post('operation-results', [AgentOperationResultController::class, 'store']);
 });
 
@@ -26,7 +32,7 @@ Route::prefix('agent/v1')->middleware([AuthenticateNodeCredential::class, 'throt
 // comment for why): a separate, much tighter rate limit than the general 'agent' bucket, since
 // this is polled every 1-2 seconds, not once a minute. Results still land on the exact same
 // capability-agnostic agent/v1/operation-results endpoint above -- no separate results route or
-// controller needed for this lane.
+// controller needed for this lane, though they are counted in a bucket of their own.
 Route::prefix('agent/v1')->middleware([AuthenticateNodeCredential::class, 'throttle:agent-files'])->group(function () {
     Route::post('file-operations/poll', [AgentFileOperationController::class, 'poll']);
 });

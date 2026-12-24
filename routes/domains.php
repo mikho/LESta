@@ -18,7 +18,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('domains/{webDomain}/redirects', [WebDomainRedirectController::class, 'store'])->name('domains.redirects.store');
     Route::delete('domains/{webDomain}/redirects/{redirect}', [WebDomainRedirectController::class, 'destroy'])->name('domains.redirects.destroy');
     Route::get('domains/{webDomain}/logs', [WebLogController::class, 'index'])->name('domains.logs.index');
-    Route::post('domains/{webDomain}/logs/observe', [WebLogController::class, 'observe'])->name('domains.logs.observe');
+    Route::post('domains/{webDomain}/logs/observe', [WebLogController::class, 'observe'])->middleware('throttle:file-manager')->name('domains.logs.observe');
     Route::get('domains/{webDomain}/logs/download/{operation}', [WebLogController::class, 'download'])->name('domains.logs.download');
     Route::post('domains/{webDomain}/protected-dirs', [WebDomainProtectedDirController::class, 'store'])->name('domains.protected-dirs.store');
     Route::delete('domains/{webDomain}/protected-dirs/{directory}', [WebDomainProtectedDirController::class, 'destroy'])->name('domains.protected-dirs.destroy');
@@ -33,9 +33,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // operation here is dispatched then completed asynchronously (see
     // App\Actions\Files\* and files.manager.v1's own dedicated fast lane).
     Route::get('domains/{webDomain}/files', [FileManagerController::class, 'index'])->name('domains.files.index');
-    Route::post('domains/{webDomain}/files/observe', [FileManagerController::class, 'observe'])->name('domains.files.observe');
-    Route::post('domains/{webDomain}/files', [FileManagerController::class, 'store'])->name('domains.files.store');
-    Route::put('domains/{webDomain}/files', [FileManagerController::class, 'update'])->name('domains.files.update');
-    Route::delete('domains/{webDomain}/files', [FileManagerController::class, 'destroy'])->name('domains.files.destroy');
+    Route::post('domains/{webDomain}/files/observe', [FileManagerController::class, 'observe'])->middleware('throttle:file-manager')->name('domains.files.observe');
+    Route::post('domains/{webDomain}/files', [FileManagerController::class, 'store'])->middleware('throttle:file-manager')->name('domains.files.store');
+    Route::put('domains/{webDomain}/files', [FileManagerController::class, 'update'])->middleware('throttle:file-manager')->name('domains.files.update');
+    Route::delete('domains/{webDomain}/files', [FileManagerController::class, 'destroy'])->middleware('throttle:file-manager')->name('domains.files.destroy');
     Route::get('domains/{webDomain}/files/operations/{operation}', [FileManagerController::class, 'operationStatus'])->name('domains.files.operation-status');
 });
