@@ -29,9 +29,10 @@ class StartImpersonation
             'impersonator_id' => $admin->id,
             'impersonated_membership_id' => $membership->id,
             'impersonation_started_at' => now()->getTimestamp(),
-            // What the administrator's password was: StopImpersonation seats them again only if it
-            // still is, so a session parked in an impersonation does not outlive a password change.
-            'impersonator_password_mark' => hash('sha256', (string) $admin->password),
+            // What the administrator's login was: StopImpersonation seats them again only if it still
+            // is, so a session parked in an impersonation does not outlive a password change or
+            // "sign out everywhere else" (LimitsImpersonation checks it on every request).
+            'impersonator_mark' => StopImpersonation::markFor($admin),
         ]);
         Auth::loginUsingId($membership->user_id);
         request()->session()->regenerate();
