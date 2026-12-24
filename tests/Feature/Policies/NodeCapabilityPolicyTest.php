@@ -1,5 +1,7 @@
 <?php
 
+use App\Actions\Nodes\SuspendNodeCapability;
+use App\Enums\SuspensionSource;
 use App\Models\Membership;
 use App\Models\Node;
 use App\Models\NodeAdminGrant;
@@ -45,4 +47,25 @@ test('a stranger with no permission and no grant cannot touch any node capabilit
         ->and(Gate::forUser($stranger)->allows('suspend', $capability))->toBeFalse()
         ->and(Gate::forUser($stranger)->allows('unsuspend', $capability))->toBeFalse()
         ->and(Gate::forUser($stranger)->allows('updateStatus', $capability))->toBeFalse();
+});
+
+test('a delegated node admin lifts only a capability suspension a grant holder imposed, never the provider\'s or the node\'s cascade', function () {
+    $admin = Membership::factory()->providerAdmin()->create()->user;
+    $node = Node::factory()->create();
+    $delegatedAdmin = NodeAdminGrant::factory()->for($node)->create()->user;
+    $byProvider = NodeCapability::factory()->for($node)->create(['capability' => 'mail.smtp-imap.v1']);
+    $byGrantee = NodeCapability::factory()->for($node)->create(['capability' => 'web.nginx.v1']);
+    $byCascade = NodeCapability::factory()->for($node)->create(['capability' => 'dns.bind9.v1']);
+
+    app(SuspendNodeCapability::class)->handle($admin, $byProvider);
+    app(SuspendNodeCapability::class)->handle($delegatedAdmin, $byGrantee);
+    $byCascade->suspend(SuspensionSource::Cascade);
+
+    expect($byProvider->refresh()->suspension_source)->toBe(SuspensionSource::Provider)
+        ->and($byGrantee->refresh()->suspension_source)->toBe(SuspensionSource::Manual)
+        ->and(Gate::forUser($delegatedAdmin)->allows('unsuspend', $byProvider))->toBeFalse()
+        ->and(Gate::forUser($delegatedAdmin)->allows('unsuspend', $byCascade->refresh()))->toBeFalse()
+        ->and(Gate::forUser($delegatedAdmin)->allows('unsuspend', $byGrantee))->toBeTrue()
+        ->and(Gate::forUser($admin)->allows('unsuspend', $byProvider))->toBeTrue()
+        ->and(Gate::forUser($admin)->allows('unsuspend', $byCascade))->toBeTrue();
 });
