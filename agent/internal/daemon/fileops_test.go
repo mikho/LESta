@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -154,4 +155,69 @@ func TestPollAndDispatchFileOpsNeverStartsARunningOperationTwice(t *testing.T) {
 
 	close(release)
 	<-finished
+}
+
+// TestPollAndDispatchFileOpsRunsAtMostALimitedNumberAtOnce: a poll that hands out more operations
+// than the limit starts only maxConcurrentFileOps of them, and the rest still run once a slot frees.
+func TestPollAndDispatchFileOpsRunsAtMostALimitedNumberAtOnce(t *testing.T) {
+	const handedOut = maxConcurrentFileOps + 6
+
+	var pending []protocol.SignedOperation
+	for i := range handedOut {
+		pending = append(pending, signTestOperation(t, protocol.OperationEnvelope{
+			Capability:     "files.manager.v1",
+			Operation:      protocol.OperationObserve,
+			ResourceID:     "11111111-1111-1111-1111-111111111111",
+			IdempotencyKey: fmt.Sprintf("55555555-5555-5555-5555-%012d", i),
+			CorrelationID:  "33333333-3333-3333-3333-333333333333",
+			Deadline:       time.Now().Add(time.Minute).UTC().Truncate(time.Second),
+		}))
+	}
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/agent/v1/file-operations/poll" {
+			_ = json.NewEncoder(w).Encode(fileOpsPollResponse{PendingOperations: pending})
+
+			return
+		}
+
+		w.Write([]byte(`{"accepted":1}`))
+	}))
+	defer server.Close()
+
+	var running, started atomic.Int32
+	release := make(chan struct{})
+	finished := make(chan struct{}, handedOut)
+
+	cfg := *withSigning(&Config{
+		ControlPlaneURL: server.URL,
+		Dispatch: func(ctx context.Context, signed protocol.SignedOperation, capability string) (protocol.SignedResult, error) {
+			running.Add(1)
+			started.Add(1)
+			<-release
+			running.Add(-1)
+			defer func() { finished <- struct{}{} }()
+
+			return routedDispatch(ctx, signed, capability)
+		},
+	})
+
+	if err := pollAndDispatchFileOps(server.Client(), cfg, "credential"); err != nil {
+		t.Fatal(err)
+	}
+
+	time.Sleep(50 * time.Millisecond)
+	if n := running.Load(); n != maxConcurrentFileOps {
+		t.Fatalf("%d operations run at once, want %d", n, maxConcurrentFileOps)
+	}
+
+	close(release)
+
+	for range handedOut {
+		select {
+		case <-finished:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("only %d of %d operations ran", started.Load(), handedOut)
+		}
+	}
 }

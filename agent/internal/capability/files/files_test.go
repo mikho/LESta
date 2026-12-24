@@ -261,6 +261,30 @@ func TestObserveReadsFileContent(t *testing.T) {
 	}
 }
 
+// TestObserveRefusesAFileOverTheReadLimit: a file larger than the panel can
+// take back is refused before it is read, not read whole into memory.
+func TestObserveRefusesAFileOverTheReadLimit(t *testing.T) {
+	username := "lesta-t1"
+	resourceID := newTestUUID()
+	accountsRoot, docroot := setupDocroot(t, username, resourceID)
+
+	if err := os.WriteFile(filepath.Join(docroot, "big.bin"), make([]byte, 4<<20+1), 0o644); err != nil {
+		t.Fatalf("seeding a file: %v", err)
+	}
+
+	capability := files.New(files.Config{AccountsRoot: accountsRoot})
+
+	result, err := capability.Apply(context.Background(), newOp(protocol.OperationObserve, resourceID, map[string]any{
+		"account_username": username,
+		"path":             "big.bin",
+	}))
+	requireStatus(t, "observe large file", result, err, protocol.StatusRejected)
+
+	if result.Errors[0].Code != "content_too_large" {
+		t.Fatalf("expected code content_too_large, got %q", result.Errors[0].Code)
+	}
+}
+
 func TestObserveRejectsASymlinkEscapingTheDocroot(t *testing.T) {
 	username := "lesta-t1"
 	resourceID := newTestUUID()
