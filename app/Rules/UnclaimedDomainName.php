@@ -8,8 +8,8 @@ use App\Models\MailDomain;
 use App\Models\WebDomain;
 use App\Models\WebDomainAlias;
 use Closure;
-use Illuminate\Contracts\Database\Eloquent\Builder;
 use Illuminate\Contracts\Validation\ValidationRule;
+use Illuminate\Database\Eloquent\Builder;
 
 /**
  * A name no other account has a claim on. Web domains, their aliases, mail domains and DNS zones
@@ -47,7 +47,9 @@ class UnclaimedDomainName implements ValidationRule
             return;
         }
 
-        $heldHere = fn (string $column): Closure => fn (Builder $query) => $query->whereIn($column, $names)->orWhere($column, 'like', '%.'.self::escapeLike($names[0]));
+        $heldHere = fn (string $column): Closure => function (Builder $query) use ($column, $names): void {
+            $query->whereIn($column, $names)->orWhere($column, 'like', '%.'.self::escapeLike($names[0]));
+        };
 
         $claimed = WebDomain::query()->where($heldHere('domain'))->where('account_id', '!=', $accountId)->exists()
             || WebDomainAlias::query()->where($heldHere('alias'))->whereHas('webDomain', fn ($query) => $query->where('account_id', '!=', $accountId))->exists()
