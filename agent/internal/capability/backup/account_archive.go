@@ -155,6 +155,10 @@ func writeAccountArchive(w io.Writer, hexKey string, src archiveSource) (archive
 			return report, fmt.Errorf("reading the dump of %s: %w", db.Name, err)
 		}
 
+		if err := count(partDatabases, info.Size()); err != nil {
+			return report, err
+		}
+
 		f, err := os.Open(db.Path)
 		if err != nil {
 			return report, fmt.Errorf("reading the dump of %s: %w", db.Name, err)
@@ -164,10 +168,6 @@ func writeAccountArchive(w io.Writer, hexKey string, src archiveSource) (archive
 		_ = f.Close()
 
 		if err != nil {
-			return report, err
-		}
-
-		if err := count(partDatabases, info.Size()); err != nil {
 			return report, err
 		}
 	}
@@ -327,7 +327,10 @@ func addTree(tw *tar.Writer, prefix, root string, skip func(name string) bool, c
 
 // addRegular copies one file. The size written is the size read from the open
 // file, a file that shrinks while being read is zero-filled to keep the archive
-// valid, and one that grows is cut at its recorded size.
+// valid, and one that grows is cut at its recorded size. The size is counted
+// against the limit before a byte is read: a sparse file costs the tenant no
+// quota, and copying terabytes of holes first held the backup for hours (scan
+// F33).
 func addRegular(tw *tar.Writer, name, path string, count func(int64) error, report *archiveReport) error {
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
@@ -352,6 +355,10 @@ func addRegular(tw *tar.Writer, name, path string, count func(int64) error, repo
 	header.Name = name
 	header.Uname, header.Gname = "", ""
 
+	if err := count(header.Size); err != nil {
+		return err
+	}
+
 	if err := tw.WriteHeader(header); err != nil {
 		return fmt.Errorf("writing %s: %w", name, err)
 	}
@@ -369,7 +376,7 @@ func addRegular(tw *tar.Writer, name, path string, count func(int64) error, repo
 		report.Skipped = append(report.Skipped, name+": the file changed while it was being backed up")
 	}
 
-	return count(header.Size)
+	return nil
 }
 
 type zeroReader struct{}
