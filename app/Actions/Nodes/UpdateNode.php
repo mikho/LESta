@@ -17,7 +17,10 @@ class UpdateNode
     {
         Gate::forUser($actor)->authorize('update', $node);
 
-        if (($data['hostname'] ?? $node->hostname) !== $node->hostname) {
+        $changesHostname = ($data['hostname'] ?? $node->hostname) !== $node->hostname;
+        $changesMailHostname = array_key_exists('mail_hostname', $data) && $data['mail_hostname'] !== $node->mail_hostname;
+
+        if ($changesHostname || $changesMailHostname) {
             Gate::forUser($actor)->authorize('changeHostname', $node);
         }
 

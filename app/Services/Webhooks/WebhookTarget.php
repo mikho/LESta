@@ -27,7 +27,17 @@ class WebhookTarget
         '2002::/16',      // 6to4
         '2001:db8::/32',  // documentation
         'ff00::/8',       // multicast
+        '::/96',          // IPv4-compatible (deprecated)
+        '::ffff:0:0:0/96', // IPv4-translated (SIIT)
     ];
+
+    /**
+     * A host name of letters, digits and hyphens only, with no trailing dot. libcurl
+     * percent-decodes a host and converts a non-ASCII one to punycode, so for any other spelling
+     * the name it looks up would not be the name checked here and pinned, and it would resolve
+     * it a second time.
+     */
+    private const string PLAIN_HOST_NAME = '/^(?=.{1,253}\z)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\z/i';
 
     /**
      * Null when $url may be used, otherwise why not.
@@ -60,6 +70,10 @@ class WebhookTarget
 
         if (! $anyPort && ($parts['port'] ?? 443) !== 443) {
             return ['address' => null, 'problem' => __('The address must use port 443.')];
+        }
+
+        if (! $this->isPlainHost($parts['host'])) {
+            return ['address' => null, 'problem' => __('The host must be an IP address or a plain host name of letters, digits, hyphens and dots (write an international name in its xn-- form).')];
         }
 
         $addresses = $this->addresses($parts['host']);
@@ -95,11 +109,29 @@ class WebhookTarget
         return array_values(array_filter(array_map(fn (array $record): ?string => $record['ip'] ?? $record['ipv6'] ?? null, $records)));
     }
 
+    /**
+     * Whether $host is an IP literal or a plain host name, the only forms libcurl looks up exactly
+     * as written.
+     */
+    private function isPlainHost(string $host): bool
+    {
+        if (str_starts_with($host, '[') && str_ends_with($host, ']')) {
+            return filter_var(substr($host, 1, -1), FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false;
+        }
+
+        return filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false || preg_match(self::PLAIN_HOST_NAME, $host) === 1;
+    }
+
     public function isPublic(string $address): bool
     {
-        // An IPv4 address written as IPv6 (::ffff:10.0.0.1) is judged as the IPv4 address.
-        if (preg_match('/^::ffff:(\d+\.\d+\.\d+\.\d+)\z/i', $address, $mapped)) {
-            $address = $mapped[1];
+        // An IPv4 address written as IPv6 (::ffff:10.0.0.1, or ::ffff:a00:1 as DNS returns it) is
+        // judged as the IPv4 address, whatever its spelling.
+        if (filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false) {
+            $packed = (string) inet_pton($address);
+
+            if (str_starts_with($packed, str_repeat("\0", 10)."\xff\xff")) {
+                $address = (string) inet_ntop(substr($packed, 12));
+            }
         }
 
         if (filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {

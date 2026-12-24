@@ -2,6 +2,7 @@
 
 namespace App\Policies;
 
+use App\Enums\SuspensionSource;
 use App\Models\Node;
 use App\Models\NodeCapability;
 use App\Models\User;
@@ -52,9 +53,19 @@ class NodeCapabilityPolicy
         return $user->hasPermission('nodes.update') || $user->hasNodeAdminGrant($nodeCapability->node);
     }
 
+    /**
+     * A grant holder lifts only a suspension a grant holder imposed (Manual): never the provider's
+     * own (Provider), nor one that came with the node's suspension (Cascade), which is lifted with
+     * the node.
+     */
     public function unsuspend(User $user, NodeCapability $nodeCapability): bool
     {
-        return $user->hasPermission('nodes.update') || $user->hasNodeAdminGrant($nodeCapability->node);
+        if ($user->hasPermission('nodes.update')) {
+            return true;
+        }
+
+        return $user->hasNodeAdminGrant($nodeCapability->node)
+            && ! in_array($nodeCapability->suspension_source, [SuspensionSource::Provider, SuspensionSource::Cascade], true);
     }
 
     public function updateStatus(User $user, NodeCapability $nodeCapability): bool

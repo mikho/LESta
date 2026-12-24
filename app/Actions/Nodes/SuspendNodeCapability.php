@@ -20,9 +20,11 @@ class SuspendNodeCapability
         }
 
         DB::transaction(function () use ($actor, $nodeCapability): void {
-            $nodeCapability->suspend(SuspensionSource::Manual);
+            // The provider's suspension is marked as such, so a node admin grant cannot lift it.
+            $source = $actor->hasPermission('nodes.update') ? SuspensionSource::Provider : SuspensionSource::Manual;
+            $nodeCapability->suspend($source);
 
-            AuditEvent::record($nodeCapability, 'node_capability.suspended', $actor);
+            AuditEvent::record($nodeCapability, 'node_capability.suspended', $actor, null, ['source' => $source->value]);
         });
     }
 }

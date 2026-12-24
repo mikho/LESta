@@ -14,6 +14,15 @@ class StoreMailAccountRequest extends FormRequest
 {
     use ValidatesSpamSettings;
 
+    /**
+     * Runs before the rules, which read the domain's mailboxes and lists, so a user who may not
+     * add a mailbox here learns nothing about which names exist.
+     */
+    public function authorize(): bool
+    {
+        return (bool) $this->user()?->can('create', [MailAccount::class, $this->route('mailDomain')]);
+    }
+
     protected function prepareForValidation(): void
     {
         $this->normalizeSpamLists();

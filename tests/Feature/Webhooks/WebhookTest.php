@@ -31,7 +31,7 @@ use Inertia\Testing\AssertableInertia as Assert;
  */
 function stubWebhookDns(array $hosts = []): void
 {
-    $hosts += ['hooks.example.com' => ['93.184.215.14'], 'internal.example.com' => ['10.0.0.5']];
+    $hosts += ['hooks.example.com' => ['93.184.215.14'], 'internal.example.com' => ['10.0.0.5'], 'mapped.example.com' => ['::ffff:a00:5'], 'hooks%2Eexample.com' => ['93.184.215.14'], 'hööks.example.com' => ['93.184.215.14'], 'hooks.example.com.' => ['93.184.215.14']];
 
     app()->instance(WebhookTarget::class, new class($hosts) extends WebhookTarget
     {
@@ -39,7 +39,9 @@ function stubWebhookDns(array $hosts = []): void
 
         public function addresses(string $host): array
         {
-            return filter_var($host, FILTER_VALIDATE_IP) !== false ? [$host] : ($this->hosts[$host] ?? []);
+            $literal = trim($host, '[]');
+
+            return filter_var($literal, FILTER_VALIDATE_IP) !== false ? [$literal] : ($this->hosts[$host] ?? []);
         }
     });
 }
@@ -99,6 +101,25 @@ test('another port than 443, and an IPv6 address that carries an IPv4 address, a
     'port 8443' => 'https://hooks.example.com:8443/x',
     'NAT64' => 'https://[64:ff9b::a00:5]/x',
     '6to4' => 'https://[2002:a00:5::1]/x',
+    'IPv4-mapped in hex' => 'https://[::ffff:7f00:1]/x',
+    'IPv4-mapped written out' => 'https://[0:0:0:0:0:ffff:a00:5]/x',
+    'IPv4-compatible' => 'https://[::a00:5]/x',
+    'a host whose AAAA record maps a private IPv4 address' => 'https://mapped.example.com/x',
+    'a percent-encoded host libcurl would decode and look up again' => 'https://hooks%2Eexample.com/x',
+    'a non-ASCII host libcurl would convert and look up again' => 'https://hööks.example.com/x',
+    'a trailing dot' => 'https://hooks.example.com./x',
+]);
+
+test('an IPv6 address that carries an IPv4 address is judged by that IPv4 address, whatever its spelling', function (string $address, bool $public) {
+    expect((new WebhookTarget)->isPublic($address))->toBe($public);
+})->with([
+    'mapped loopback in hex' => ['::ffff:7f00:1', false],
+    'mapped private, written out' => ['0:0:0:0:0:ffff:a00:5', false],
+    'mapped private, dotted' => ['::ffff:10.0.0.5', false],
+    'mapped public in hex' => ['::ffff:5db8:d70e', true],
+    'IPv4-compatible private' => ['::a00:5', false],
+    'IPv4-translated private' => ['::ffff:0:a00:5', false],
+    'a public IPv6 address' => ['2606:4700::1111', true],
 ]);
 
 test('platform-wide webhooks need webhooks.manage, and members cannot manage webhooks', function () {

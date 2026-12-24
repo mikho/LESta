@@ -10,6 +10,8 @@ use App\Models\NodeCapability;
 use App\Models\Package;
 use App\Models\User;
 use App\Models\WebDomain;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Sleep;
 
 /**
  * Two accounts on one node that serves web, mail and DNS. The first holds victim.example as a web
@@ -112,3 +114,61 @@ test('a name under a public suffix is still free', function () {
 
     expect(MailDomain::query()->where('domain', 'shop.co.uk')->exists())->toBeTrue();
 });
+
+test('another account cannot take a parent of a name an account already uses', function (string $route, array $data) {
+    [$holder, $newcomer, $node] = holderAndNewcomer();
+    WebDomain::factory()->for($holder->memberships()->first()->account)->for($node)->create(['domain' => 'shop.parent.example']);
+
+    $this->actingAs($newcomer)->post(route($route), $data)->assertSessionHasErrors('domain');
+
+    expect(DnsZone::where('domain', 'parent.example')->exists())->toBeFalse()
+        ->and(MailDomain::where('domain', 'parent.example')->exists())->toBeFalse()
+        ->and(WebDomain::where('domain', 'parent.example')->exists())->toBeFalse();
+})->with([
+    'as a DNS zone' => ['dns.store', ['domain' => 'parent.example']],
+    'as a mail domain' => ['mail.store', ['domain' => 'parent.example']],
+    'as a web domain' => ['domains.store', ['domain' => 'parent.example', 'ssl_mode' => 'none']],
+]);
+
+test('a parent claim by another account cannot lock the holder out of its own name', function () {
+    [$holder, $newcomer, $node] = holderAndNewcomer();
+    $webDomain = WebDomain::factory()->for($holder->memberships()->first()->account)->for($node)->create(['domain' => 'shop.parent.example']);
+
+    $this->actingAs($newcomer)->post(route('dns.store'), ['domain' => 'parent.example'])->assertSessionHasErrors('domain');
+    $this->actingAs($holder)->put(route('domains.update', $webDomain), ['domain' => 'shop.parent.example', 'ssl_mode' => 'none'])->assertSessionHasNoErrors();
+
+    expect(DnsZone::where('domain', 'parent.example')->exists())->toBeFalse();
+});
+
+test('a claim waits only for claims of related names, not for every claim on the platform', function () {
+    Sleep::fake(syncWithCarbon: true);
+    [, $newcomer] = holderAndNewcomer();
+    $inProgress = Cache::lock('domain-name-claims:busy.example', 30);
+    $inProgress->get();
+
+    $this->actingAs($newcomer)->post(route('dns.store'), ['domain' => 'shop.busy.example'])->assertStatus(503);
+    $this->actingAs($newcomer)->post(route('dns.store'), ['domain' => 'quiet.example'])->assertSessionHasNoErrors();
+
+    $inProgress->release();
+
+    expect(DnsZone::where('domain', 'shop.busy.example')->exists())->toBeFalse()
+        ->and(DnsZone::where('domain', 'quiet.example')->exists())->toBeTrue();
+});
+
+test('a customer cannot hold a DNS zone for, under or above a server name of the platform', function (string $domain) {
+    config(['app.url' => 'https://panel.provider.example', 'provisioning.dns_nameservers' => ['ns1.dns-provider.example', 'ns2.dns-provider.example']]);
+    [, $newcomer, $node] = holderAndNewcomer();
+    $node->update(['hostname' => 'node1.fleet.example', 'mail_hostname' => 'mx.mailhost.example']);
+
+    $this->actingAs($newcomer)->post(route('dns.store'), ['domain' => $domain])->assertSessionHasErrors('domain');
+
+    expect(DnsZone::where('domain', $domain)->exists())->toBeFalse();
+})->with([
+    'the panel host' => 'panel.provider.example',
+    'the panel host\'s parent' => 'provider.example',
+    'a name server' => 'ns1.dns-provider.example',
+    'a name under a name server' => 'x.ns2.dns-provider.example',
+    'a node host name' => 'node1.fleet.example',
+    'a node host name\'s parent' => 'fleet.example',
+    'a node mail host name' => 'mx.mailhost.example',
+]);

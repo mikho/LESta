@@ -5,6 +5,7 @@ namespace App\Http\Requests\Dns;
 use App\Concerns\ResolvesRequestAccount;
 use App\Models\DnsZone;
 use App\Rules\UnclaimedDomainName;
+use App\Rules\UnreservedZoneName;
 use App\Rules\ValidDomainName;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -32,7 +33,7 @@ class StoreDnsZoneRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'domain' => ['required', 'string', new ValidDomainName, Rule::unique('dns_zones', 'domain'), new UnclaimedDomainName($this->requestAccount())],
+            'domain' => ['required', 'string', new ValidDomainName, Rule::unique('dns_zones', 'domain'), new UnclaimedDomainName($this->requestAccount()), new UnreservedZoneName($this->requestAccount())],
             'ttl' => ['nullable', 'integer', 'min:60', 'max:604800'],
         ];
     }

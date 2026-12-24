@@ -302,6 +302,7 @@ export default function Edit({
                                     id="mail_hostname"
                                     name="mail_hostname"
                                     placeholder="mail.example.com"
+                                    readOnly={!can.changeHostname}
                                     defaultValue={node.mail_hostname ?? ''}
                                 />
 

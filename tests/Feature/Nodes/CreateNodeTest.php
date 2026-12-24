@@ -4,6 +4,7 @@ use App\Actions\Nodes\CreateNode;
 use App\Models\Account;
 use App\Models\AuditEvent;
 use App\Models\Membership;
+use App\Models\Node;
 use Illuminate\Auth\Access\AuthorizationException;
 
 test('a provider admin can create a node with an audit event', function () {
@@ -23,3 +24,11 @@ test('a non-admin cannot create a node', function () {
 
     app(CreateNode::class)->handle($owner, ['name' => 'node-a', 'hostname' => 'node-a.example.net']);
 })->throws(AuthorizationException::class);
+
+test('a tenant learns nothing about which node names exist, because the request is refused before validation', function () {
+    Node::factory()->create(['name' => 'fra-1', 'hostname' => 'fra-1.example.net']);
+    $owner = Membership::factory()->owner()->create()->user;
+
+    $this->actingAs($owner)->post(route('nodes.store'), ['name' => 'fra-1', 'hostname' => 'fra-1.example.net'])->assertForbidden();
+    $this->actingAs($owner)->post(route('nodes.store'), ['name' => 'unknown', 'hostname' => 'unknown.example.net'])->assertForbidden();
+});

@@ -13,6 +13,15 @@ use Illuminate\Validation\Validator;
 class StoreTenantDatabaseRequest extends FormRequest
 {
     /**
+     * Runs before the rules, which read the account's database and user names, so a user who may
+     * not add a database to the account learns nothing about them.
+     */
+    public function authorize(): bool
+    {
+        return (bool) $this->user()?->can('create', [TenantDatabase::class, $this->resolveAccount()]);
+    }
+
+    /**
      * Get the validation rules that apply to the request.
      *
      * @return array<string, ValidationRule|array<mixed>|string>
