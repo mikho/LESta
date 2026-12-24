@@ -32,12 +32,18 @@ class SuspendAccount
             ]);
         }
 
+        $source = app(ResolvesSuspensionAuthority::class)->suspendingLevel($actor, $account);
+
+        // Already suspended: a duplicate submission writes nothing, but a provider or reseller
+        // suspending what the owner suspended takes the suspension over (RaisesSuspension).
         if ($account->isSuspended()) {
-            return; // duplicate submission: no second audit row
+            app(RaisesSuspension::class)->handle($actor, $account, $source, 'account.suspension_raised');
+
+            return;
         }
 
-        DB::transaction(function () use ($actor, $account): void {
-            $account->suspend(app(ResolvesSuspensionAuthority::class)->suspendingLevel($actor, $account));
+        DB::transaction(function () use ($actor, $account, $source): void {
+            $account->suspend($source);
 
             $account->webDomains()->whereNull('suspended_at')->get()
                 ->each(fn (WebDomain $d) => app(SuspendWebDomain::class)->handle($actor, $d, SuspensionSource::Cascade));

@@ -23,6 +23,22 @@ trait Suspendable
     }
 
     /**
+     * Records a higher authority on a suspension that is already in place: a provider or reseller
+     * suspending something its owner had already suspended must not leave the owner's own,
+     * liftable suspension. Returns whether the source changed.
+     */
+    public function raiseSuspensionTo(SuspensionSource $source): bool
+    {
+        if (! $this->isSuspended() || $source->rank() <= ($this->suspension_source?->rank() ?? 0)) {
+            return false;
+        }
+
+        $this->forceFill(['suspension_source' => $source])->save();
+
+        return true;
+    }
+
+    /**
      * The two suspension fields as every page receives them.
      *
      * @return array{suspended_at: string|null, suspension_source: string|null}

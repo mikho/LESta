@@ -2,6 +2,7 @@
 
 namespace App\Actions\Domains;
 
+use App\Actions\Accounts\RefusesHeldBackChange;
 use App\Actions\Provisioning\RecordsProvisioningOperation;
 use App\Actions\Provisioning\ResolvesWebCapableNode;
 use App\Enums\ProvisioningVerb;
@@ -22,6 +23,7 @@ class UpdateWebDomain
     public function handle(User $actor, WebDomain $webDomain, array $data): WebDomain
     {
         Gate::forUser($actor)->authorize('update', $webDomain);
+        app(RefusesHeldBackChange::class)->assertAllowed($actor, $webDomain, 'domain');
 
         $webDomain->node->assertPhpVersionAvailable($data['php_version'] ?? null);
 

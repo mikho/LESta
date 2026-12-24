@@ -2,6 +2,8 @@
 
 namespace App\Actions\Dns;
 
+use App\Actions\Accounts\RaisesSuspension;
+use App\Actions\Accounts\ResolvesSuspensionAuthority;
 use App\Actions\Provisioning\RecordsProvisioningOperation;
 use App\Actions\Provisioning\ResolvesDnsCapableNode;
 use App\Enums\ProvisioningVerb;
@@ -15,12 +17,17 @@ use Illuminate\Support\Str;
 
 class SuspendDnsRecord
 {
-    public function handle(User $actor, DnsRecord $dnsRecord, SuspensionSource $source = SuspensionSource::Manual): void
+    public function handle(User $actor, DnsRecord $dnsRecord, ?SuspensionSource $source = null): void
     {
         Gate::forUser($actor)->authorize('suspend', $dnsRecord);
 
+        // A reseller's suspension is the reseller's, not the customer's to lift.
+        $source ??= app(ResolvesSuspensionAuthority::class)->suspendingLevel($actor, $dnsRecord->dnsZone->account);
+
         if ($dnsRecord->isSuspended()) {
-            return; // duplicate submission: no second audit row
+            app(RaisesSuspension::class)->handle($actor, $dnsRecord, $source, 'dns_record.suspension_raised');
+
+            return;
         }
 
         DB::transaction(function () use ($actor, $dnsRecord, $source): void {
