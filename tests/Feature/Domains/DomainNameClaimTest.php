@@ -112,3 +112,28 @@ test('a name under a public suffix is still free', function () {
 
     expect(MailDomain::query()->where('domain', 'shop.co.uk')->exists())->toBeTrue();
 });
+
+test('another account cannot take a parent of a name an account already uses', function (string $route, array $data) {
+    [$holder, $newcomer, $node] = holderAndNewcomer();
+    WebDomain::factory()->for($holder->memberships()->first()->account)->for($node)->create(['domain' => 'shop.parent.example']);
+
+    $this->actingAs($newcomer)->post(route($route), $data)->assertSessionHasErrors('domain');
+
+    expect(DnsZone::where('domain', 'parent.example')->exists())->toBeFalse()
+        ->and(MailDomain::where('domain', 'parent.example')->exists())->toBeFalse()
+        ->and(WebDomain::where('domain', 'parent.example')->exists())->toBeFalse();
+})->with([
+    'as a DNS zone' => ['dns.store', ['domain' => 'parent.example']],
+    'as a mail domain' => ['mail.store', ['domain' => 'parent.example']],
+    'as a web domain' => ['domains.store', ['domain' => 'parent.example', 'ssl_mode' => 'none']],
+]);
+
+test('a parent claim by another account cannot lock the holder out of its own name', function () {
+    [$holder, $newcomer, $node] = holderAndNewcomer();
+    $webDomain = WebDomain::factory()->for($holder->memberships()->first()->account)->for($node)->create(['domain' => 'shop.parent.example']);
+
+    $this->actingAs($newcomer)->post(route('dns.store'), ['domain' => 'parent.example'])->assertSessionHasErrors('domain');
+    $this->actingAs($holder)->put(route('domains.update', $webDomain), ['domain' => 'shop.parent.example', 'ssl_mode' => 'none'])->assertSessionHasNoErrors();
+
+    expect(DnsZone::where('domain', 'parent.example')->exists())->toBeFalse();
+});
