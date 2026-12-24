@@ -154,3 +154,21 @@ test('a claim waits only for claims of related names, not for every claim on the
     expect(DnsZone::where('domain', 'shop.busy.example')->exists())->toBeFalse()
         ->and(DnsZone::where('domain', 'quiet.example')->exists())->toBeTrue();
 });
+
+test('a customer cannot hold a DNS zone for, under or above a server name of the platform', function (string $domain) {
+    config(['app.url' => 'https://panel.provider.example', 'provisioning.dns_nameservers' => ['ns1.dns-provider.example', 'ns2.dns-provider.example']]);
+    [, $newcomer, $node] = holderAndNewcomer();
+    $node->update(['hostname' => 'node1.fleet.example', 'mail_hostname' => 'mx.mailhost.example']);
+
+    $this->actingAs($newcomer)->post(route('dns.store'), ['domain' => $domain])->assertSessionHasErrors('domain');
+
+    expect(DnsZone::where('domain', $domain)->exists())->toBeFalse();
+})->with([
+    'the panel host' => 'panel.provider.example',
+    'the panel host\'s parent' => 'provider.example',
+    'a name server' => 'ns1.dns-provider.example',
+    'a name under a name server' => 'x.ns2.dns-provider.example',
+    'a node host name' => 'node1.fleet.example',
+    'a node host name\'s parent' => 'fleet.example',
+    'a node mail host name' => 'mx.mailhost.example',
+]);
