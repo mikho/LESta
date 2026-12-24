@@ -119,6 +119,7 @@ return [
         'two-factor' => 'two-factor',
         'passkeys' => 'passkeys',
         'verification' => 'verification',
+        'confirm-password' => '6,1,confirm-password',
     ],
 
     /*
