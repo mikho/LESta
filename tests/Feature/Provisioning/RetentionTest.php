@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Provisioning\CompletesProvisioningOperation;
 use App\Console\Commands\ReencryptSecrets;
 use App\Enums\ProvisioningStatus;
 use App\Enums\ProvisioningVerb;
@@ -14,6 +15,7 @@ use App\Models\OperationHandout;
 use App\Models\ProvisioningOperation;
 use App\Models\TenantDatabase;
 use App\Models\WebDomain;
+use App\Services\Provisioning\ProvisioningResult;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -153,4 +155,36 @@ test('cache:prune-expired deletes expired rows of the database cache store and k
 
     expect(DB::table('cache')->pluck('key')->all())->toBe(['live-limiter'])
         ->and(DB::table('cache_locks')->count())->toBe(0);
+});
+
+test('a finished file manager upload no longer holds the file in its payload', function () {
+    $webDomain = WebDomain::factory()->create();
+    $upload = agedOperation($webDomain, 0, ['capability' => 'files.manager.v1', 'operation' => ProvisioningVerb::Create, 'status' => ProvisioningStatus::Dispatched, 'payload' => ['path' => 'a.bin', 'content_base64' => base64_encode(random_bytes(3000))]]);
+
+    app(CompletesProvisioningOperation::class)->handle($upload, new ProvisioningResult(status: ProvisioningStatus::Applied, observedStateVersion: null, observedStateDigest: null, generationId: null, errors: [], completedAt: now()));
+
+    expect($upload->refresh()->payload)->toMatchArray(['path' => 'a.bin', 'content_base64' => '']);
+});
+
+test('what the file manager read is cleared after minutes, other read-back data and running operations are not', function () {
+    $webDomain = WebDomain::factory()->create();
+    $read = agedOperation($webDomain, 0, ['capability' => 'files.manager.v1']);
+    $freshRead = agedOperation($webDomain, 0, ['capability' => 'files.manager.v1']);
+    $runningRead = agedOperation($webDomain, 0, ['capability' => 'files.manager.v1', 'status' => ProvisioningStatus::Dispatched]);
+    $other = agedOperation($webDomain, 0, ['capability' => 'web.nginx.v1']);
+    $oldUpload = agedOperation($webDomain, 0, ['capability' => 'files.manager.v1', 'operation' => ProvisioningVerb::Update, 'payload' => ['path' => 'a.bin', 'content_base64' => base64_encode(random_bytes(3000))]]);
+
+    foreach ([$read, $freshRead, $runningRead, $other] as $operation) {
+        ProvisioningOperation::withoutTimestamps(fn () => $operation->forceFill(['data' => ['content_base64' => 'c2VjcmV0']])->save());
+    }
+
+    DB::table('provisioning_operations')->whereIn('id', [$read->id, $runningRead->id, $other->id])->update(['updated_at' => now()->subMinutes(20)]);
+
+    $this->artisan('provisioning:prune-file-data')->assertSuccessful();
+
+    expect($read->refresh()->data)->toBeNull()
+        ->and($freshRead->refresh()->data)->not->toBeNull()
+        ->and($runningRead->refresh()->data)->not->toBeNull()
+        ->and($other->refresh()->data)->not->toBeNull()
+        ->and($oldUpload->refresh()->payload['content_base64'])->toBe('');
 });

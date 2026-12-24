@@ -64,6 +64,8 @@ test('someone outside the account reaches nothing in the file manager', function
 });
 
 test('an owner can create a new file, recording an audit event', function () {
+    // Left on its way to the node: a finished upload no longer holds the file (ClearsFileManagerUpload).
+    config(['provisioning.driver' => 'daemon']);
     $node = Node::factory()->create();
     $webDomain = WebDomain::factory()->for($node)->create();
     AccountNodeIdentity::factory()->for($webDomain->account)->for($node)->create(['system_username' => 'lesta-t'.$webDomain->account_id]);
@@ -198,6 +200,8 @@ test('operationStatus 404s for an operation belonging to a different web domain'
 });
 
 test('an owner can upload a file well past the old 64 KB payload limit', function () {
+    // Left on its way to the node: a finished upload no longer holds the file (ClearsFileManagerUpload).
+    config(['provisioning.driver' => 'daemon']);
     $node = Node::factory()->create();
     $webDomain = WebDomain::factory()->for($node)->create();
     AccountNodeIdentity::factory()->for($webDomain->account)->for($node)->create(['system_username' => 'lesta-t'.$webDomain->account_id]);

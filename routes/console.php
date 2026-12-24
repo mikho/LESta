@@ -35,6 +35,7 @@ Schedule::command('mail:promote-pending-dkim-selectors')->hourly()->onOneServer(
 Schedule::command('mail:retire-old-dkim-selectors')->hourly()->onOneServer()->withoutOverlapping(60);
 Schedule::command('model:prune', ['--model' => [IdempotencyReceipt::class, OperationHandout::class, WebhookDelivery::class, CronJobExecution::class, AdminerAccessToken::class, WebmailAccessToken::class, AccountInvitation::class, ApiToken::class, MetricsCollection::class, NodeServiceAction::class, NodeAgentUpgrade::class]])->daily()->onOneServer()->withoutOverlapping(720);
 Schedule::command('provisioning:prune')->daily()->onOneServer()->withoutOverlapping(720);
+Schedule::command('provisioning:prune-file-data')->everyFiveMinutes()->onOneServer()->withoutOverlapping(5);
 Schedule::command('audit:prune')->daily()->onOneServer()->withoutOverlapping(720);
 Schedule::command('audit:verify-chain')->daily()->onOneServer()->withoutOverlapping(720)
     ->onFailure(fn () => Log::critical('audit:verify-chain failed: the audit log was changed outside the panel. Run it by hand for the event.'));
