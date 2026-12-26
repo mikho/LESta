@@ -168,6 +168,8 @@ DKIM_KEY_ROOT="/var/lib/lesta/mail/dkim"
 VMAIL_HOME="/var/lib/lesta/mail/vmail"
 
 ACME_CERTS_ROOT="/var/lib/lesta/acme/certs"
+# Read by the agent's tls.acme.v1: the key of this host name is written for Exim (mail_share_tls_key_with_exim).
+MAIL_HOSTNAME_PATH="/etc/lesta/mail-hostname"
 
 # Real, fixed paths ClamAV's/SpamAssassin's own Debian packaging default to
 # (clamav-daemon's own /etc/clamav/clamd.conf LocalSocket; spamd's own
@@ -1546,6 +1548,31 @@ mail_apply_antispam() {
     add_change "${MAIL_ANTISPAM_CAPABILITY}" ensured "${ANTISPAM_MARKER_DIR}" "presence marker for ${MAIL_ANTISPAM_CAPABILITY}"
 }
 
+# mail_share_tls_key_with_exim: Exim opens its TLS key as its own user (Debian-exim), never as root,
+# and tls.acme.v1 wrote every key 0600 root, so every TLS connection to 25, 465 and 587 was reset
+# (found in CI and on lesta-cp-01, 2026-12-26). The key's group is Debian-exim, not
+# MAIL_SECRET_GROUP: Dovecot, also in that group, reads its key as root and needs no more. The mail
+# host name is recorded in MAIL_HOSTNAME_PATH,
+# where the agent's tls.acme.v1 reads it and writes that one key 0640 root:Debian-exim at every
+# renewal; the key there now gets the same. The certificate folders are root's alone
+# (/var/lib/lesta/acme/certs, written only by the root applier), and a link at the key is refused.
+mail_share_tls_key_with_exim() {
+    key="${ACME_CERTS_ROOT}/${MAIL_HOSTNAME}/privkey.pem"
+
+    if ! { printf '%s\n' "${MAIL_HOSTNAME}" > "${MAIL_HOSTNAME_PATH}.tmp" && chmod 0644 "${MAIL_HOSTNAME_PATH}.tmp" && mv -f "${MAIL_HOSTNAME_PATH}.tmp" "${MAIL_HOSTNAME_PATH}"; }; then
+        fail_step "${EXIT_MUTATION_FAILURE}" config_write_failed "${MAIL_HOSTNAME_PATH}" "failed to write ${MAIL_HOSTNAME_PATH}"
+    fi
+    add_change "${MAIL_SMTP_IMAP_CAPABILITY}" written "${MAIL_HOSTNAME_PATH}" "mail host name recorded for tls.acme.v1"
+
+    if [ -L "${key}" ] || [ ! -f "${key}" ]; then
+        fail_step "${EXIT_MUTATION_FAILURE}" mail_tls_certificate_missing "${key}" "${key} is not a regular file"
+    fi
+    if ! { chgrp Debian-exim "${key}" && chmod 0640 "${key}"; }; then
+        fail_step "${EXIT_MUTATION_FAILURE}" chgrp_failed "${key}" "failed to give ${key} to group Debian-exim"
+    fi
+    add_change "${MAIL_SMTP_IMAP_CAPABILITY}" ensured "${key}" "TLS key readable by Exim: mode 0640 root:Debian-exim"
+}
+
 install_mail() {
     log_info "install_mail: installing exim4/dovecot and activating ${MAIL_SMTP_IMAP_CAPABILITY}"
 
@@ -1743,6 +1770,8 @@ install_mail() {
     # The daemon has no sudo rule any more: everything it used to run as root is done by the root
     # applier (see lib/applier.sh). A rule written by an earlier version of this installer is removed.
     ratchet_remove_sudoers "${SUDOERS_LESTA_MAIL_PATH}"
+
+    mail_share_tls_key_with_exim
 
     systemctl enable exim4 || mail_fail_health "${EXIT_HEALTH_FAILURE}" systemctl_enable_failed "" "systemctl enable exim4 failed"
 

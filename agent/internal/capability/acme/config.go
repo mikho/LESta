@@ -25,4 +25,13 @@ type Config struct {
 	// either fixed path above) nests under StateRoot/domains, mirroring
 	// nginx's and apache's own StateRoot/domains convention.
 	StateRoot string
+
+	// MailHostnamePath names the file in which mail/install.sh records the node's mail host name
+	// (production: /etc/lesta/mail-hostname). That one domain's privkey.pem is written 0640 with
+	// MailKeyGroup as its group: Exim opens its TLS key as its own user, never as root, so with a
+	// 0600 root key every TLS connection to 25, 465 and 587 was reset (2026-12-26). Every other key stays 0600. Empty, or
+	// the file missing: no key is written group-readable.
+	MailHostnamePath string
+	// MailKeyGroup is the group of the mail host name's key (production: Debian-exim, Exim's own).
+	MailKeyGroup string
 }

@@ -25,6 +25,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/mikho/LESta/agent/internal/atomicfile"
@@ -125,10 +126,19 @@ func (c *AcmeCapability) applyWrite(op protocol.OperationEnvelope) (protocol.Res
 			return protocol.ResultEnvelope{}, err
 		}
 
-		// The private key gets the stricter mode: never world- or
-		// group-readable, mirroring the ADR's own refused_roots treatment
-		// of /etc/ssl/private for exactly this kind of material.
-		if err := atomicfile.Write(c.privateKeyPath(payload.Domain), []byte(payload.PrivateKeyPEM), 0o600); err != nil {
+		// The private key gets the stricter mode: never world-readable, and group-readable only
+		// for the node's mail host name, whose key Exim reads as its own user (Config.MailKeyGroup).
+		keyGroup, err := c.keyGroupFor(payload.Domain)
+		if err != nil {
+			return protocol.ResultEnvelope{}, err
+		}
+
+		keyMode := os.FileMode(0o600)
+		if keyGroup != "" {
+			keyMode = 0o640
+		}
+
+		if err := atomicfile.WriteOwned(c.privateKeyPath(payload.Domain), []byte(payload.PrivateKeyPEM), keyMode, keyGroup); err != nil {
 			return protocol.ResultEnvelope{}, err
 		}
 	}
@@ -234,6 +244,28 @@ func (c *AcmeCapability) fullChainPath(domain string) string {
 
 func (c *AcmeCapability) privateKeyPath(domain string) string {
 	return filepath.Join(c.certDir(domain), "privkey.pem")
+}
+
+// keyGroupFor returns Config.MailKeyGroup when domain is the mail host name recorded at
+// Config.MailHostnamePath, and "" for every other domain or when nothing is recorded.
+func (c *AcmeCapability) keyGroupFor(domain string) (string, error) {
+	if c.cfg.MailHostnamePath == "" || c.cfg.MailKeyGroup == "" {
+		return "", nil
+	}
+
+	recorded, err := os.ReadFile(c.cfg.MailHostnamePath)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("reading the mail host name at %s: %w", c.cfg.MailHostnamePath, err)
+	}
+
+	if !strings.EqualFold(strings.TrimSpace(string(recorded)), domain) {
+		return "", nil
+	}
+
+	return c.cfg.MailKeyGroup, nil
 }
 
 func (c *AcmeCapability) rejectedFromValidationError(op protocol.OperationEnvelope, err error) (protocol.ResultEnvelope, error) {

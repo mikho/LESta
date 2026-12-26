@@ -659,7 +659,9 @@ func filesManagerProductionConfig() files.Config {
 // one root, so StateRoot is the only production value this capability needs.
 func acmeProductionConfig() acme.Config {
 	return acme.Config{
-		StateRoot: "/var/lib/lesta/acme",
+		StateRoot:        "/var/lib/lesta/acme",
+		MailHostnamePath: "/etc/lesta/mail-hostname",
+		MailKeyGroup:     "Debian-exim",
 	}
 }
 
